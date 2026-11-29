@@ -1,0 +1,111 @@
+# Architecture Decisions (ADR Log) — ERP Mobcomm
+
+## ADR-001: Decoupled 1 Backend + 2 Frontend Architecture
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Decision:** Single Backend API + Headless CMS serving Portal ERP Internal (fokus V1) and Web Profil Publik Lab (fase berikutnya).
+
+## ADR-002: Custom NIM Auth + HttpOnly Cookie + DB Session (Opsi 2)
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Decision:** Adopt HIPMI NIM-based auth flow (import NIM, forced `/lengkapi-akun` when password == NIM, independent `/reset-password` approval), upgraded with `HttpOnly` cookies, DB-backed session revocation, and login rate limiting.
+
+## ADR-003: Jira-Style Proker & Jobdesk Management
+- **Date:** 2026-11-28
+- **Status:** Superseded by `ADR-010`, `ADR-012`, & `ADR-013` *(konsep Kanban dipertahankan, namun kolom diganti menjadi `Pending / On Progress / Done`, tanpa Milestone/sub-task/priority terpisah, dan penugasan hanya ke Divisi)*
+- **Decision:** Replace HIPMI's Proker & Leaderboard scoring with a Jira-style hierarchy (Proker -> Milestone -> Task/Jobdesk with status workflow, priority, assignee, due date, and sub-tasks).
+
+## ADR-004: Real-DB E2E Tests Per Milestone
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Decision:** Every milestone requires real-DB E2E tests (`tests/e2e/mX-*.e2e-spec.ts`) covering happy path, RBAC (`401`/`403`), and validation (`400`/`409`).
+
+## ADR-005: Google Calendar API for Lab Calendar
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Decision:** Use the **Google Calendar API** directly via the backend for `/kalender` instead of storing calendar events in a local PostgreSQL table.
+
+## ADR-006: Official MCP Server for AI Agents
+- **Date:** 2026-11-28
+- **Status:** Accepted
+- **Decision:** Expose an official **Model Context Protocol (MCP)** server supporting Remote Streamable HTTP (`/mcp`) and `stdio`, authenticated via Admin-managed scoped `agent_tokens` with RBAC enforcement and full `audit_logs`.
+
+## ADR-007: Dynamic Settings & Modular Sub-Feature RBAC
+- **Date:** 2026-11-28
+- **Status:** Superseded by `ADR-011` & `ADR-013` *(pengaturan RBAC tidak memakai matriks 7 role statis, melainkan Sidebar Internal + aturan accordion per `Master Jabatan` & `Role Proker`)*
+- **Decision:** `/settings` houses modular sub-features (Dynamic RBAC Matrix including granular Proker permissions, Agent MCP Tokens, and dynamic Google Calendar configuration stored encrypted in `system_settings` so lab accounts can be swapped per period without code changes).
+
+## ADR-008: Aligno Lab Design System (Golden Yellow Edition) & V1 Wireframe Baseline
+- **Date:** 2026-11-28
+- **Status:** Superseded by ADR-009 (untuk Design System V2 UI Kit; ruang lingkup V1 di `build-spec.md` tetap berlaku)
+- **Decision:** Baseline awal wireframe menggunakan `DESIGN-SYSTEM.md` (Golden Yellow) dan 9 screen Stitch di [docs/screens/stitch/README.md](./screens/stitch/README.md) yang disesuaikan dengan `build-spec.md` V1 & `ADR-002`.
+
+## ADR-009: Design System V2 (NeoDB Cansaas — Studio Grade), Brand Assets & Tabbed Onboarding
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Decision:**
+  1. **Design System V2 (`UI Kit V2 — NeoDB Cansaas Studio Grade`):** Menggantikan palet Golden Yellow draft pada implementasi frontend/wireframe. Menggunakan canvas `#ECEEF2`, shell `#F4F5F6`, workspace/card `#FFFFFF`, subtle surface `#F8F9FA`, CTA gelap `#1E242B`, aksen `#2563EB`, header modal gradasi lembut (`#E6E9F8 -> #FFFFFF`), ikon vektor Lucide (`1.5px-1.8px`), dan **zero emoji**.
+  2. **Brand Assets Transparan:** Menggunakan logo resmi tanpa background di [logo-mobcomm.png](./screens/assets/logo-mobcomm.png) dan [logo-telkom-university.png](./screens/assets/logo-telkom-university.png).
+  3. **Auth (`/login`) & Modal Lupa Password (`15A`):** Badge biru `Internal Portal` dihilangkan dari `/login`. Modal *Ajukan Reset Password* hanya berisi alasan reset password (`Alasan Reset Password *`); NIM terdeteksi otomatis tanpa input NIM, tanpa tab switch, dan tanpa kotak info biru.
+  4. **Onboarding `/lengkapi-akun` (`02A`, `02B`, `02C`):** Dipecah menjadi 3 tab teks kontras sederhana (**tanpa cardbox**): `Data diri` (`NIM` & `Jabatan` *read-only*, `Nama Lengkap`, `Nama Panggilan`, `Program Studi`, `Angkatan`, `Tanggal Lahir`), `Kontak` (`Nomor WA aktif`, `Instagram Aktif`), dan `Ubah Password` (`Password baru`, `Konfirmasi`). Seluruh input disusun **1 kolom menurun** tanpa badge/banner pengunci onboarding dengan CTA rata kanan (`Lanjut` / `Simpan`).
+
+## ADR-010: Proker 2-Step Directory, Cover Photo & Isolated Detail Sub-Pages
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Decision:**
+  1. **2-Step Navigation:** Halaman `/proker` menampilkan kartu 3-kolom horizontal dengan **foto cover 16:9** (`+ Tambah Proker` menyertakan upload foto cover) serta tab status `Sedang Berjalan | Paused | Selesai | Semua`. Mengklik salah satu proker membuka papan Kanban (`/proker/[id]`).
+  2. **Sub-Navbar Khusus Detail Proker:** Tombol `Detail` pada Kanban membuka `/proker/[id]/*` sambil mempertahankan sidebar kiri ERP, dilengkapi sub-navbar horizontal:
+     - `Panitia` (`/proker/[id]/panitia`): daftar peserta non-NIM dari Master Asisten + jabatan & divisi proker.
+     - `Progress` (`/proker/[id]/progress`): hanya card ringkasan divisi (`Selesai / Total`). Detail task **tidak ditampilkan langsung**; klik card divisi → modal *Ringkasan Task Divisi* → klik task → modal *Detail Task Kanban*.
+     - `Calendar` (`/proker/[id]/calendar`): agenda kalender bulanan khusus dari task Kanban proker terpilih (terpisah dari `/kalender` lab keseluruhan).
+     - `Settings` (`/proker/[id]/settings`): ubah info dasar & foto cover, **`Pause Proker`**, serta **`Delete Proker Permanen`**.
+  3. **Mekanisme `Paused` Proker:** Proker berstatus `Paused` tetap tampil di tab `Paused` pada `/proker` dan board Kanban menjadi *read-only*, sedangkan seluruh task dan progresnya **disembunyikan (tidak diinformasikan) di Dashboard Utama (`/`)**.
+
+## ADR-011: Pemisahan Kepengurusan (Master Jabatan) vs Kepanitiaan Proker & Alur Data Asisten (`/asisten`)
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Decision:**
+  1. **Pemisahan Kepengurusan vs Kepanitiaan:** Data kepengurusan lab pada Master Asisten menggunakan **`Jabatan`** (terhubung ke **Master Jabatan** yang kelak memetakan hak akses tertentu secara terstruktur, bukan ketik bebas manual), sedangkan **`Role` & `Divisi`** digunakan khusus untuk struktur kepanitiaan pada **Program Kerja** (`/proker`).
+  2. **Tabel & Filter `/asisten` (`06`):** Kolom `Role & Divisi` dihapus dari tabel Master Asisten (tersisa: `NIM`, `Nama Lengkap`, `Jabatan`, `Prodi`, `Angkatan`, `WA Aktif`, `Instagram`, `Status`, `Aksi`). Dropdown filter `Semua Role` diganti menjadi **`Semua Jabatan`**; tombol `+ Tambah Asisten`, subtitle deskripsi, pill jumlah terdaftar, dan teks footer jumlah baris dihilangkan (penambahan akun terpusat melalui `Import NIM`).
+  3. **Modal Import Massal NIM (`15D-A`, `15D-B`):** Kotak peringatan kuning dihilangkan. Tersedia 2 tab: `Upload File (XLSX/CSV)` (dilengkapi tombol `Download Template` & CTA `Import File`) dan `Paste NIM` (CTA dinamis `Import {jumlah akun} Akun`), dengan dropdown `Role Default Akun Baru *` tetap dipertahankan.
+  4. **Modal Aksi & Konfirmasi Hapus (`15H`, `15I`):** Tombol `Aksi` pada tiap baris `/asisten` membuka modal *Kelola Asisten* berisi dropdown **`Jabatan`** (dari Master Jabatan), dropdown **`Status`** (`Aktif` | `Non-Aktif` | `Alumni`), serta tombol **`Hapus Akun`** yang memicu modal konfirmasi terpisah **`Yakin hapus akun ini?`**.
+
+## ADR-012: Finalisasi UI/UX Program Kerja (`10A`–`10F`, Modals E2E) & Penataan Kanvas Page → Pop-Up
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Decision:**
+  1. **Daftar Proker (`10A`) & Modal Tambah Proker (`15C-A`, `15C-B`):** Tab filter memakai gaya teks underline tanpa box (`Sedang Berjalan | Paused | Selesai | Dibatalkan | Semua`). Kartu proker menampilkan cover foto lebih besar (tanpa progress bar/deskripsi) dengan indikator **titik berwarna** di kanan area putih (`Hijau = Berjalan`, `Kuning = Paused`, `Merah = Dibatalkan`, `Abu-abu = Selesai`) dan tautan `Detail →`. Modal `+ Tambah Proker` dibagi menjadi 2 tab (`Details` dengan cover opsional + `Panitia` dengan searchable dropdown `Nama Panitia` yang memunculkan kotak daftar panitia terpilih).
+  2. **Kanban & Aksi Task (`10B`, `15K`, `15G`, `15B-A`, `15B-B`, `15L`):** Tombol hitam `+ Tambah Task` dan footer kolom dihapus (tambah task via ikon `+` header kolom → `15K`). `< Daftar Proker` dibuat tanpa box. Modal `15B` kiri (*Detail/Kelola Proker* lama) dihapus karena sudah digantikan halaman `10C` & `10F` (**Opsi A**); `15B` fokus pada `Ajukan Perubahan Status` 2 tab (`Deskripsi Progres` | `Lampiran` untuk gambar, file & link). Modal `15G` (*Detail Task*) menempatkan lampiran di bawah deskripsi dan nama pengaju/ACC di paling bawah, dilengkapi tombol `Hide Task`, `Hapus Task` (`15L`), `Ajukan Status`, dan `ACC ke Done`.
+  3. **Konsistensi Sub-Halaman Detail (`10C`–`10F`, `15M`–`15O`, `15C-R`):** Seluruh halaman detail memakai `< Daftar Proker` tanpa box, sub-navbar teks underline tanpa box (`Panitia | Progress | Calendar | Settings`), dan tanpa dropdown `Proker:` di kanan. `10C` menghapus kolom `TASK PROKER` & 4 kartu ringkasan serta memakai ikon Pensil (`15M`) & Orang Dicoret (`15N`). `10D` menyeragamkan seluruh garis progress berwarna hijau (`15C-R`). `10F` dipecah menjadi sidebar teks (`Informasi` | `Status`) dengan layout vertikal 1 kolom penuh (`10F-A` & `10F-B`, mendukung status `Berjalan | Paused | Selesai | Dibatalkan` + konfirmasi `Delete Proker Permanen` `15O`).
+  4. **Penataan Kanvas Kolom 04:** Di Figcraft, setiap halaman langsung diikuti oleh pop-up modal terkaitnya (**Page → Pop-Ups**) agar alur E2E mudah ditelusuri.
+  5. **Penyeragaman Navbar Pop-Up, Layout Menurun, Tambah Divisi + Warna & Pemisahan Panitia vs Penugasan:** Seluruh navbar pop-up (`15B`, `15C`, `15D`, `15C-R`, `15E`, `15Y`) memakai teks kontras tanpa kotak dengan semua komponen badan pop-up tersusun vertikal 1 kolom menurun. Penambahan divisi di `15C-A` / `10F-A` membuka modal **`15P`** untuk input nama & pilih warna badge divisi. Kepanitiaan proker (`10C`, `15M`) memiliki 4 **`Role Proker`** (`Penanggung Jawab`, `Inti`, `Kepala Divisi`, `Staff Divisi`) dan **`Divisi Proker`** (tanpa `Jabatan` kepengurusan; saat dibuat di `15C-B` hanya pilih nama asisten dengan status awal `Belum Diatur`), sedangkan penugasan task/jobdesk (`15K`, `proker_tasks`) **hanya diberikan ke `Divisi`**, tidak ke `Role`. Panduan pola revisi terdokumentasi di [REVISION.md](./REVISION.md).
+
+## ADR-013: Alur Manager → Ketua Pelaksana Proker, Arsitektur Settings RBAC Accordion & E2E Fitur 05–13
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Decision:**
+  1. **Alur Penyediaan Proker (`Manager` → `Ketua Pelaksana`):** Tidak semua asisten bebas membuat proker kosong langsung. Asisten yang memiliki **Jabatan** berizin **`Manager`** (`/settings/proker-manager`) mengakses tombol `+ Sediakan Proker` (`15Q`) untuk membuat slot proker (`PERLU_DILENGKAPI`) beserta menunjuk **Ketua Pelaksana** (`lead_assistant_id`). Barulah Ketua Pelaksana terpilih melengkapi detail, daftar divisi (`15P`), dan panitia (`15C-A`, `15C-B`), yang mengaktifkan sistem **Role Proker** (`Penanggung Jawab`, `Inti`, `Kepala Divisi`, `Staff Divisi`).
+  2. **Arsitektur Settings & Hak Akses (`/settings`):** Halaman `/settings` **tidak menggunakan navbar atas**, melainkan langsung menggunakan **Sidebar Internal** dengan pengelompokan sub-konten:
+     - `Master`: `Master Asisten` (CRUD/View/Sembunyikan dari Sidebar) dan `Master Jabatan` (CRUD daftar Jabatan via `15AD`/`15AE` + hak akses kelolanya).
+     - `Program Kerja`: `Manager (Penyedia)` (pengaturan izin per **Jabatan** kepengurusan: `Diizinkan` vs `Tidak Diizinkan`) dan `Panitia & Kanban` (pengaturan izin per **Role Proker**: `Penanggung Jawab`, `Inti`, `Kepala Divisi`, `Staff Divisi`).
+     - `Kas Asisten`, `Kalender Lab`, `Berita Internal`, & `Integrasi & Sistem` (`Reset PW & CMS`, `Google Calendar & Token MCP` via `15F-MCP`/`15AF`): seluruh baris aturan menggunakan pola *accordion* (diklik akan mengekspansi ke bawah berisi daftar Jabatan/Role di kiri dan **dropdown hak akses spesifik fitur** di kanan). Khusus modul sensitif (seperti Kas Asisten/Master), opsi `Tidak Diizinkan` juga menyembunyikan menu modul tersebut dari sidebar akun terkait.
+  3. **Desain E2E Fitur `05`–`13` & Modifikasi Style `02`/`10`:**
+     - **Kas Asisten (`05`, `/keuangan`):** Dipisah menjadi 2 tab teks underline (`Ringkasan & Arus Kas` `09-A` dan `Transaksi & Persetujuan` `09-B`), dilengkapi CTA `+ Catat Kas` (`15R`) dan modal detail transaksi (`15E-A`/`15E-B` dengan tab teks underline).
+     - **Pengajuan Kas (`06`, `/keuangan/pengajuan`):** Halaman penuh riwayat pengajuan (`08`) dengan modal pengajuan 1 kolom (`15S`) dan modal detail/ajukan ulang (`15T`).
+     - **Kalender (`07`), Berita (`08`–`09`), Reset Password (`11`), & Profil (`12`):** Dilengkapi seluruh pop-up E2E (`15U`–`15W`, `15X`, `15Y-A/B`, `15Z`, `15AA`/`15AB` memakai kolom `Jabatan`, dan `03-A`/`03-B` tab teks + `15AC`).
+     - **Dashboard (`02`, `05`) & Profile CMS (`10`, `14`):** Direvisi dari sisi *style* sesuai [REVISION.md](./REVISION.md) (penghapusan subtitle/pill berlebihan, konversi ke tab teks underline, serta pemindahan `WebP Cropper 16:9` `15F-Crop` langsung di bawah `14`), sementara struktur konten utamanya dijadwalkan untuk review tahap akhir berikutnya.
+
+## ADR-014: Standalone Fallback Page (`/coming-soon`) & Kesiapan Eksekusi Pengkodean (`M0`–`M6`)
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Decision:**
+  1. **Halaman Standalone Dalam Pengembangan (`/coming-soon`):** Disediakan 1 halaman khusus tanpa Sidebar dan tanpa Top Navbar (`16. Fallback — Fitur Dalam Pengembangan`, Kolom `14` di Figcraft) di *route group* `(standalone)` Next.js untuk menampung rute atau fitur yang belum selesai / tidak mendesak / ditunda selama pengembangan backend dan frontend.
+  2. **Sinkronisasi Milestone Sebelum Coding (`M0`–`M6`):** Prototyping UI/UX dinyatakan **selesai**. Sebelum eksekusi kode dimulai, seluruh milestone diselaraskan dengan arsitektur final (`Master Jabatan`, `Role Proker`, alur `Manager → Ketua Pelaksana`, tanpa `7 role` lama, serta pondasi UI Kit V2 + `/coming-soon` yang dibangun sejak `M0`).
+
+## ADR-015: Figcraft 1:1 Frontend Parity (`R0`–`R6`), Profile CMS Deferred to `/coming-soon` & `M6` Deferred
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Decision:**
+  1. **Desain Figcraft Fixed & Final (`R0`–`R6`):** Seluruh frontend `apps/erp` diselaraskan 1:1 dengan `docs/screens/erp-mobcomm-wireframe.figcraft` (page `desain frotnend`, 14 kolom / 61 layar) dan aturan `docs/REVISION.md`, dengan **Dashboard Utama (`/`)** mengikuti praktik terbaik `frontend-ui-engineering` serta Design System V2 (`05. Dashboard Utama`).
+  2. **Profile CMS (`/cms`) → `/coming-soon`:** Karena web profil publik lab belum tersedia, item sidebar `Profile CMS` ditandai `deferred: true` dan rute `/cms` diarahkan ke `(standalone)/coming-soon` (`ADR-014`), sementara backend `/api/cms` dan E2E `m4` tetap dijaga.
+  3. **Penundaan `M6` (MCP Server):** Implementasi `M6` (`/mcp`) ditunda (`deferred`) sampai seluruh portal V1 selesai diselaraskan dengan desain Figcraft dan teruji menyeluruh.

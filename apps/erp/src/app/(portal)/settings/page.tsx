@@ -1,0 +1,1206 @@
+'use client';
+
+import type {
+  JabatanAccessLevel,
+  JabatanRuleKey,
+  ProkerAccessLevel,
+  ProkerRole,
+  ProkerRuleKey,
+} from '@mobcomm/shared';
+import {
+  Briefcase,
+  Calendar,
+  ChevronDown,
+  ChevronRight,
+  KeyRound,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '@/components/providers/auth-provider';
+import { SoftModal } from '@/components/ui/soft-modal';
+
+interface JabatanPosition {
+  id: string;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  assistant_count: number;
+}
+
+interface JabatanPermissionItem {
+  id: string;
+  jabatan_id: string;
+  rule_key: JabatanRuleKey;
+  access_level: JabatanAccessLevel;
+}
+
+interface ProkerRolePermissionItem {
+  id: string;
+  proker_role: ProkerRole;
+  rule_key: ProkerRuleKey;
+  access_level: ProkerAccessLevel;
+}
+
+type SettingsSectionId =
+  | 'master-asisten'
+  | 'master-jabatan'
+  | 'proker-manager'
+  | 'proker-role'
+  | 'kas-asisten'
+  | 'kalender-lab'
+  | 'berita-internal'
+  | 'reset-pw-cms'
+  | 'google-calendar-mcp';
+
+interface RuleDefinition {
+  ruleKey: JabatanRuleKey;
+  title: string;
+  options: ReadonlyArray<{ value: JabatanAccessLevel; label: string }>;
+}
+
+const STANDARD_MODULE_OPTIONS: ReadonlyArray<{
+  value: JabatanAccessLevel;
+  label: string;
+}> = [
+  { value: 'CRUD', label: 'CRUD Penuh (Kelola Data)' },
+  { value: 'VIEW_ONLY', label: 'Lihat Saja (View Only)' },
+  { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan)' },
+];
+
+const ALLOW_DENY_OPTIONS: ReadonlyArray<{
+  value: JabatanAccessLevel;
+  label: string;
+}> = [
+  { value: 'ALLOWED', label: 'Diizinkan' },
+  { value: 'DENIED', label: 'Tidak Diizinkan' },
+];
+
+const PROKER_ROLE_LABELS: Record<ProkerRole, string> = {
+  PENANGGUNG_JAWAB: 'Penanggung Jawab (Ketua Pelaksana)',
+  INTI: 'Inti (Sekretaris / Bendahara Proker)',
+  KEPALA_DIVISI: 'Kepala Divisi',
+  STAFF_DIVISI: 'Staff Divisi',
+};
+
+function getSelectSemanticTextClass(value: string): string {
+  switch (value) {
+    case 'CRUD':
+    case 'ALLOWED':
+    case 'CREATE_AND_APPROVE':
+      return 'text-[#15803D]';
+    case 'MANAGE_DIVISION_TASKS':
+      return 'text-[#2563EB]';
+    case 'VIEW_ONLY':
+    case 'SUBMIT_PROGRESS':
+      return 'text-[#B45309]';
+    case 'HIDDEN':
+    case 'DENIED':
+    default:
+      return 'text-[#DC2626]';
+  }
+}
+
+export default function SettingsRbacPage() {
+  const { refreshAuth } = useAuth();
+  const [activeSection, setActiveSection] =
+    useState<SettingsSectionId>('master-asisten');
+  const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
+
+  const [jabatanPositions, setJabatanPositions] = useState<JabatanPosition[]>(
+    []
+  );
+  const [jabatanPermissions, setJabatanPermissions] = useState<
+    JabatanPermissionItem[]
+  >([]);
+  const [prokerPermissions, setProkerPermissions] = useState<
+    ProkerRolePermissionItem[]
+  >([]);
+  const [calendarConfig, setCalendarConfig] = useState({
+    calendar_id: 'mobcomm-lab-2026@telkomuniversity.ac.id',
+    account_email: 'mobcomm.telkom@gmail.com',
+  });
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // 15AD Modal Tambah / Edit Jabatan
+  const [jabatanModalOpen, setJabatanModalOpen] = useState(false);
+  const [editingJabatan, setEditingJabatan] =
+    useState<JabatanPosition | null>(null);
+  const [jabatanName, setJabatanName] = useState('');
+  const [jabatanDesc, setJabatanDesc] = useState('');
+  const [jabatanSubmitting, setJabatanSubmitting] = useState(false);
+
+  // 15AE Modal Konfirmasi Hapus Jabatan
+  const [deletingJabatan, setDeletingJabatan] =
+    useState<JabatanPosition | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+
+  // Google Calendar Config Modal
+  const [calConfigModalOpen, setCalConfigModalOpen] = useState(false);
+  const [calIdInput, setCalIdInput] = useState('');
+  const [calEmailInput, setCalEmailInput] = useState('');
+  const [calSaving, setCalSaving] = useState(false);
+
+  // 15F-MCP & 15AF Modal Token MCP preview
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [mcpTokenName, setMcpTokenName] = useState('');
+  const [revokeMcpModalOpen, setRevokeMcpModalOpen] = useState(false);
+
+  const loadRbac = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [rbacRes, calRes] = await Promise.all([
+        fetch('/api/settings/rbac', { credentials: 'include' }),
+        fetch('/api/calendar/config', { credentials: 'include' }),
+      ]);
+
+      if (rbacRes.ok) {
+        const data = (await rbacRes.json()) as {
+          jabatan_positions: JabatanPosition[];
+          jabatan_permissions: JabatanPermissionItem[];
+          proker_role_permissions: ProkerRolePermissionItem[];
+        };
+        setJabatanPositions(data.jabatan_positions ?? []);
+        setJabatanPermissions(data.jabatan_permissions ?? []);
+        setProkerPermissions(data.proker_role_permissions ?? []);
+      }
+
+      if (calRes.ok) {
+        const calData = (await calRes.json()) as {
+          config?: { calendar_id: string; account_email: string };
+        };
+        if (calData.config) {
+          setCalendarConfig(calData.config);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRbac();
+  }, [loadRbac]);
+
+  function getJabatanPermissionLevel(
+    jabatanId: string,
+    ruleKey: JabatanRuleKey,
+    fallback: JabatanAccessLevel = 'VIEW_ONLY'
+  ): JabatanAccessLevel {
+    const found = jabatanPermissions.find(
+      (p) => p.jabatan_id === jabatanId && p.rule_key === ruleKey
+    );
+    return found?.access_level ?? fallback;
+  }
+
+  function getProkerPermissionLevel(
+    role: ProkerRole,
+    ruleKey: ProkerRuleKey
+  ): ProkerAccessLevel {
+    const found = prokerPermissions.find(
+      (p) => p.proker_role === role && p.rule_key === ruleKey
+    );
+    return (
+      found?.access_level ??
+      (ruleKey === 'proker.panitia' ? 'VIEW_ONLY' : 'SUBMIT_PROGRESS')
+    );
+  }
+
+  async function handleUpdateJabatanPermission(
+    jabatanId: string,
+    ruleKey: JabatanRuleKey,
+    accessLevel: JabatanAccessLevel
+  ) {
+    setFeedback(null);
+    const res = await fetch('/api/settings/rbac/jabatan', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        jabatan_id: jabatanId,
+        rule_key: ruleKey,
+        access_level: accessLevel,
+      }),
+    });
+
+    if (!res.ok) {
+      const data = (await res.json()) as { message?: string };
+      setFeedback({
+        type: 'error',
+        text: data.message ?? 'Gagal memperbarui hak akses jabatan',
+      });
+      return;
+    }
+
+    await loadRbac();
+    await refreshAuth();
+    setFeedback({
+      type: 'success',
+      text: 'Pengaturan hak akses Jabatan berhasil diperbarui.',
+    });
+  }
+
+  async function handleUpdateProkerPermission(
+    prokerRole: ProkerRole,
+    ruleKey: ProkerRuleKey,
+    accessLevel: ProkerAccessLevel
+  ) {
+    setFeedback(null);
+    const res = await fetch('/api/settings/rbac/proker-role', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        proker_role: prokerRole,
+        rule_key: ruleKey,
+        access_level: accessLevel,
+      }),
+    });
+
+    if (!res.ok) {
+      const data = (await res.json()) as { message?: string };
+      setFeedback({
+        type: 'error',
+        text: data.message ?? 'Gagal memperbarui hak akses Role Proker',
+      });
+      return;
+    }
+
+    await loadRbac();
+    setFeedback({
+      type: 'success',
+      text: 'Pengaturan hak akses Role Proker berhasil diperbarui.',
+    });
+  }
+
+  function openCreateJabatan() {
+    setEditingJabatan(null);
+    setJabatanName('');
+    setJabatanDesc('');
+    setJabatanModalOpen(true);
+  }
+
+  function openEditJabatan(jab: JabatanPosition) {
+    setEditingJabatan(jab);
+    setJabatanName(jab.name);
+    setJabatanDesc(jab.description ?? '');
+    setJabatanModalOpen(true);
+  }
+
+  async function handleSaveJabatan() {
+    if (jabatanName.trim().length < 2) {
+      setFeedback({
+        type: 'error',
+        text: 'Nama jabatan minimal 2 karakter',
+      });
+      return;
+    }
+
+    setJabatanSubmitting(true);
+    setFeedback(null);
+    try {
+      const url = editingJabatan
+        ? `/api/settings/jabatan/${editingJabatan.id}`
+        : '/api/settings/jabatan';
+      const method = editingJabatan ? 'PATCH' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: jabatanName.trim(),
+          description: jabatanDesc.trim() || null,
+        }),
+      });
+
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data.message ?? 'Gagal menyimpan Master Jabatan',
+        });
+        return;
+      }
+
+      setJabatanModalOpen(false);
+      setFeedback({
+        type: 'success',
+        text: editingJabatan
+          ? 'Master Jabatan berhasil diperbarui.'
+          : 'Master Jabatan baru berhasil ditambahkan.',
+      });
+      await loadRbac();
+    } finally {
+      setJabatanSubmitting(false);
+    }
+  }
+
+  async function handleConfirmDeleteJabatan() {
+    if (!deletingJabatan) return;
+    setDeleteSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/settings/jabatan/${deletingJabatan.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data.message ?? 'Gagal menghapus jabatan',
+        });
+        setDeletingJabatan(null);
+        return;
+      }
+      setDeletingJabatan(null);
+      setFeedback({
+        type: 'success',
+        text: `Jabatan ${deletingJabatan.name} berhasil dihapus.`,
+      });
+      await loadRbac();
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  }
+
+  async function handleSaveCalendarConfig() {
+    if (!calIdInput.trim() || !calEmailInput.trim()) return;
+    setCalSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/calendar/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          calendar_id: calIdInput.trim(),
+          account_email: calEmailInput.trim(),
+        }),
+      });
+      if (res.ok) {
+        setCalConfigModalOpen(false);
+        setFeedback({
+          type: 'success',
+          text: 'Konfigurasi Google Calendar Lab berhasil diperbarui.',
+        });
+        await loadRbac();
+      }
+    } finally {
+      setCalSaving(false);
+    }
+  }
+
+  function renderJabatanRuleAccordion(def: RuleDefinition) {
+    const isExpanded = expandedRule === def.ruleKey;
+    return (
+      <div
+        key={def.ruleKey}
+        className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white"
+      >
+        <button
+          type="button"
+          onClick={() =>
+            setExpandedRule((prev) =>
+              prev === def.ruleKey ? '' : def.ruleKey
+            )
+          }
+          className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-[#F8F9FA]"
+        >
+          <span className="text-[13px] font-bold text-[#111827]">
+            {def.title}
+          </span>
+          {isExpanded ? (
+            <ChevronDown className="h-4 w-4 text-[#4B5563]" strokeWidth={1.75} />
+          ) : (
+            <ChevronRight
+              className="h-4 w-4 text-[#6B7280]"
+              strokeWidth={1.75}
+            />
+          )}
+        </button>
+
+        {isExpanded ? (
+          <div className="divide-y divide-[#EAECF0] border-t border-[#EAECF0] px-4">
+            {jabatanPositions.map((jab) => {
+              const currentLevel = getJabatanPermissionLevel(
+                jab.id,
+                def.ruleKey,
+                def.options[0]?.value ?? 'VIEW_ONLY'
+              );
+              return (
+                <div
+                  key={jab.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                >
+                  <span className="text-[13px] font-medium text-[#111827]">
+                    {jab.name}
+                  </span>
+                  <select
+                    aria-label={`Izin ${def.title} untuk ${jab.name}`}
+                    value={currentLevel}
+                    onChange={(e) =>
+                      void handleUpdateJabatanPermission(
+                        jab.id,
+                        def.ruleKey,
+                        e.target.value as JabatanAccessLevel
+                      )
+                    }
+                    className={`h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold focus:border-[#2563EB] focus:outline-none sm:w-[240px] ${getSelectSemanticTextClass(
+                      currentLevel
+                    )}`}
+                  >
+                    {def.options.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  function renderSidebarLink(
+    id: SettingsSectionId,
+    label: string,
+    defaultRule: string
+  ) {
+    const active = activeSection === id;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setActiveSection(id);
+          setExpandedRule(defaultRule);
+        }}
+        className={`border-l-2 py-1 pl-2.5 text-left text-[13px] transition-colors ${
+          active
+            ? 'border-[#111827] font-semibold text-[#111827]'
+            : 'border-transparent font-normal text-[#6B7280] hover:text-[#111827]'
+        }`}
+      >
+        {label}
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-[22px] font-bold tracking-tight text-[#111827]">
+          Settings &amp; Hak Akses
+        </h1>
+        <button
+          type="button"
+          onClick={() => {
+            void loadRbac();
+            setFeedback({
+              type: 'success',
+              text: 'Seluruh perubahan konfigurasi RBAC telah tersinkronisasi.',
+            });
+          }}
+          className="inline-flex h-9 items-center rounded-lg bg-[#1E242B] px-4 text-[13px] font-semibold text-white hover:bg-[#111827]"
+        >
+          Simpan Perubahan
+        </button>
+      </div>
+
+      {feedback ? (
+        <div
+          className={`rounded-lg px-4 py-2.5 text-[13px] font-medium ${
+            feedback.type === 'success'
+              ? 'bg-[#ECFDF5] text-[#15803D]'
+              : 'bg-[#FEF2F2] text-[#DC2626]'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      ) : null}
+
+      {/* Layout Sidebar Internal Tanpa Top Navbar (07-A..07-F) */}
+      <div className="flex flex-col gap-8 md:flex-row">
+        <aside className="w-full shrink-0 space-y-5 border-b border-[#E5E7EB] pb-4 md:w-[210px] md:border-r md:border-b-0 md:pr-5 md:pb-0">
+          <div>
+            <div className="mb-2 text-[11px] font-medium text-[#9CA3AF]">
+              Master — Hak Akses CRUD
+            </div>
+            <div className="flex flex-col items-start gap-1.5">
+              {renderSidebarLink(
+                'master-asisten',
+                'Master Asisten',
+                'master.asisten'
+              )}
+              {renderSidebarLink(
+                'master-jabatan',
+                'Master Jabatan',
+                'master.jabatan'
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-[11px] font-medium text-[#9CA3AF]">
+              Program Kerja — Hak Akses
+            </div>
+            <div className="flex flex-col items-start gap-1.5">
+              {renderSidebarLink(
+                'proker-manager',
+                'Manager (Penyedia)',
+                'proker.manager'
+              )}
+              {renderSidebarLink(
+                'proker-role',
+                'Panitia & Kanban',
+                'proker.panitia'
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-[11px] font-medium text-[#9CA3AF]">
+              Modul Lainnya — Hak Akses
+            </div>
+            <div className="flex flex-col items-start gap-1.5">
+              {renderSidebarLink('kas-asisten', 'Kas Asisten', 'kas.asisten')}
+              {renderSidebarLink(
+                'kalender-lab',
+                'Kalender Lab',
+                'kalender.lab'
+              )}
+              {renderSidebarLink(
+                'berita-internal',
+                'Berita Internal',
+                'berita.kelola'
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-[11px] font-medium text-[#9CA3AF]">
+              Integrasi &amp; Sistem
+            </div>
+            <div className="flex flex-col items-start gap-1.5">
+              {renderSidebarLink(
+                'reset-pw-cms',
+                'Reset PW & CMS',
+                'reset_pw.acc'
+              )}
+              {renderSidebarLink(
+                'google-calendar-mcp',
+                'Google Calendar & MCP',
+                'settings.integrasi'
+              )}
+            </div>
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1 space-y-4">
+          {loading ? (
+            <div className="py-12 text-center text-[13px] text-[#6B7280]">
+              Memuat konfigurasi RBAC...
+            </div>
+          ) : null}
+
+          {/* 07-A: Master Asisten */}
+          {!loading && activeSection === 'master-asisten' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Master Asisten — Pengaturan Hak Akses
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'master.asisten',
+                title: 'Hak Akses Tabel & Data Asisten (/asisten)',
+                options: STANDARD_MODULE_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-B: Master Jabatan */}
+          {!loading && activeSection === 'master-jabatan' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Master Jabatan — Daftar &amp; Hak Akses
+              </h2>
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-bold text-[#111827]">
+                    Daftar Master Jabatan Kepengurusan
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={openCreateJabatan}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Tambah Jabatan</span>
+                  </button>
+                </div>
+
+                <div className="divide-y divide-[#EAECF0]">
+                  {jabatanPositions.map((jab) => (
+                    <div
+                      key={jab.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
+                    >
+                      <span className="font-medium text-[#111827]">
+                        {jab.name}
+                      </span>
+                      <div className="flex items-center gap-2 text-[12px] text-[#6B7280]">
+                        <span>{jab.assistant_count} Asisten</span>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={() => openEditJabatan(jab)}
+                          className="font-medium text-[#374151] hover:text-[#111827] hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingJabatan(jab)}
+                          className="font-medium text-[#DC2626] hover:underline"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {renderJabatanRuleAccordion({
+                ruleKey: 'master.jabatan',
+                title: 'Hak Akses Kelola Master Jabatan (CRUD)',
+                options: STANDARD_MODULE_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-C: Manager (Penyedia) */}
+          {!loading && activeSection === 'proker-manager' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Program Kerja — Manager (Penyedia Proker)
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'proker.manager',
+                title:
+                  'Sediakan Slot Proker & Tunjuk Ketua Pelaksana (Modal 15Q)',
+                options: ALLOW_DENY_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-D: Panitia & Kanban (Role Proker) */}
+          {!loading && activeSection === 'proker-role' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Program Kerja — Role Proker (Panitia &amp; Kanban)
+              </h2>
+
+              <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedRule((prev) =>
+                      prev === 'proker.panitia' ? '' : 'proker.panitia'
+                    )
+                  }
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left hover:bg-[#F8F9FA]"
+                >
+                  <span className="text-[13px] font-bold text-[#111827]">
+                    Master Panitia (CRUD Divisi, Anggota &amp; Role Proker)
+                  </span>
+                  {expandedRule === 'proker.panitia' ? (
+                    <ChevronDown className="h-4 w-4 text-[#4B5563]" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-[#6B7280]" />
+                  )}
+                </button>
+                {expandedRule === 'proker.panitia' ? (
+                  <div className="divide-y divide-[#EAECF0] border-t border-[#EAECF0] px-4">
+                    {(Object.keys(PROKER_ROLE_LABELS) as ProkerRole[]).map(
+                      (role) => {
+                        const level = getProkerPermissionLevel(
+                          role,
+                          'proker.panitia'
+                        );
+                        return (
+                          <div
+                            key={role}
+                            className="flex flex-wrap items-center justify-between gap-3 py-3"
+                          >
+                            <span className="text-[13px] font-medium text-[#111827]">
+                              {PROKER_ROLE_LABELS[role]}
+                            </span>
+                            <select
+                              aria-label={`Izin panitia ${role}`}
+                              value={level}
+                              onChange={(e) =>
+                                void handleUpdateProkerPermission(
+                                  role,
+                                  'proker.panitia',
+                                  e.target.value as ProkerAccessLevel
+                                )
+                              }
+                              className={`h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold sm:w-[240px] ${getSelectSemanticTextClass(
+                                level
+                              )}`}
+                            >
+                              <option value="CRUD">CRUD Penuh</option>
+                              <option value="VIEW_ONLY">
+                                Lihat Saja (View Only)
+                              </option>
+                            </select>
+                          </div>
+                        );
+                      }
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedRule((prev) =>
+                      prev === 'proker.kanban' ? '' : 'proker.kanban'
+                    )
+                  }
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left hover:bg-[#F8F9FA]"
+                >
+                  <span className="text-[13px] font-bold text-[#111827]">
+                    Task Kanban &amp; ACC Progres (Penugasan Per Divisi)
+                  </span>
+                  {expandedRule === 'proker.kanban' ? (
+                    <ChevronDown className="h-4 w-4 text-[#4B5563]" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-[#6B7280]" />
+                  )}
+                </button>
+                {expandedRule === 'proker.kanban' ? (
+                  <div className="divide-y divide-[#EAECF0] border-t border-[#EAECF0] px-4">
+                    {(Object.keys(PROKER_ROLE_LABELS) as ProkerRole[]).map(
+                      (role) => {
+                        const level = getProkerPermissionLevel(
+                          role,
+                          'proker.kanban'
+                        );
+                        return (
+                          <div
+                            key={role}
+                            className="flex flex-wrap items-center justify-between gap-3 py-3"
+                          >
+                            <span className="text-[13px] font-medium text-[#111827]">
+                              {PROKER_ROLE_LABELS[role]}
+                            </span>
+                            <select
+                              aria-label={`Izin kanban ${role}`}
+                              value={level}
+                              onChange={(e) =>
+                                void handleUpdateProkerPermission(
+                                  role,
+                                  'proker.kanban',
+                                  e.target.value as ProkerAccessLevel
+                                )
+                              }
+                              className={`h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold sm:w-[240px] ${getSelectSemanticTextClass(
+                                level
+                              )}`}
+                            >
+                              <option value="CREATE_AND_APPROVE">
+                                Buat Task &amp; ACC Progres
+                              </option>
+                              <option value="MANAGE_DIVISION_TASKS">
+                                Kelola Task Divisi
+                              </option>
+                              <option value="SUBMIT_PROGRESS">
+                                Ajukan Perubahan Status
+                              </option>
+                              <option value="VIEW_ONLY">Lihat Saja</option>
+                            </select>
+                          </div>
+                        );
+                      }
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {/* 07-E1: Kas Asisten */}
+          {!loading && activeSection === 'kas-asisten' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Kas Asisten — Hak Akses CRUD &amp; Saldo
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'kas.asisten',
+                title: 'Akses Halaman Kas Asisten (/keuangan) & Visibilitas Sidebar',
+                options: STANDARD_MODULE_OPTIONS,
+              })}
+              {renderJabatanRuleAccordion({
+                ruleKey: 'kas.pengajuan',
+                title: 'Akses Halaman Pengajuan Kas (/keuangan/pengajuan)',
+                options: ALLOW_DENY_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-E2: Kalender Lab */}
+          {!loading && activeSection === 'kalender-lab' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Kalender Lab — Hak Akses Agenda
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'kalender.lab',
+                title: 'Kelola Agenda Kalender Lab (/kalender)',
+                options: STANDARD_MODULE_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-E3: Berita Internal */}
+          {!loading && activeSection === 'berita-internal' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Berita Internal &amp; Kelola Berita — Hak Akses
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'berita.kelola',
+                title: 'Kelola Berita & Prioritas (/berita/kelola)',
+                options: STANDARD_MODULE_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-F1: Reset PW & CMS */}
+          {!loading && activeSection === 'reset-pw-cms' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Reset Password &amp; Profile CMS — Hak Akses
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'reset_pw.acc',
+                title: 'Persetujuan Reset Password (/reset-password)',
+                options: ALLOW_DENY_OPTIONS,
+              })}
+              {renderJabatanRuleAccordion({
+                ruleKey: 'cms.manage',
+                title: 'Pengelolaan Profile CMS (/cms)',
+                options: STANDARD_MODULE_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-F2: Google Calendar & MCP */}
+          {!loading && activeSection === 'google-calendar-mcp' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Integrasi Google Calendar &amp; Token MCP Agent
+              </h2>
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="text-[13px] font-bold text-[#111827]">
+                  Google Calendar API (Dinamis Per Periode)
+                </div>
+                <div className="mt-1 text-[12px] text-[#6B7280]">
+                  Akun Terhubung: {calendarConfig.account_email} · Calendar ID:{' '}
+                  {calendarConfig.calendar_id}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalIdInput(calendarConfig.calendar_id);
+                    setCalEmailInput(calendarConfig.account_email);
+                    setCalConfigModalOpen(true);
+                  }}
+                  className="mt-3 inline-flex h-8 items-center rounded-lg border border-[#D1D5DB] bg-[#F8F9FA] px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F3F4F6]"
+                >
+                  Ganti Akun Calendar Lab
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-bold text-[#111827]">
+                      Agent MCP Server Tokens (/mcp)
+                    </span>
+                    <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
+                      Dijadwalkan pada M6
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMcpModalOpen(true)}
+                    className="inline-flex h-8 items-center rounded-lg bg-[#1E242B] px-3 text-[12px] font-semibold text-white hover:bg-[#111827]"
+                  >
+                    + Buat Token MCP
+                  </button>
+                </div>
+                <p className="mt-2 text-[12px] text-[#6B7280]">
+                  Endpoint `/mcp` (Streamable HTTP &amp; stdio) akan diaktifkan
+                  pada Milestone M6 setelah seluruh modul V1 teruji penuh.
+                </p>
+              </div>
+
+              {renderJabatanRuleAccordion({
+                ruleKey: 'settings.integrasi',
+                title:
+                  'Hak Akses Kelola Token MCP, Google Calendar & Integrasi Sistem',
+                options: ALLOW_DENY_OPTIONS,
+              })}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* 15AD Modal Tambah / Edit Jabatan */}
+      <SoftModal
+        open={jabatanModalOpen}
+        title={editingJabatan ? 'Edit Jabatan' : 'Tambah Jabatan Baru'}
+        subtitle="Master Jabatan Kepengurusan Lab"
+        icon={<Briefcase className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="blue"
+        onClose={() => setJabatanModalOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setJabatanModalOpen(false)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={jabatanSubmitting}
+              onClick={() => void handleSaveJabatan()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+            >
+              {jabatanSubmitting ? 'Menyimpan...' : 'Simpan Jabatan'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="jabatan-name-input"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Nama Jabatan *
+            </label>
+            <input
+              id="jabatan-name-input"
+              type="text"
+              value={jabatanName}
+              onChange={(e) => setJabatanName(e.target.value)}
+              placeholder="Contoh: Koordinator Praktikum"
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="jabatan-desc-input"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Deskripsi Singkat
+            </label>
+            <textarea
+              id="jabatan-desc-input"
+              rows={3}
+              value={jabatanDesc}
+              onChange={(e) => setJabatanDesc(e.target.value)}
+              placeholder="Deskripsi tanggung jawab jabatan..."
+              className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
+            />
+          </div>
+        </div>
+      </SoftModal>
+
+      {/* 15AE Modal Konfirmasi Hapus Jabatan */}
+      <SoftModal
+        open={Boolean(deletingJabatan)}
+        title="Yakin hapus jabatan ini?"
+        subtitle={deletingJabatan?.name}
+        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="red"
+        onClose={() => setDeletingJabatan(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeletingJabatan(null)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleteSubmitting}
+              onClick={() => void handleConfirmDeleteJabatan()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
+            >
+              {deleteSubmitting ? 'Menghapus...' : 'Hapus Jabatan'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[#4B5563]">
+          Jabatan{' '}
+          <span className="font-semibold text-[#111827]">
+            {deletingJabatan?.name}
+          </span>{' '}
+          akan dihapus permanen. Jabatan yang masih terhubung dengan asisten
+          aktif tidak dapat dihapus sebelum asisten dipindahkan.
+        </p>
+      </SoftModal>
+
+      {/* Modal Konfigurasi Google Calendar */}
+      <SoftModal
+        open={calConfigModalOpen}
+        title="Ganti Akun Calendar Lab"
+        subtitle="Konfigurasi Google Calendar API (Dinamis Per Periode)"
+        icon={<Calendar className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="blue"
+        onClose={() => setCalConfigModalOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCalConfigModalOpen(false)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={calSaving}
+              onClick={() => void handleSaveCalendarConfig()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827]"
+            >
+              {calSaving ? 'Menyimpan...' : 'Simpan Konfigurasi'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="cal-cfg-email"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Email Akun Google Calendar *
+            </label>
+            <input
+              id="cal-cfg-email"
+              type="email"
+              value={calEmailInput}
+              onChange={(e) => setCalEmailInput(e.target.value)}
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px]"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="cal-cfg-id"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Calendar ID *
+            </label>
+            <input
+              id="cal-cfg-id"
+              type="text"
+              value={calIdInput}
+              onChange={(e) => setCalIdInput(e.target.value)}
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px]"
+            />
+          </div>
+        </div>
+      </SoftModal>
+
+      {/* 15F-MCP Modal Buat Token MCP (Preview / Deferred M6) */}
+      <SoftModal
+        open={mcpModalOpen}
+        title="Buat Token MCP Agent"
+        subtitle="Bearer Token Autentikasi /mcp (Aktif Penuh pada M6)"
+        icon={<KeyRound className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="blue"
+        onClose={() => setMcpModalOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setMcpModalOpen(false)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Tutup
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[13px]">
+          <div className="rounded-lg bg-[#FEF3C7] px-3 py-2 text-[12px] text-[#B45309]">
+            Pembuatan token aktif penuh dijadwalkan pada Milestone M6 setelah
+            pengujian V1 selesai.
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="mcp-token-name"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Label Integrasi Agent
+            </label>
+            <input
+              id="mcp-token-name"
+              type="text"
+              value={mcpTokenName}
+              onChange={(e) => setMcpTokenName(e.target.value)}
+              placeholder="Contoh: Antigravity Workspace"
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+            />
+          </div>
+        </div>
+      </SoftModal>
+
+      {/* 15AF Modal Konfirmasi Revoke Token MCP */}
+      <SoftModal
+        open={revokeMcpModalOpen}
+        title="Yakin revoke token MCP ini?"
+        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="red"
+        onClose={() => setRevokeMcpModalOpen(false)}
+        footer={
+          <button
+            type="button"
+            onClick={() => setRevokeMcpModalOpen(false)}
+            className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+          >
+            Tutup
+          </button>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[#4B5563]">
+          Manajemen token aktif akan tersedia pada Milestone M6.
+        </p>
+      </SoftModal>
+    </div>
+  );
+}

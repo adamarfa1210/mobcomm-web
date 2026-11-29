@@ -1,0 +1,492 @@
+import { sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../../apps/api/src/app.js';
+import {
+  applySchemaMigrations,
+  createDatabaseClient,
+  seedDefaultRbacAndUsers,
+  type AppDatabase,
+} from '../../apps/api/src/db/index.js';
+import { assistants } from '../../apps/api/src/db/schema.js';
+import { SlidingWindowRateLimiter } from '../../apps/api/src/middleware/rate-limit.js';
+
+function extractCookieToken(setCookieHeader: string | null): string {
+  if (!setCookieHeader) {
+    throw new Error('Missing Set-Cookie header');
+  }
+  const match = setCookieHeader.match(/mobcomm_session=([^;]+)/);
+  if (!match?.[1]) {
+    throw new Error(`Invalid Set-Cookie header: ${setCookieHeader}`);
+  }
+  return match[1];
+}
+
+describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)', () => {
+  const testDbUrl =
+    process.env.TEST_DATABASE_URL ??
+    'postgresql://postgres:postgres@localhost:5433/erp_mobcomm_test';
+
+  let pool: pg.Pool;
+  let db: AppDatabase;
+  let rateLimiter: SlidingWindowRateLimiter;
+
+  beforeAll(async () => {
+    const client = createDatabaseClient(testDbUrl);
+    pool = client.pool;
+    db = client.db;
+    await applySchemaMigrations(db);
+  });
+
+  beforeEach(async () => {
+    await db.execute(sql`
+      TRUNCATE TABLE
+        task_status_requests,
+        proker_tasks,
+        proker_members,
+        proker_divisions,
+        prokers,
+        finance_transactions,
+        password_reset_requests,
+        sessions,
+        assistants,
+        jabatan_permissions,
+        proker_role_permissions,
+        jabatan_positions,
+        audit_logs
+      RESTART IDENTITY CASCADE;
+    `);
+    await seedDefaultRbacAndUsers(db);
+    rateLimiter = new SlidingWindowRateLimiter(15, 60_000);
+  });
+
+  afterAll(async () => {
+    if (pool) {
+      await pool.end();
+    }
+  });
+
+  async function loginCookie(
+    app: ReturnType<typeof createApp>,
+    nim: string,
+    password: string
+  ): Promise<string> {
+    const res = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nim, password }),
+    });
+    expect(res.status).toBe(200);
+    return `mobcomm_session=${extractCookieToken(res.headers.get('set-cookie'))}`;
+  }
+
+  async function getAssistantIdByNim(nim: string): Promise<string> {
+    const rows = await db
+      .select()
+      .from(assistants)
+      .where(eq(assistants.nim, nim));
+    if (!rows[0]) {
+      throw new Error(`Assistant ${nim} not found`);
+    }
+    return rows[0].id;
+  }
+
+  it('Scenario 1: Manager -> Ketua Pelaksana (15Q -> 15C-A/B) slot & setup workflow with RBAC enforcement', async () => {
+    const app = createApp({ db, rateLimiter });
+
+    // 1101210001 (Koordinator Lab) has proker.manager = ALLOWED
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    // 1101210088 (Bendahara Lab) has proker.manager = DENIED
+    const bendaharaCookie = await loginCookie(app, '1101210088', 'Password123!');
+    // 1101210105 (Kepala Divisi, Dimas) will be appointed as Ketua Pelaksana
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+
+    const dimasId = await getAssistantIdByNim('1101210105');
+    const nabilaId = await getAssistantIdByNim('1101210088');
+
+    // Non-Manager (Bendahara) attempts POST /api/prokers/slots -> 403 Forbidden
+    const nonManagerSlotRes = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: bendaharaCookie,
+      },
+      body: JSON.stringify({
+        name: 'Proker Tanpa Izin Manager',
+        lead_assistant_id: dimasId,
+      }),
+    });
+    expect(nonManagerSlotRes.status).toBe(403);
+
+    // Manager (Koordinator) creates slot & appoints Dimas as Ketua Pelaksana -> status PERLU_DILENGKAPI
+    const createSlotRes = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        name: 'Simposium Nasional 6G & IoT 2026',
+        lead_assistant_id: dimasId,
+      }),
+    });
+    expect(createSlotRes.status).toBe(201);
+    const createdProker = (
+      (await createSlotRes.json()) as {
+        proker: { id: string; status: string; lead_assistant_id: string };
+      }
+    ).proker;
+    expect(createdProker.status).toBe('PERLU_DILENGKAPI');
+    expect(createdProker.lead_assistant_id).toBe(dimasId);
+
+    // Another assistant (Nabila) attempts PATCH /api/prokers/:id/setup -> 403 Forbidden
+    const unauthorizedSetupRes = await app.request(
+      `/api/prokers/${createdProker.id}/setup`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: bendaharaCookie,
+        },
+        body: JSON.stringify({
+          name: 'Simposium Nasional 6G & IoT 2026',
+          start_date: '2026-11-10',
+          end_date: '2026-12-15',
+          divisions: [{ name: 'Divisi Acara', color: '#2563EB' }],
+          member_assistant_ids: [nabilaId],
+        }),
+      }
+    );
+    expect(unauthorizedSetupRes.status).toBe(403);
+
+    // Appointed Ketua Pelaksana (Dimas) completes setup (15C-A/B) -> status becomes BERJALAN
+    const setupRes = await app.request(
+      `/api/prokers/${createdProker.id}/setup`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: dimasCookie,
+        },
+        body: JSON.stringify({
+          name: 'Simposium Nasional 6G & IoT 2026',
+          description: 'Simposium tahunan riset jaringan seluler generasi ke-6',
+          cover_image_url: '/uploads/proker-covers/simposium.webp',
+          start_date: '2026-11-10',
+          end_date: '2026-12-15',
+          divisions: [
+            { name: 'Divisi Acara', color: '#2563EB' },
+            { name: 'Divisi Teknis', color: '#15803D' },
+          ],
+          member_assistant_ids: [nabilaId],
+        }),
+      }
+    );
+    expect(setupRes.status).toBe(200);
+    const setupJson = (await setupRes.json()) as {
+      proker: { status: string };
+      divisions: Array<{ id: string; name: string }>;
+    };
+    expect(setupJson.proker.status).toBe('BERJALAN');
+    expect(setupJson.divisions).toHaveLength(2);
+  });
+
+  it('Scenario 2: Panitia Role Proker & Division validation (400 if Staff Divisi has no division) and Division-only Task assignment', async () => {
+    const app = createApp({ db, rateLimiter });
+
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+
+    const dimasId = await getAssistantIdByNim('1101210105');
+    const nabilaId = await getAssistantIdByNim('1101210088');
+    const adamId = await getAssistantIdByNim('1101210001');
+
+    // Create and setup proker
+    const slotRes = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        name: 'Bootcamp Embedded IoT',
+        lead_assistant_id: dimasId,
+      }),
+    });
+    const prokerId = (
+      (await slotRes.json()) as { proker: { id: string } }
+    ).proker.id;
+
+    const setupRes = await app.request(`/api/prokers/${prokerId}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        name: 'Bootcamp Embedded IoT',
+        start_date: '2026-11-01',
+        end_date: '2026-11-30',
+        divisions: [
+          { name: 'Divisi Materi', color: '#2563EB' },
+          { name: 'Divisi Logistik', color: '#B45309' },
+        ],
+        member_assistant_ids: [nabilaId, adamId],
+      }),
+    });
+    const divisions = (
+      (await setupRes.json()) as {
+        divisions: Array<{ id: string; name: string }>;
+      }
+    ).divisions;
+    const divMateriId = divisions[0]!.id;
+
+    // Assigning Staff Divisi WITHOUT proker_division_id -> 400 Bad Request
+    const invalidStaffRes = await app.request(
+      `/api/prokers/${prokerId}/members`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({
+          assistant_id: nabilaId,
+          proker_role: 'Staff Divisi',
+          proker_division_id: null,
+        }),
+      }
+    );
+    expect(invalidStaffRes.status).toBe(400);
+
+    // Assigning Inti WITHOUT proker_division_id -> 200 OK (Inti has no division)
+    const validIntiRes = await app.request(
+      `/api/prokers/${prokerId}/members`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({
+          assistant_id: adamId,
+          proker_role: 'Inti',
+          proker_division_id: null,
+        }),
+      }
+    );
+    expect(validIntiRes.status).toBe(200);
+
+    // Assigning Staff Divisi WITH proker_division_id -> 200 OK
+    const validStaffRes = await app.request(
+      `/api/prokers/${prokerId}/members`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({
+          assistant_id: nabilaId,
+          proker_role: 'Staff Divisi',
+          proker_division_id: divMateriId,
+        }),
+      }
+    );
+    expect(validStaffRes.status).toBe(200);
+
+    // Creating a task without target_division_id -> 400 Bad Request
+    const invalidTaskRes = await app.request(
+      `/api/prokers/${prokerId}/tasks`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({
+          title: 'Task Tanpa Divisi',
+        }),
+      }
+    );
+    expect(invalidTaskRes.status).toBe(400);
+
+    // Creating a task pointing to valid target_division_id -> 201 Created
+    const validTaskRes = await app.request(`/api/prokers/${prokerId}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        title: 'Susun Modul ESP32 & MQTT',
+        target_division_id: divMateriId,
+        description: 'Modul hands-on praktikum hari pertama',
+        due_date: '2026-11-20',
+      }),
+    });
+    expect(validTaskRes.status).toBe(201);
+  });
+
+  it('Scenario 3: Division visibility filtering, is_hidden, Staff progress request (15B-A/B) -> ACC to Done, and Paused mode (409)', async () => {
+    const app = createApp({ db, rateLimiter });
+
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+    const nabilaCookie = await loginCookie(app, '1101210088', 'Password123!');
+
+    const dimasId = await getAssistantIdByNim('1101210105');
+    const nabilaId = await getAssistantIdByNim('1101210088');
+
+    // Create & setup proker
+    const slotRes = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        name: 'Kompetisi Antena & RF Nasional',
+        lead_assistant_id: dimasId,
+      }),
+    });
+    const prokerId = (
+      (await slotRes.json()) as { proker: { id: string } }
+    ).proker.id;
+
+    const setupRes = await app.request(`/api/prokers/${prokerId}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        name: 'Kompetisi Antena & RF Nasional',
+        start_date: '2026-11-01',
+        end_date: '2026-12-30',
+        divisions: [
+          { name: 'Divisi Acara', color: '#2563EB' },
+          { name: 'Divisi Sponsor', color: '#15803D' },
+        ],
+        member_assistant_ids: [nabilaId],
+      }),
+    });
+    const divisions = (
+      (await setupRes.json()) as {
+        divisions: Array<{ id: string; name: string }>;
+      }
+    ).divisions;
+    const divAcaraId = divisions[0]!.id;
+    const divSponsorId = divisions[1]!.id;
+
+    // Assign Nabila as Staff Divisi of Divisi Acara
+    await app.request(`/api/prokers/${prokerId}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        assistant_id: nabilaId,
+        proker_role: 'Staff Divisi',
+        proker_division_id: divAcaraId,
+      }),
+    });
+
+    // Dimas (Penanggung Jawab) creates 2 tasks in Divisi Acara and 1 task in Divisi Sponsor
+    const t1Res = await app.request(`/api/prokers/${prokerId}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        title: 'Task Acara 1 (Public)',
+        target_division_id: divAcaraId,
+      }),
+    });
+    const taskAcara1Id = (
+      (await t1Res.json()) as { task: { id: string } }
+    ).task.id;
+
+    const t2Res = await app.request(`/api/prokers/${prokerId}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        title: 'Task Acara 2 (Will Be Hidden)',
+        target_division_id: divAcaraId,
+      }),
+    });
+    const taskAcara2Id = (
+      (await t2Res.json()) as { task: { id: string } }
+    ).task.id;
+
+    await app.request(`/api/prokers/${prokerId}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        title: 'Task Sponsor 1',
+        target_division_id: divSponsorId,
+      }),
+    });
+
+    // Hide Task Acara 2
+    const hideRes = await app.request(
+      `/api/prokers/${prokerId}/tasks/${taskAcara2Id}/hide`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({ is_hidden: true }),
+      }
+    );
+    expect(hideRes.status).toBe(200);
+
+    // Nabila (Staff Divisi Acara) fetches GET /api/prokers/:id -> only sees Task Acara 1 (not Sponsor task, not hidden task!)
+    const nabilaViewRes = await app.request(`/api/prokers/${prokerId}`, {
+      headers: { Cookie: nabilaCookie },
+    });
+    expect(nabilaViewRes.status).toBe(200);
+    const nabilaView = (await nabilaViewRes.json()) as {
+      tasks: Array<{ id: string; title: string }>;
+    };
+    expect(nabilaView.tasks).toHaveLength(1);
+    expect(nabilaView.tasks[0]?.id).toBe(taskAcara1Id);
+
+    // Nabila tries direct status update -> 403 Forbidden (must submit progress approval)
+    const directDenied = await app.request(
+      `/api/prokers/${prokerId}/tasks/${taskAcara1Id}/status`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: nabilaCookie },
+        body: JSON.stringify({ status: 'Done' }),
+      }
+    );
+    expect(directDenied.status).toBe(403);
+
+    // Nabila submits progress request (15B-A/B) -> 201 Created (PENDING)
+    const submitProgRes = await app.request(
+      `/api/prokers/${prokerId}/tasks/${taskAcara1Id}/progress-requests`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: nabilaCookie },
+        body: JSON.stringify({
+          target_status: 'Done',
+          progress_description: 'Rundown acara dan TOR pemateri sudah selesai disetujui',
+          image_urls: ['/uploads/proker-tasks/tor-bukti.webp'],
+          external_links: ['https://docs.google.com/document/d/tor-5g'],
+        }),
+      }
+    );
+    expect(submitProgRes.status).toBe(201);
+    const requestId = (
+      (await submitProgRes.json()) as { status_request: { id: string } }
+    ).status_request.id;
+
+    // Dimas (Penanggung Jawab) approves progress request -> task becomes Done
+    const approveProgRes = await app.request(
+      `/api/prokers/${prokerId}/progress-requests/${requestId}/approve`,
+      {
+        method: 'POST',
+        headers: { Cookie: dimasCookie },
+      }
+    );
+    expect(approveProgRes.status).toBe(200);
+    const approveJson = (await approveProgRes.json()) as {
+      task: { status: string };
+    };
+    expect(approveJson.task.status).toBe('Done');
+
+    // Dimas sets Proker status to PAUSED (10F-B)
+    const pauseRes = await app.request(
+      `/api/prokers/${prokerId}/settings/status`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({ status: 'PAUSED' }),
+      }
+    );
+    expect(pauseRes.status).toBe(200);
+
+    // While PAUSED, any task mutation is rejected with 409 Conflict
+    const pausedMutationRes = await app.request(
+      `/api/prokers/${prokerId}/tasks`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({
+          title: 'Task Baru Saat Paused',
+          target_division_id: divAcaraId,
+        }),
+      }
+    );
+    expect(pausedMutationRes.status).toBe(409);
+  });
+});

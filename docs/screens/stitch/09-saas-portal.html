@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Mobile Comm Lab — SaaS Management Portal</title>
+<!-- Google Fonts: Inter -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS via CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- Lucide Icons via CDN -->
+<script src="https://unpkg.com/lucide@latest"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            canvas: '#FFFFFF',
+            sidebar: '#F7F8FA',
+            borderSubtle: '#E8EAED',
+            borderCard: '#EBECEF',
+            colSurface: '#F4F5F7',
+            pillNeutral: '#F1F2F6',
+            brandPrimary: '#5850EC',
+            brandPrimaryHover: '#4F46E5',
+            textPrimary: '#111827',
+            textSecondary: '#4B5563',
+            textMuted: '#8C93A0',
+          },
+          boxShadow: {
+            card: '0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 1px rgba(16, 24, 40, 0.02)',
+            cardHover: '0 4px 12px rgba(16, 24, 40, 0.06)',
+            pill: '0 1px 2px rgba(16, 24, 40, 0.05)',
+            subtle: '0 1px 3px rgba(0, 0, 0, 0.05)',
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    /* Subtle custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #E2E5EC;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #CBD2DF;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+    }
+  </style>
+</head>
+<body class="bg-[#FFFFFF] text-[#111827] h-screen overflow-hidden flex flex-col antialiased">
+<!-- Mobile Sidebar Backdrop -->
+<div class="fixed inset-0 bg-gray-900/30 backdrop-blur-[1px] z-30 hidden lg:hidden transition-opacity" id="sidebar-backdrop" onclick="toggleMobileSidebar(false)"></div>
+<!-- Main App Shell -->
+<div class="flex flex-1 h-full overflow-hidden">
+<!-- ==================== PERSISTENT LEFT SIDEBAR (240px) ==================== -->
+<aside class="fixed lg:static inset-y-0 left-0 z-40 w-[240px] shrink-0 bg-[#F7F8FA] border-r border-[#E8EAED] flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out select-none" id="sidebar">
+<!-- Scrollable Navigation Area -->
+<div class="flex-1 overflow-y-auto px-3.5 pt-4 pb-3">
+<!-- Top Brand Header -->
+<div class="flex items-center justify-between px-1 mb-5">
+<div class="flex items-center gap-2.5">
+<!-- Dark rounded square icon mark -->
+<div class="w-7 h-7 rounded-lg bg-[#111827] flex items-center justify-center shadow-xs text-white">
+<i class="w-4 h-4 text-white" data-lucide="radio"></i>
+</div>
+<div class="flex flex-col">
+<span class="font-bold text-[15px] tracking-tight text-[#111827] leading-tight">Mobile Comm Lab</span>
+<span class="text-[10px] text-[#8C93A0] font-medium leading-none mt-0.5">Telematics &amp; IoT Div</span>
+</div>
+</div>
+<button class="lg:hidden p-1 text-[#4B5563] hover:text-[#111827] rounded-md" onclick="toggleMobileSidebar(false)">
+<i class="w-4 h-4" data-lucide="x"></i>
+</button>
+</div>
+<!-- Section: Overview -->
+<div class="mb-4">
+<div class="px-2 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8C93A0]">
+            Overview
+          </div>
+<nav class="space-y-0.5">
+<!-- 1. Dashboard (Active default) -->
+<button class="nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white text-[#111827] font-semibold shadow-pill border border-[#E8EAED] transition-all" id="nav-dashboard" onclick="switchNav('Dashboard', 'nav-dashboard')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#5850EC]" data-lucide="layout-dashboard"></i>
+<span class="text-[13px]">Dashboard</span>
+</div>
+<span class="w-1.5 h-1.5 rounded-full bg-[#5850EC]"></span>
+</button>
+</nav>
+</div>
+<!-- Section: Manajemen Lab -->
+<div class="mb-4">
+<div class="px-2 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8C93A0]">
+            Manajemen Lab
+          </div>
+<nav class="space-y-0.5 text-[13px]">
+<!-- 2. Master (Expandable Group) -> Asisten -->
+<div class="space-y-0.5">
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" onclick="toggleSubtree('master-subtree', 'master-chevron')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="database"></i>
+<span>Master</span>
+</div>
+<i class="w-3.5 h-3.5 text-[#8C93A0] transition-transform" data-lucide="chevron-up" id="master-chevron"></i>
+</button>
+<!-- Master Children -->
+<div class="pl-3.5 ml-3 border-l border-[#E8EAED] space-y-0.5 mt-0.5" id="master-subtree">
+<button class="nav-btn w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-asisten" onclick="switchNav('Master / Data Asisten', 'nav-asisten')">
+<div class="flex items-center gap-2">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="users"></i>
+<span class="text-[12.5px]">Asisten</span>
+</div>
+<span class="text-[10px] bg-[#F1F2F6] text-[#4B5563] px-1.5 py-0.5 rounded font-medium">18</span>
+</button>
+<button class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" onclick="showToast('Modul Praktikum dibuka')">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="layers"></i>
+<span class="text-[12.5px]">Mata Praktikum</span>
+</button>
+</div>
+</div>
+<!-- 3. Calendar -->
+<button class="nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-calendar" onclick="switchNav('Jadwal Lab &amp; Praktikum', 'nav-calendar')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="calendar"></i>
+<span>Calendar</span>
+</div>
+<span class="text-[10.5px] text-[#8C93A0]">Oct</span>
+</button>
+<!-- 4. Keuangan (Expandable Group) -> Kas Asisten -->
+<div class="space-y-0.5">
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" onclick="toggleSubtree('keuangan-subtree', 'keuangan-chevron')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="wallet"></i>
+<span>Keuangan</span>
+</div>
+<i class="w-3.5 h-3.5 text-[#8C93A0] transition-transform" data-lucide="chevron-up" id="keuangan-chevron"></i>
+</button>
+<!-- Keuangan Children -->
+<div class="pl-3.5 ml-3 border-l border-[#E8EAED] space-y-0.5 mt-0.5" id="keuangan-subtree">
+<button class="nav-btn w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-kas" onclick="switchNav('Keuangan / Kas Asisten', 'nav-kas')">
+<div class="flex items-center gap-2">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="receipt"></i>
+<span class="text-[12.5px]">Kas Asisten</span>
+</div>
+<span class="text-[10px] text-emerald-600 bg-emerald-50 px-1 rounded font-medium">Rp 4.2M</span>
+</button>
+<button class="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" onclick="showToast('Laporan Operasional dibuka')">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="file-text"></i>
+<span class="text-[12.5px]">Anggaran Pengadaan</span>
+</button>
+</div>
+</div>
+<!-- 5. Proker -->
+<button class="nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-proker" onclick="switchNav('Program Kerja (Proker)', 'nav-proker')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="target"></i>
+<span>Proker</span>
+</div>
+<span class="text-[10px] bg-indigo-50 text-[#5850EC] px-1.5 py-0.5 rounded font-medium">4 Aktif</span>
+</button>
+<!-- 6. Berita -->
+<button class="nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-berita" onclick="switchNav('Pengumuman &amp; Berita', 'nav-berita')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="newspaper"></i>
+<span>Berita</span>
+</div>
+</button>
+<!-- 7. CMS -->
+<button class="nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-cms" onclick="switchNav('Content Management System (CMS)', 'nav-cms')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="layout"></i>
+<span>CMS</span>
+</div>
+</button>
+</nav>
+</div>
+<!-- Section: Sistem -->
+<div>
+<div class="px-2 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8C93A0]">
+            Sistem
+          </div>
+<nav class="space-y-0.5 text-[13px]">
+<!-- 8. Settings -->
+<button class="nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" id="nav-settings" onclick="switchNav('Pengaturan Sistem', 'nav-settings')">
+<div class="flex items-center gap-2.5">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="settings"></i>
+<span>Settings</span>
+</div>
+</button>
+<button class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors" onclick="showToast('Dokumentasi API')">
+<i class="w-4 h-4 text-[#8C93A0]" data-lucide="book-open"></i>
+<span>Dokumentasi</span>
+</button>
+</nav>
+</div>
+</div>
+<!-- Bottom Sidebar Footer (Workspace/User Profile Card) -->
+<div class="p-3 border-t border-[#E8EAED] bg-[#F7F8FA] space-y-2">
+<button class="w-full flex items-center justify-between p-2 rounded-xl bg-white border border-[#E8EAED] shadow-xs hover:border-gray-300 transition-all text-left" onclick="showToast('Ganti profil / ruang kerja')">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="relative">
+<img alt="Koordinator Lab" class="w-8 h-8 rounded-lg object-cover ring-1 ring-gray-200" onerror="this.src='https://placehold.co/32x32/111827/FFFFFF?text=MC'" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg"/>
+<span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white"></span>
+</div>
+<div class="min-w-0">
+<div class="text-[12.5px] font-semibold text-[#111827] leading-tight truncate">Rian Pratama</div>
+<div class="text-[10px] text-[#8C93A0] truncate">Koord. Asisten 2024/2025</div>
+</div>
+</div>
+<i class="w-3.5 h-3.5 text-[#8C93A0] shrink-0" data-lucide="chevrons-up-down"></i>
+</button>
+</div>
+</aside>
+<!-- ==================== MAIN CONTENT AREA ==================== -->
+<main class="flex-1 flex flex-col bg-[#FFFFFF] min-w-0 h-full overflow-hidden">
+<!-- Top Header Bar (52px height) -->
+<header class="h-[52px] px-5 sm:px-6 border-b border-[#E8EAED] flex items-center justify-between gap-3 shrink-0 bg-white">
+<!-- Left: Mobile Menu + Hierarchy Breadcrumb -->
+<div class="flex items-center gap-2.5 text-[13px] min-w-0">
+<button class="lg:hidden p-1.5 -ml-1 text-[#4B5563] hover:bg-gray-100 rounded-lg" onclick="toggleMobileSidebar(true)">
+<i class="w-4 h-4" data-lucide="menu"></i>
+</button>
+<nav class="flex items-center gap-1.5 text-[#4B5563] truncate">
+<span class="inline-flex items-center gap-1.5 text-[#4B5563] hover:text-[#111827] cursor-pointer">
+<span class="w-4 h-4 rounded bg-indigo-50 text-[#5850EC] flex items-center justify-center">
+<i class="w-2.5 h-2.5" data-lucide="radio"></i>
+</span>
+<span>Mobile Comm Lab</span>
+</span>
+<i class="w-3.5 h-3.5 text-gray-300 shrink-0" data-lucide="chevron-right"></i>
+<span class="text-[#4B5563] hover:text-[#111827] cursor-pointer" id="breadcrumb-section">
+              Portal
+            </span>
+<i class="w-3.5 h-3.5 text-gray-300 shrink-0" data-lucide="chevron-right"></i>
+<span class="font-semibold text-[#111827] truncate" id="breadcrumb-current">
+              Dashboard
+            </span>
+</nav>
+</div>
+<!-- Right: Avatar Stack, Quick Search, Notification, Utilities -->
+<div class="flex items-center gap-3 shrink-0">
+<!-- User Avatar Stack (Aligno Spec: -space-x-1.5, 24px) -->
+<div class="hidden md:flex items-center">
+<button class="w-6 h-6 rounded-full border border-dashed border-[#E8EAED] flex items-center justify-center text-[#8C93A0] hover:text-[#111827] hover:border-gray-400 mr-2 transition-colors" onclick="showToast('Undang anggota baru')" title="Tambah Asisten">
+<i class="w-3 h-3" data-lucide="plus"></i>
+</button>
+<div class="flex -space-x-1.5">
+<div class="w-6 h-6 rounded-full bg-[#111827] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">RP</div>
+<img alt="Asisten 1" class="w-6 h-6 rounded-full object-cover ring-2 ring-white" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg"/>
+<img alt="Asisten 2" class="w-6 h-6 rounded-full object-cover ring-2 ring-white" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg"/>
+<div class="w-6 h-6 rounded-full bg-[#F1F2F6] text-[#4B5563] text-[9.5px] font-semibold flex items-center justify-center ring-2 ring-white">+15</div>
+</div>
+</div>
+<!-- Quick Search Bar (Compact Aligno Style) -->
+<div class="relative flex items-center">
+<i class="w-3.5 h-3.5 text-[#8C93A0] absolute left-2.5 pointer-events-none" data-lucide="search"></i>
+<input class="w-32 sm:w-44 focus:w-60 pl-8 pr-2.5 py-1 text-[12px] bg-[#F4F5F7] hover:bg-gray-100 focus:bg-white text-[#111827] placeholder-[#8C93A0] rounded-lg border border-transparent focus:border-[#E8EAED] focus:outline-none transition-all" id="global-search" oninput="handleSearch(this.value)" placeholder="Cari asisten, proker, tugas..." type="text"/>
+</div>
+<!-- Notification Bell with Dot -->
+<button class="relative p-1.5 text-[#4B5563] hover:text-[#111827] hover:bg-[#F4F5F7] rounded-lg transition-colors" onclick="showToast('3 Pengumuman Lab belum dibaca')" title="Notifikasi">
+<i class="w-4 h-4" data-lucide="bell"></i>
+<span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#5850EC]"></span>
+</button>
+<!-- Vertical Divider -->
+<div class="h-4 w-[1px] bg-[#E8EAED]"></div>
+<!-- Utility Quick Actions Button -->
+<button class="h-8 px-3 rounded-lg bg-[#5850EC] hover:bg-[#4F46E5] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 shadow-xs transition-colors" onclick="openNewTaskModal()">
+<i class="w-3.5 h-3.5" data-lucide="plus"></i>
+<span class="hidden sm:inline">Buat Proker</span>
+</button>
+</div>
+</header>
+<!-- Scrollable Main Viewport -->
+<div class="flex-1 overflow-y-auto px-5 sm:px-6 py-5 bg-[#FFFFFF]">
+<!-- Page Header & Action Bar -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-[#E8EAED] mb-6">
+<div>
+<div class="flex items-center gap-2.5">
+<h1 class="text-[22px] font-bold tracking-tight text-[#111827]" id="view-page-title">
+                Dashboard &amp; Monitoring Lab
+              </h1>
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-[#DCFCE7] text-[#15803D] text-[11px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-[#16A34A] mr-1.5"></span>
+                Semester Ganjil 2024
+              </span>
+</div>
+<p class="text-[12px] text-[#4B5563] mt-0.5" id="view-page-desc">
+              Monitoring operasional asisten, alokasi kas praktikum, serta progres program kerja Mobile Comm Lab.
+            </p>
+</div>
+<!-- Aligno Standard Buttons (Height 32px, Radius 8px) -->
+<div class="flex items-center gap-2">
+<!-- Filter Pill Button (Indigo Active) -->
+<button class="h-8 px-3 rounded-lg bg-[#5850EC] hover:bg-[#4F46E5] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 shadow-xs transition-colors" id="btn-filter" onclick="toggleFilter()">
+<i class="w-3.5 h-3.5" data-lucide="filter"></i>
+<span id="filter-label">Filter (1)</span>
+</button>
+<!-- Export Button -->
+<button class="h-8 px-3 rounded-lg bg-white hover:bg-gray-50 text-[#4B5563] border border-[#E8EAED] text-[12.5px] font-medium inline-flex items-center gap-1.5 shadow-2xs transition-colors" onclick="showToast('Mengekspor rekapitulasi PDF...')">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="download"></i>
+<span>Export</span>
+</button>
+<!-- Customize Button -->
+<button class="h-8 px-3 rounded-lg bg-white hover:bg-gray-50 text-[#4B5563] border border-[#E8EAED] text-[12.5px] font-medium inline-flex items-center gap-1.5 shadow-2xs transition-colors" onclick="showToast('Konfigurasi widget lab')">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="sliders-horizontal"></i>
+<span class="hidden md:inline">Sesuaikan</span>
+</button>
+</div>
+</div>
+<!-- 4 Metric Cards Row (Aligno Card Spec: #FFFFFF bg, 1px #EBECEF border, 10px radius, 14px padding) -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+<!-- Card 1: Total Asisten -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-shadow">
+<div class="flex items-center justify-between text-[#8C93A0] mb-2">
+<span class="text-[12px] font-medium text-[#4B5563]">Total Asisten Aktif</span>
+<div class="w-7 h-7 rounded-md bg-[#F4F5F7] flex items-center justify-center text-[#5850EC]">
+<i class="w-3.5 h-3.5" data-lucide="users"></i>
+</div>
+</div>
+<div class="flex items-baseline justify-between">
+<div class="text-[20px] font-bold text-[#111827]">18 Orang</div>
+<span class="text-[11px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">100% Hadir</span>
+</div>
+<div class="mt-2 text-[11.5px] text-[#8C93A0] flex items-center gap-1">
+<span>12 Divisi Teknis</span>
+<span>•</span>
+<span>6 Divisi Riset</span>
+</div>
+</div>
+<!-- Card 2: Saldo Kas Asisten -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-shadow">
+<div class="flex items-center justify-between text-[#8C93A0] mb-2">
+<span class="text-[12px] font-medium text-[#4B5563]">Kas Asisten Tersedia</span>
+<div class="w-7 h-7 rounded-md bg-emerald-50 flex items-center justify-center text-emerald-600">
+<i class="w-3.5 h-3.5" data-lucide="wallet"></i>
+</div>
+</div>
+<div class="flex items-baseline justify-between">
+<div class="text-[20px] font-bold text-[#111827]">Rp 4.285.000</div>
+<span class="text-[11px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">+8.4%</span>
+</div>
+<div class="mt-2 text-[11.5px] text-[#8C93A0] flex items-center gap-1">
+<span>Iuran bulan ini: 100% lunas</span>
+</div>
+</div>
+<!-- Card 3: Status Proker -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-shadow">
+<div class="flex items-center justify-between text-[#8C93A0] mb-2">
+<span class="text-[12px] font-medium text-[#4B5563]">Program Kerja (Proker)</span>
+<div class="w-7 h-7 rounded-md bg-indigo-50 flex items-center justify-center text-[#5850EC]">
+<i class="w-3.5 h-3.5" data-lucide="target"></i>
+</div>
+</div>
+<div class="flex items-baseline justify-between">
+<div class="text-[20px] font-bold text-[#111827]">7 Program</div>
+<span class="text-[11px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">4 Berjalan</span>
+</div>
+<div class="mt-2 text-[11.5px] text-[#8C93A0] flex items-center gap-1">
+<span>2 Selesai</span>
+<span>•</span>
+<span>1 Perencanaan</span>
+</div>
+</div>
+<!-- Card 4: Jadwal Praktikum Mingguan -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-shadow">
+<div class="flex items-center justify-between text-[#8C93A0] mb-2">
+<span class="text-[12px] font-medium text-[#4B5563]">Sesi Praktikum Minggu Ini</span>
+<div class="w-7 h-7 rounded-md bg-amber-50 flex items-center justify-center text-amber-600">
+<i class="w-3.5 h-3.5" data-lucide="calendar"></i>
+</div>
+</div>
+<div class="flex items-baseline justify-between">
+<div class="text-[20px] font-bold text-[#111827]">14 Sesi</div>
+<span class="text-[11px] font-medium text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">3 Lab Room</span>
+</div>
+<div class="mt-2 text-[11.5px] text-[#8C93A0] flex items-center gap-1">
+<span>IoT, Antenna &amp; Jaringan Nirkabel</span>
+</div>
+</div>
+</div>
+<!-- Two Columns Work Area (Left: Active Proker Kanban / Right: Kas & Asisten Schedule) -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+<!-- Left Column (Span 2): Program Kerja & Task Tracker (Aligno Kanban/Card Styling) -->
+<div class="lg:col-span-2 space-y-4">
+<!-- Section Header -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<h2 class="text-[14px] font-semibold text-[#111827]">Daftar Program Kerja &amp; Sprint Lab</h2>
+<span class="text-[11px] text-[#8C93A0] bg-[#F1F2F6] px-2 py-0.5 rounded-full font-medium">Bulan Oktober 2024</span>
+</div>
+<button class="text-[12px] font-medium text-[#5850EC] hover:text-[#4F46E5] inline-flex items-center gap-1" onclick="openNewTaskModal()">
+<i class="w-3 h-3" data-lucide="plus"></i>
+<span>Tambah Proker</span>
+</button>
+</div>
+<!-- Proker Cards Grid / List -->
+<div class="space-y-3" id="proker-card-container">
+<!-- Proker Card 1: In Progress -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-all">
+<div class="flex items-start justify-between gap-3 mb-2">
+<div class="flex items-center flex-wrap gap-1.5">
+<!-- Status pill: In progress (#DBEAFE / #1D4ED8) -->
+<span class="status-pill bg-[#DBEAFE] text-[#1D4ED8]">
+<span class="w-2 h-2 rounded-full border-[1.5px] border-[#1D4ED8] border-t-transparent"></span>
+                      In progress
+                    </span>
+<!-- Neutral pill: Priority -->
+<span class="status-pill bg-[#F1F2F6] text-[#4B5563]">
+                      High Priority
+                    </span>
+<span class="text-[11px] text-[#8C93A0]">MCL-PRK-01</span>
+</div>
+<button class="text-[#8C93A0] hover:text-[#111827] p-0.5" onclick="showToast('Menu opsi MCL-PRK-01')">
+<i class="w-4 h-4" data-lucide="more-horizontal"></i>
+</button>
+</div>
+<h3 class="text-[14px] font-semibold text-[#111827] leading-snug mb-1">
+                  Pengembangan Modul Praktikum IoT ESP32 &amp; LoRaWAN 2024
+                </h3>
+<p class="text-[12px] text-[#4B5563] leading-relaxed mb-3">
+                  Penyusunan modul hardware, kode sumber MQTT broker, serta panduan laboratorium telemetri sensor lingkungan.
+                </p>
+<!-- Metadata Row -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E8EAED]">
+<div class="flex items-center gap-4 text-[11.5px] text-[#8C93A0]">
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="calendar"></i>
+<span>Deadline: 28 Oktober</span>
+</div>
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="check-square"></i>
+<span>8/12 Tugas Selesai</span>
+</div>
+</div>
+<!-- Assignee Avatar Stack -->
+<div class="flex items-center gap-2">
+<span class="text-[11px] text-[#8C93A0]">PIC:</span>
+<div class="flex -space-x-1.5">
+<img alt="Sarah" class="w-5 h-5 rounded-full object-cover ring-1 ring-white" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg" title="Sarah (Div. IoT)"/>
+<img alt="Dimas" class="w-5 h-5 rounded-full object-cover ring-1 ring-white" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg" title="Dimas (Div. Hardware)"/>
+</div>
+</div>
+</div>
+</div>
+<!-- Proker Card 2: In Review -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-all">
+<div class="flex items-start justify-between gap-3 mb-2">
+<div class="flex items-center flex-wrap gap-1.5">
+<!-- Status pill: In review (#FEF3C7 / #B45309) -->
+<span class="status-pill bg-[#FEF3C7] text-[#B45309]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#D97706]"></span>
+                      In review
+                    </span>
+<span class="status-pill bg-[#F1F2F6] text-[#4B5563]">
+                      Medium
+                    </span>
+<span class="text-[11px] text-[#8C93A0]">MCL-PRK-02</span>
+</div>
+<button class="text-[#8C93A0] hover:text-[#111827] p-0.5" onclick="showToast('Menu opsi MCL-PRK-02')">
+<i class="w-4 h-4" data-lucide="more-horizontal"></i>
+</button>
+</div>
+<h3 class="text-[14px] font-semibold text-[#111827] leading-snug mb-1">
+                  Pengadaan Spectrum Analyzer Mini &amp; Kit Antena Mikrostrip
+                </h3>
+<p class="text-[12px] text-[#4B5563] leading-relaxed mb-3">
+                  Verifikasi proposal spesifikasi alat praktikum antena gelombang mikro ke Kepala Laboratorium &amp; Bagian Keuangan Kampus.
+                </p>
+<!-- Metadata Row -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E8EAED]">
+<div class="flex items-center gap-4 text-[11.5px] text-[#8C93A0]">
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="calendar"></i>
+<span>Review: 24 Oktober</span>
+</div>
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="paperclip"></i>
+<span>3 Berkas RAB</span>
+</div>
+</div>
+<!-- Assignee Avatar Stack -->
+<div class="flex items-center gap-2">
+<span class="text-[11px] text-[#8C93A0]">PIC:</span>
+<div class="flex -space-x-1.5">
+<img alt="Nadia" class="w-5 h-5 rounded-full object-cover ring-1 ring-white" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg" title="Nadia (Bendahara)"/>
+</div>
+</div>
+</div>
+</div>
+<!-- Proker Card 3: Planning -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-all">
+<div class="flex items-start justify-between gap-3 mb-2">
+<div class="flex items-center flex-wrap gap-1.5">
+<!-- Status pill: Planning (#F3E8FF / #6D28D9) -->
+<span class="status-pill bg-[#F3E8FF] text-[#6D28D9]">
+<span class="w-2 h-2 rounded-full border-[1.5px] border-[#6D28D9]"></span>
+                      Planning
+                    </span>
+<span class="status-pill bg-[#F1F2F6] text-[#4B5563]">
+                      Lab Event
+                    </span>
+<span class="text-[11px] text-[#8C93A0]">MCL-PRK-03</span>
+</div>
+<button class="text-[#8C93A0] hover:text-[#111827] p-0.5" onclick="showToast('Menu opsi MCL-PRK-03')">
+<i class="w-4 h-4" data-lucide="more-horizontal"></i>
+</button>
+</div>
+<h3 class="text-[14px] font-semibold text-[#111827] leading-snug mb-1">
+                  Workshop Publik: 5G Network Simulation using NS-3 &amp; MATLAB
+                </h3>
+<p class="text-[12px] text-[#4B5563] leading-relaxed mb-3">
+                  Penyusunan materi webinar nasional, pendaftaran pembicara industri, dan pembukaan open registrasi mahasiswa.
+                </p>
+<!-- Metadata Row -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E8EAED]">
+<div class="flex items-center gap-4 text-[11.5px] text-[#8C93A0]">
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="calendar"></i>
+<span>Target: 15 November</span>
+</div>
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-[#8C93A0]" data-lucide="users"></i>
+<span>Tim Panitia (6 Orang)</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<span class="text-[11px] text-[#8C93A0]">PIC:</span>
+<div class="flex -space-x-1.5">
+<div class="w-5 h-5 rounded-full bg-[#111827] text-white text-[9px] font-bold flex items-center justify-center ring-1 ring-white">RP</div>
+<img alt="Dimas" class="w-5 h-5 rounded-full object-cover ring-1 ring-white" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg"/>
+</div>
+</div>
+</div>
+</div>
+<!-- Proker Card 4: Completed -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-all">
+<div class="flex items-start justify-between gap-3 mb-2">
+<div class="flex items-center flex-wrap gap-1.5">
+<!-- Status pill: Completed (#DCFCE7 / #15803D) -->
+<span class="status-pill bg-[#DCFCE7] text-[#15803D]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#16A34A]"></span>
+                      Completed
+                    </span>
+<span class="status-pill bg-[#F1F2F6] text-[#4B5563]">
+                      Administrasi
+                    </span>
+<span class="text-[11px] text-[#8C93A0]">MCL-PRK-00</span>
+</div>
+<button class="text-[#8C93A0] hover:text-[#111827] p-0.5" onclick="showToast('Menu opsi MCL-PRK-00')">
+<i class="w-4 h-4" data-lucide="more-horizontal"></i>
+</button>
+</div>
+<h3 class="text-[14px] font-semibold text-[#111827] leading-snug mb-1">
+                  Open Recruitment &amp; Seleksi Asisten Lab Baru Angkatan 2024
+                </h3>
+<p class="text-[12px] text-[#4B5563] leading-relaxed mb-3">
+                  Wawancara teknis, tes pemrograman Python/C++, dan penetapan 8 asisten magang baru telah diselesaikan.
+                </p>
+<!-- Metadata Row -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E8EAED]">
+<div class="flex items-center gap-4 text-[11.5px] text-[#8C93A0]">
+<div class="flex items-center gap-1.5">
+<i class="w-3.5 h-3.5 text-emerald-600" data-lucide="check-circle-2"></i>
+<span>Selesai 10 Oktober 2024</span>
+</div>
+</div>
+<span class="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium">SK Dekan Terbit</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Column (Span 1): Keuangan Kas Asisten & Quick Roster -->
+<div class="space-y-5">
+<!-- Card: Mutasi Kas Asisten Terkini (Aligno Card Specification) -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card">
+<div class="flex items-center justify-between mb-3 pb-2.5 border-b border-[#E8EAED]">
+<div>
+<h3 class="text-[14px] font-semibold text-[#111827]">Mutasi Kas Asisten</h3>
+<span class="text-[11px] text-[#8C93A0]">Rekap perputaran uang kas lab</span>
+</div>
+<button class="text-[12px] font-medium text-[#5850EC] hover:underline" onclick="switchNav('Keuangan / Kas Asisten', 'nav-kas')">
+                  Detail
+                </button>
+</div>
+<!-- List Transaksi -->
+<div class="space-y-2.5">
+<!-- Item 1 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-[#F4F5F7] border border-[#E8EAED]">
+<div class="flex items-center gap-2.5">
+<span class="w-6 h-6 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+<i class="w-3.5 h-3.5" data-lucide="arrow-down-left"></i>
+</span>
+<div>
+<div class="text-[12.5px] font-semibold text-[#111827]">Iuran Kas Asisten Okt</div>
+<div class="text-[10.5px] text-[#8C93A0]">18 Asisten • 14 Okt</div>
+</div>
+</div>
+<span class="text-[12px] font-bold text-emerald-700">+Rp 900.000</span>
+</div>
+<!-- Item 2 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-[#F4F5F7] border border-[#E8EAED]">
+<div class="flex items-center gap-2.5">
+<span class="w-6 h-6 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+<i class="w-3.5 h-3.5" data-lucide="arrow-up-right"></i>
+</span>
+<div>
+<div class="text-[12.5px] font-semibold text-[#111827]">Kabel Jumper &amp; Breadboard</div>
+<div class="text-[10.5px] text-[#8C93A0]">Kebutuhan Praktikum • 12 Okt</div>
+</div>
+</div>
+<span class="text-[12px] font-bold text-[#111827]">-Rp 245.000</span>
+</div>
+<!-- Item 3 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-[#F4F5F7] border border-[#E8EAED]">
+<div class="flex items-center gap-2.5">
+<span class="w-6 h-6 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+<i class="w-3.5 h-3.5" data-lucide="arrow-up-right"></i>
+</span>
+<div>
+<div class="text-[12.5px] font-semibold text-[#111827]">Snack Rapat Koordinasi</div>
+<div class="text-[10.5px] text-[#8C93A0]">Evaluasi Modul 3 • 08 Okt</div>
+</div>
+</div>
+<span class="text-[12px] font-bold text-[#111827]">-Rp 150.000</span>
+</div>
+</div>
+<!-- Quick Action in Card -->
+<div class="mt-3 pt-2.5 border-t border-[#E8EAED] flex items-center justify-between">
+<span class="text-[11.5px] font-medium text-[#4B5563]">Total Saldo:</span>
+<span class="text-[13px] font-bold text-[#111827]">Rp 4.285.000</span>
+</div>
+</div>
+<!-- Card: Jadwal Jaga Asisten Hari Ini -->
+<div class="bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card">
+<div class="flex items-center justify-between mb-3 pb-2 border-b border-[#E8EAED]">
+<div>
+<h3 class="text-[14px] font-semibold text-[#111827]">Piket Lab Hari Ini</h3>
+<span class="text-[11px] text-[#8C93A0]">Shift asisten standby</span>
+</div>
+<span class="text-[11px] font-medium text-[#5850EC] bg-indigo-50 px-2 py-0.5 rounded">
+                  Senin, 21 Okt
+                </span>
+</div>
+<div class="space-y-2">
+<!-- Shift 1 -->
+<div class="p-2 rounded-lg border border-[#E8EAED] flex items-center justify-between text-[12px]">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-emerald-500"></div>
+<div>
+<div class="font-semibold text-[#111827]">Shift 1 (08.00 - 12.00)</div>
+<div class="text-[11px] text-[#8C93A0]">Rian P. &amp; Sarah N.</div>
+</div>
+</div>
+<span class="status-pill bg-[#DCFCE7] text-[#15803D]">Aktif</span>
+</div>
+<!-- Shift 2 -->
+<div class="p-2 rounded-lg border border-[#E8EAED] flex items-center justify-between text-[12px]">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-amber-400"></div>
+<div>
+<div class="font-semibold text-[#111827]">Shift 2 (13.00 - 17.00)</div>
+<div class="text-[11px] text-[#8C93A0]">Dimas A. &amp; Nadia K.</div>
+</div>
+</div>
+<!-- Status pill: To-do (#E5E7EB / #6B7280) -->
+<span class="status-pill bg-[#E5E7EB] text-[#6B7280]">Standby</span>
+</div>
+</div>
+</div>
+<!-- Card: Pengumuman Lab Terbaru -->
+<div class="bg-[#F7F8FA] rounded-[10px] border border-[#E8EAED] p-[14px]">
+<div class="flex items-center gap-2 text-[#5850EC] mb-1.5">
+<i class="w-4 h-4" data-lucide="info"></i>
+<span class="text-[12px] font-semibold text-[#111827]">Pengumuman Lab</span>
+</div>
+<p class="text-[11.5px] text-[#4B5563] leading-relaxed">
+                Kalibrasi alat Spectrum Analyzer dan Vector Network Analyzer (VNA) akan dilaksanakan hari Rabu pukul 10.00 WIB. Harap seluruh praktikum mandiri disesuaikan.
+              </p>
+<div class="mt-2 text-[10.5px] text-[#8C93A0]">Oleh: Laboran MCL • 2 jam lalu</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- ==================== CREATE PROKER MODAL (Aligno Component Spec) ==================== -->
+<div class="fixed inset-0 z-50 hidden items-center justify-center bg-gray-900/40 backdrop-blur-[1px] p-4" id="add-modal">
+<div class="bg-white rounded-xl border border-[#EBECEF] shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+<div class="px-5 py-3.5 border-b border-[#E8EAED] flex items-center justify-between">
+<h3 class="text-[14px] font-semibold text-[#111827]">Tambah Program Kerja / Tugas Baru</h3>
+<button class="p-1 text-[#8C93A0] hover:text-[#111827] rounded-lg" onclick="closeNewTaskModal()">
+<i class="w-4 h-4" data-lucide="x"></i>
+</button>
+</div>
+<form class="p-5 space-y-3.5" id="proker-form" onsubmit="submitNewProker(event)">
+<div>
+<label class="block text-[12px] font-medium text-[#4B5563] mb-1">Nama Program Kerja / Tugas <span class="text-rose-500">*</span></label>
+<input class="w-full px-3 py-1.5 text-[12.5px] border border-[#E8EAED] rounded-lg focus:outline-none focus:border-[#5850EC] focus:ring-1 focus:ring-[#5850EC]" id="input-title" placeholder="Contoh: Kalibrasi Perangkat Antena Microwave" required="" type="text"/>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div>
+<label class="block text-[12px] font-medium text-[#4B5563] mb-1">Status Proker</label>
+<select class="w-full px-2.5 py-1.5 text-[12.5px] border border-[#E8EAED] rounded-lg bg-white focus:outline-none focus:border-[#5850EC]" id="input-status">
+<option value="In progress">In progress</option>
+<option value="Planning">Planning</option>
+<option value="In review">In review</option>
+<option value="To-do">To-do</option>
+<option value="Completed">Completed</option>
+</select>
+</div>
+<div>
+<label class="block text-[12px] font-medium text-[#4B5563] mb-1">Prioritas</label>
+<select class="w-full px-2.5 py-1.5 text-[12.5px] border border-[#E8EAED] rounded-lg bg-white focus:outline-none focus:border-[#5850EC]" id="input-priority">
+<option value="High Priority">High Priority</option>
+<option value="Medium">Medium</option>
+<option value="Low">Low</option>
+</select>
+</div>
+</div>
+<div>
+<label class="block text-[12px] font-medium text-[#4B5563] mb-1">Deskripsi Singkat</label>
+<textarea class="w-full px-3 py-1.5 text-[12.5px] border border-[#E8EAED] rounded-lg focus:outline-none focus:border-[#5850EC] focus:ring-1 focus:ring-[#5850EC]" id="input-desc" placeholder="Catatan teknis, pembagian tugas divisi, atau PIC..." rows="2"></textarea>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div>
+<label class="block text-[12px] font-medium text-[#4B5563] mb-1">Target Selesai</label>
+<input class="w-full px-3 py-1.5 text-[12.5px] border border-[#E8EAED] rounded-lg focus:outline-none focus:border-[#5850EC]" id="input-date" type="text" value="30 Oktober 2024"/>
+</div>
+<div>
+<label class="block text-[12px] font-medium text-[#4B5563] mb-1">PIC Asisten</label>
+<input class="w-full px-3 py-1.5 text-[12.5px] border border-[#E8EAED] rounded-lg focus:outline-none focus:border-[#5850EC]" id="input-pic" type="text" value="Sarah N. &amp; Dimas A."/>
+</div>
+</div>
+<div class="pt-2 flex items-center justify-end gap-2 border-t border-[#E8EAED]">
+<button class="h-8 px-3 text-[12px] font-medium text-[#4B5563] hover:bg-gray-100 rounded-lg transition-colors" onclick="closeNewTaskModal()" type="button">
+            Batal
+          </button>
+<button class="h-8 px-4 text-[12px] font-medium text-white bg-[#5850EC] hover:bg-[#4F46E5] rounded-lg shadow-xs transition-colors" type="submit">
+            Simpan Proker
+          </button>
+</div>
+</form>
+</div>
+</div>
+<!-- ==================== TOAST FEEDBACK NOTIFICATION ==================== -->
+<div class="fixed bottom-4 right-4 z-50 transform translate-y-16 opacity-0 transition-all duration-200 pointer-events-none" id="toast">
+<div class="bg-[#111827] text-white text-[12px] font-medium px-3.5 py-2.5 rounded-xl shadow-lg flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+<span id="toast-message">Operasi berhasil dijalankan</span>
+</div>
+</div>
+<!-- ==================== APPLICATION LOGIC & TREE HANDLERS ==================== -->
+<script>
+    // Subtree collapse/expand toggle
+    function toggleSubtree(treeId, chevronId) {
+      const tree = document.getElementById(treeId);
+      const chevron = document.getElementById(chevronId);
+      if (tree.classList.contains('hidden')) {
+        tree.classList.remove('hidden');
+        chevron.classList.remove('rotate-180');
+      } else {
+        tree.classList.add('hidden');
+        chevron.classList.add('rotate-180');
+      }
+    }
+
+    // Mobile sidebar drawer
+    function toggleMobileSidebar(open) {
+      const sidebar = document.getElementById('sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    // Switch active navigation item with Aligno active pill styling
+    function switchNav(title, btnId) {
+      // Reset all nav buttons to inactive style
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.className = 'nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#4B5563] hover:text-[#111827] hover:bg-gray-200/50 font-medium transition-colors';
+        const indicator = btn.querySelector('.bg-\\[\\#5850EC\\]');
+        if (indicator && indicator.tagName === 'SPAN') {
+          indicator.remove();
+        }
+      });
+
+      // Set target button to active style
+      const activeBtn = document.getElementById(btnId);
+      if (activeBtn) {
+        activeBtn.className = 'nav-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white text-[#111827] font-semibold shadow-pill border border-[#E8EAED] transition-all';
+        if (!activeBtn.querySelector('.rounded-full.bg-\\[\\#5850EC\\]')) {
+          const dot = document.createElement('span');
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-[#5850EC]';
+          activeBtn.appendChild(dot);
+        }
+      }
+
+      // Update Breadcrumbs & Header
+      document.getElementById('breadcrumb-current').textContent = title.split('/').pop().trim();
+      document.getElementById('view-page-title').textContent = title;
+      document.getElementById('view-page-desc').textContent = `Tampilan aktif data modul ${title} pada sistem informasi terpadu Mobile Comm Lab.`;
+
+      toggleMobileSidebar(false);
+      showToast(`Navigasi ke ${title}`);
+    }
+
+    // Quick Toast notifier
+    let toastTimeout;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const msgEl = document.getElementById('toast-message');
+      msgEl.textContent = msg;
+      toast.classList.remove('translate-y-16', 'opacity-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('translate-y-16', 'opacity-0');
+      }, 2500);
+    }
+
+    // Search filter across cards
+    function handleSearch(query) {
+      const q = query.toLowerCase();
+      const cards = document.querySelectorAll('#proker-card-container > div');
+      cards.forEach(card => {
+        const text = card.textContent.toLowerCase();
+        if (text.includes(q)) {
+          card.style.display = '';
+        } else {
+          card.style.display = 'none';
+        }
+      });
+    }
+
+    // Toggle Filter Button
+    let filterActive = true;
+    function toggleFilter() {
+      filterActive = !filterActive;
+      const label = document.getElementById('filter-label');
+      if (filterActive) {
+        label.textContent = 'Filter (1)';
+        showToast('Filter aktif: Menampilkan proker semester berjalan');
+      } else {
+        label.textContent = 'Filter (Semua)';
+        showToast('Filter direset: Menampilkan seluruh riwayat');
+      }
+    }
+
+    // Modal Handlers
+    function openNewTaskModal() {
+      document.getElementById('add-modal').classList.remove('hidden');
+      document.getElementById('add-modal').classList.add('flex');
+      document.getElementById('input-title').focus();
+    }
+
+    function closeNewTaskModal() {
+      document.getElementById('add-modal').classList.add('hidden');
+      document.getElementById('add-modal').classList.remove('flex');
+    }
+
+    function submitNewProker(e) {
+      e.preventDefault();
+      const title = document.getElementById('input-title').value.trim();
+      const status = document.getElementById('input-status').value;
+      const priority = document.getElementById('input-priority').value;
+      const desc = document.getElementById('input-desc').value.trim() || 'Modul koordinasi tugas lab baru.';
+      const date = document.getElementById('input-date').value.trim();
+
+      // Determine Status Pill HTML according to Aligno specs
+      let pillClass = 'bg-[#F1F2F6] text-[#4B5563]';
+      let iconHTML = '';
+      if (status === 'Completed') {
+        pillClass = 'bg-[#DCFCE7] text-[#15803D]';
+        iconHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#16A34A]"></span>';
+      } else if (status === 'In progress') {
+        pillClass = 'bg-[#DBEAFE] text-[#1D4ED8]';
+        iconHTML = '<span class="w-2 h-2 rounded-full border-[1.5px] border-[#1D4ED8] border-t-transparent"></span>';
+      } else if (status === 'In review') {
+        pillClass = 'bg-[#FEF3C7] text-[#B45309]';
+        iconHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#D97706]"></span>';
+      } else if (status === 'Planning') {
+        pillClass = 'bg-[#F3E8FF] text-[#6D28D9]';
+        iconHTML = '<span class="w-2 h-2 rounded-full border-[1.5px] border-[#6D28D9]"></span>';
+      } else {
+        pillClass = 'bg-[#E5E7EB] text-[#6B7280]';
+        iconHTML = '<span class="w-2 h-2 rounded-full border border-dashed border-[#6B7280]"></span>';
+      }
+
+      const container = document.getElementById('proker-card-container');
+      const newCard = document.createElement('div');
+      newCard.className = 'bg-white rounded-[10px] border border-[#EBECEF] p-[14px] shadow-card hover:shadow-cardHover transition-all animate-in fade-in duration-200';
+      newCard.innerHTML = `
+        <div class="flex items-start justify-between gap-3 mb-2">
+          <div class="flex items-center flex-wrap gap-1.5">
+            <span class="status-pill ${pillClass}">
+              ${iconHTML}
+              ${status}
+            </span>
+            <span class="status-pill bg-[#F1F2F6] text-[#4B5563]">
+              ${priority}
+            </span>
+            <span class="text-[11px] text-[#8C93A0]">MCL-NEW</span>
+          </div>
+          <button onclick="showToast('Menu opsi')" class="text-[#8C93A0] hover:text-[#111827] p-0.5">
+            <i data-lucide="more-horizontal" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <h3 class="text-[14px] font-semibold text-[#111827] leading-snug mb-1">
+          ${title}
+        </h3>
+        <p class="text-[12px] text-[#4B5563] leading-relaxed mb-3">
+          ${desc}
+        </p>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#E8EAED]">
+          <div class="flex items-center gap-4 text-[11.5px] text-[#8C93A0]">
+            <div class="flex items-center gap-1.5">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-[#8C93A0]"></i>
+              <span>Target: ${date}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <i data-lucide="check-square" class="w-3.5 h-3.5 text-[#8C93A0]"></i>
+              <span>0 Subtask</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-[#8C93A0]">PIC:</span>
+            <div class="flex -space-x-1.5">
+              <div class="w-5 h-5 rounded-full bg-[#111827] text-white text-[9px] font-bold flex items-center justify-center ring-1 ring-white">MCL</div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      container.prepend(newCard);
+      lucide.createIcons();
+      closeNewTaskModal();
+      document.getElementById('proker-form').reset();
+      showToast(`Proker "${title}" berhasil ditambahkan!`);
+    }
+
+    // Initialize Lucide icons on page load
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>

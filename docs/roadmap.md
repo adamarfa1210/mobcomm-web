@@ -1,0 +1,49 @@
+# Roadmap — ERP Mobcomm
+
+**Updated:** 2026-11-30
+
+## UI/UX Wireframe & Feature Status (Pre-M0 Selesai)
+Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp-mobcomm-wireframe.figcraft) (page `desain frotnend`, standar `UI Kit V2 — NeoDB Cansaas`) **telah selesai** dengan **14 kolom** (`01`–`13` fitur ERP + `14` halaman *Fallback / Under Development*). Detail isi konten `02 · Dashboard Utama` dan `10 · Profile CMS` akan dikonfirmasi/difinalisasi kembali saat memasuki implementasi `M5` dan `M4d`.
+
+| Kolom Fitur | Scope | Status | Detail |
+| :--- | :--- | :--- | :--- |
+| `01 · Login & Onboarding` | `/login`, `/lengkapi-akun` (3 tab), Modal Reset Password | `finalized` | Sesuai `ADR-009` (`01`, `02A`–`02C`, `15A`) |
+| `02 · Dashboard Utama` | `/` (`05`) | `style-revised` | Konten dilewati sementara atas arahan user; *style* sudah direvisi sesuai `REVISION.md` |
+| `03 · Data Asisten` | `/asisten` (`06`), `15D-A`/`15D-B` Import NIM, `15H` Kelola Asisten, `15I` Konfirmasi Hapus | `finalized` | Sesuai `ADR-011` (Master Jabatan, 2-tab import, modal aksi & konfirmasi hapus) |
+| `04 · Program Kerja` | `/proker` (`10A`), `15Q`, `15C-A/B`, `15P`, `/proker/[id]` (`10B`–`10F-B`) + seluruh Pop-Ups | `finalized` | Selesai sesuai `ADR-010`, `ADR-012`, & `ADR-013` (termasuk `15Q` Manager → Ketua Pelaksana) |
+| `05 · Kas Asisten` | `09-A`, `09-B`, `15R`, `15E-A`, `15E-B` | `e2e-designed` | 2 tab teks underline, Catat Kas modal, Detail & Bukti Nota modals (`ADR-013`) |
+| `06 · Pengajuan Kas` | `08`, `15S`, `15T` | `e2e-designed` | Riwayat Pengajuan + Modal 1-kolom Ajukan & Detail (`ADR-013`) |
+| `07 · Kalender Lab` | `11`, `15U`, `15V`, `15W` | `e2e-designed` | Kalender bersih + modal Tambah/Edit, Detail & Konfirmasi Hapus (`ADR-013`) |
+| `08 · Berita Internal` | `12`, `15X` | `e2e-designed` | Filter teks underline + modal Baca Artikel Lengkap (`ADR-013`) |
+| `09 · Kelola Berita` | `13`, `15Y-A/B`, `15Z` | `e2e-designed` | Daftar prioritas + modal Tulis/Edit 2 tab & Konfirmasi Hapus (`ADR-013`) |
+| `10 · Profile CMS` | `14`, `15F-Crop` | `deferred (/coming-soon)` | Diarahkan ke `/coming-soon` atas arahan user karena web profil publik belum tersedia (`ADR-015`); backend `/api/cms` tetap utuh |
+| `11 · Reset Password` | `04`, `15AA`, `15AB` | `e2e-designed` | Kolom `Jabatan` + filter teks underline + modal ACC & Tolak (`ADR-013`) |
+| `12 · Profil Saya` | `03-A`, `03-B`, `15AC` | `e2e-designed` | 2 tab teks underline (`Biodata` & `Keamanan`) + modal Ubah Foto (`ADR-013`) |
+| `13 · Settings & RBAC` | `07-A`–`07-F`, `15F-MCP`, `15AD`, `15AE`, `15AF` | `e2e-designed` | Sidebar internal tanpa navbar + aturan expand→Jabatan/Role→Dropdown + Master Jabatan CRUD (`ADR-013`) |
+| `14 · Fallback / Coming Soon` | `16` (`/coming-soon`) | `finalized` | Halaman utilitas standalone tanpa sidebar & navbar untuk fitur belum dibuat/ditunda (`ADR-014`) |
+
+Panduan lengkap token, aset logo transparan, dan peta koordinat 14 kolom Figcraft tersedia di [docs/ui-wireframe-guide.md](./ui-wireframe-guide.md).
+
+## Engineering Milestones (Code Implementation — Opsi C: Contract-First Backend ↔ Frontend)
+Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** (`packages/shared` Zod DTO → Schema/API + UI paralel → Real-DB E2E & Browser Visual QA) sesuai [AGENTS.md](../AGENTS.md).
+
+| Milestone | Title | Plan File | Status | Gate Passed |
+| :--- | :--- | :--- | :--- | :--- |
+| `M0` | Bootstrap, DB, Storage, UI Kit V2 & `/coming-soon` | [m0-bootstrap.md](./plan/m0-bootstrap.md) | `done` | `yes` |
+| `M1` | Auth (Opsi 2), Master Asisten, Master Jabatan & Settings RBAC | [m1-auth-asisten-rbac.md](./plan/m1-auth-asisten-rbac.md) | `done` | `yes` |
+| `M2` | Keuangan, Kas Asisten & Approval Workflow | [m2-keuangan-kas.md](./plan/m2-keuangan-kas.md) | `done` | `yes` |
+| `M3` | Proker & Jobdesk Management (Jira-Style) | [m3-proker-jobdesk.md](./plan/m3-proker-jobdesk.md) | `done` | `yes` |
+| `M4` | Google Calendar, Berita & Profile CMS | [m4-calendar-berita-cms.md](./plan/m4-calendar-berita-cms.md) | `done` | `yes` |
+| `M5` | Dashboard Utama & Final Integration | [m5-dashboard-integration.md](./plan/m5-dashboard-integration.md) | `done` | `yes` |
+| `M6` | Official MCP Server & AI Connector (`/mcp`) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `deferred` | `no` |
+
+## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
+| Slice | Title | Plan File | Status | Gate Passed |
+| :--- | :--- | :--- | :--- | :--- |
+| `R0` | UI Kit V2 Foundation, Shared Nav & Core Primitives (`/cms` → `/coming-soon`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R1` | Kolom 01 & 14: Login Split-Card (`01`, `15A`), Onboarding (`02A–02C`) & Fallback (`16`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R2` | Kolom 02 & 03: Dashboard Utama (`05`) & Data Asisten (`06`, `15D-A/B`, `15H`, `15I`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R3` | Kolom 04: Program Kerja & Kanban E2E (`10A`–`10F-B` + 13 Modals) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R4` | Kolom 05 & 06: Kas Asisten (`09-A/B`, `15R`, `15E-A/B`) & Pengajuan Keuangan (`08`, `15S`, `15T`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R5` | Kolom 07–09: Kalender Lab (`11`, `15U–W`), Berita Internal (`12`, `15X`) & Kelola Berita (`13`, `15Y–Z`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R6` | Kolom 11–13: Reset Password (`04`, `15AA/AB`), Profil Saya (`03-A/B`, `15AC`) & Settings RBAC (`07-A..F`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |

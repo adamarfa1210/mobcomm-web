@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base { html, body { margin: 0; padding: 0; } body { overscroll-behavior: none; } main > :first-child { margin-top: 0 !important; } main > :last-child { margin-bottom: 0 !important; } } ::-webkit-scrollbar { display: none; }</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "surface-container-low": "#eff4ff", "on-secondary-container": "#596372", "secondary-fixed-dim": "#bdc7d8", "inverse-surface": "#2a313c", "on-primary-container": "#e9e5ff", "primary": "#3e32d3", "outline-variant": "#c7c4d8", "tertiary-container": "#305ce5", "on-tertiary-fixed-variant": "#0039b5", "tertiary-fixed-dim": "#b7c4ff", "on-secondary": "#ffffff", "inverse-on-surface": "#eaf1ff", "on-error-container": "#93000a", "on-tertiary-fixed": "#001551", "primary-fixed-dim": "#c3c0ff", "surface-bright": "#f8f9ff", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "on-secondary-fixed-variant": "#3e4755", "primary-container": "#5850ec", "on-tertiary-container": "#e5e7ff", "on-background": "#151c26", "tertiary-fixed": "#dce1ff", "on-error": "#ffffff", "error": "#ba1a1a", "secondary-container": "#d6e0f1", "on-primary-fixed-variant": "#3424ca", "primary-fixed": "#e2dfff", "on-secondary-fixed": "#121c28", "surface-container-high": "#e2e8f7", "on-primary": "#ffffff", "surface-tint": "#4e44e2", "secondary-fixed": "#d9e3f4", "surface": "#f8f9ff", "secondary": "#555f6d", "on-surface": "#151c26", "on-tertiary": "#ffffff", "inverse-primary": "#c3c0ff", "surface-container": "#e7eefc", "outline": "#777587", "on-surface-variant": "#464555", "surface-container-highest": "#dce3f1", "surface-variant": "#dce3f1", "tertiary": "#0041cc", "surface-dim": "#d3dae8", "on-primary-fixed": "#0f0069", "background": "#f8f9ff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-xs": "0.25rem", "space-md": "0.75rem", "margin": "1.5rem", "gutter-sm": "0.75rem", "space-xl": "1.5rem", "space-sm": "0.5rem", "space-lg": "1rem", "gutter": "1rem", "margin-mobile": "1rem" }, "fontFamily": { "headline-md": [ "Inter" ], "body-meta": [ "Inter" ], "label-pill": [ "Inter" ], "body-default": [ "Inter" ], "body-meta-medium": [ "Inter" ], "headline-lg-mobile": [ "Inter" ], "title-card": [ "Inter" ], "label-action": [ "Inter" ], "headline-lg": [ "Inter" ] }, "fontSize": { "headline-md": [ "18px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" } ], "body-meta": [ "12px", { "lineHeight": "16px", "fontWeight": "400" } ], "label-pill": [ "11px", { "lineHeight": "14px", "letterSpacing": "0.01em", "fontWeight": "500" } ], "body-default": [ "13px", { "lineHeight": "18px", "fontWeight": "400" } ], "body-meta-medium": [ "12px", { "lineHeight": "16px", "fontWeight": "500" } ], "headline-lg-mobile": [ "20px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "700" } ], "title-card": [ "14px", { "lineHeight": "20px", "letterSpacing": "-0.005em", "fontWeight": "600" } ], "label-action": [ "13px", { "lineHeight": "16px", "fontWeight": "500" } ], "headline-lg": [ "22px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" } ] } } } };</script></head><body class="bg-surface-container-lowest text-on-surface antialiased"><aside class="fixed left-0 top-0 h-full w-[240px] bg-[#F7F8FA] border-r border-[#E8EAED] z-50 flex flex-col justify-between select-none"><div class="flex flex-col flex-1 overflow-y-auto"><div class="px-space-md py-space-lg flex items-center gap-space-sm border-b border-[#E8EAED]"><div class="w-9 h-9 rounded-lg bg-inverse-surface flex items-center justify-center text-inverse-on-surface shadow-sm shrink-0"><span class="material-symbols-outlined text-[20px]">sensors</span></div><div class="flex flex-col min-w-0"><span class="font-title-card text-title-card text-on-surface truncate leading-tight">Mobile Comm Lab</span><span class="font-body-meta text-body-meta text-secondary truncate">Telematics &amp; IoT Div</span></div></div><div class="px-space-sm py-space-md flex flex-col gap-space-md"><div class="flex flex-col gap-space-xs"><span class="px-space-sm text-[10px] font-semibold tracking-wider text-secondary uppercase">OVERVIEW</span><nav class="flex flex-col gap-0.5" data-active-classes="bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]"><a class="relative flex items-center justify-between h-9 px-space-sm rounded-lg transition-all text-on-surface-variant" data-path="dashboard" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">dashboard</span><span class="truncate">Dashboard</span></div><span class="w-1.5 h-1.5 rounded-full bg-primary-container shrink-0"></span></a></nav></div><div class="flex flex-col gap-space-xs"><span class="px-space-sm text-[10px] font-semibold tracking-wider text-secondary uppercase">MANAJEMEN LAB</span><nav class="flex flex-col gap-0.5" data-active-classes="bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]"><div class="flex flex-col"><button class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default w-full" type="button"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-[18px]">folder_open</span><span>Master</span></div><span class="material-symbols-outlined text-[16px] text-secondary">expand_more</span></button><div class="pl-7 pr-space-xs flex flex-col gap-0.5 mt-0.5"><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="master-asisten" href="#"><span class="truncate">Asisten</span><span class="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant text-[10px] font-medium leading-none">18</span></a><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="master-mata-praktikum" href="#"><span class="truncate">Mata Praktikum</span></a></div></div><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="calendar" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">calendar_month</span><span class="truncate">Calendar</span></div><span class="px-1.5 py-0.5 rounded-full bg-surface-container-high text-secondary text-[10px] font-medium leading-none">Oct</span></a><div class="flex flex-col"><button class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default w-full" type="button"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span><span>Keuangan</span></div><span class="material-symbols-outlined text-[16px] text-secondary">expand_more</span></button><div class="pl-7 pr-space-xs flex flex-col gap-0.5 mt-0.5"><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="kas-asisten" href="#"><span class="truncate">Kas Asisten</span><span class="px-1.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant text-[10px] font-medium leading-none">Rp 4.2M</span></a><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="anggaran-pengadaan" href="#"><span class="truncate">Anggaran Pengadaan</span></a></div></div><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="proker" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">assignment</span><span class="truncate">Proker</span></div><span class="px-1.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant text-[10px] font-medium leading-none">4 Aktif</span></a><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="berita" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">newspaper</span><span class="truncate">Berita</span></div></a><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="cms" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">web</span><span class="truncate">CMS</span></div></a></nav></div><div class="flex flex-col gap-space-xs"><span class="px-space-sm text-[10px] font-semibold tracking-wider text-secondary uppercase">SISTEM</span><nav class="flex flex-col gap-0.5" data-active-classes="bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]"><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="settings" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">settings</span><span class="truncate">Settings</span></div></a><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="dokumentasi" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="material-symbols-outlined text-[18px]">description</span><span class="truncate">Dokumentasi</span></div></a></nav></div></div></div><div class="p-space-sm border-t border-[#E8EAED]"><div class="p-2 rounded-xl bg-surface-container-lowest border border-[#EAECEF] flex items-center justify-between hover:bg-surface-bright transition-colors cursor-pointer"><div class="flex items-center gap-space-sm min-w-0"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col min-w-0"><span class="font-title-card text-title-card text-on-surface truncate leading-tight">Rian Pratama</span><span class="font-body-meta text-body-meta text-secondary truncate">Koord. Asisten 24/25</span></div></div><span class="material-symbols-outlined text-[18px] text-secondary">unfold_more</span></div></div></aside><div class="pl-[240px]"><header class="fixed top-0 left-[240px] right-0 h-[52px] bg-surface-container-lowest border-b border-[#E8EAED] z-40 flex items-center justify-between px-space-lg"><div class="flex items-center gap-space-xs font-body-default text-body-default text-secondary"><span class="hover:text-on-surface cursor-pointer">Mobile Comm Lab</span><span class="text-[#C7C4D8]">/</span><span class="hover:text-on-surface cursor-pointer">Portal</span><span class="text-[#C7C4D8]">/</span><span class="text-on-surface font-medium">Dashboard</span></div><div class="flex items-center gap-space-md"><div class="flex items-center -space-x-2"><div class="w-7 h-7 rounded-full bg-primary ring-2 ring-surface-container-lowest flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[14px]">person</span></div><div class="w-7 h-7 rounded-full bg-secondary-container ring-2 ring-surface-container-lowest flex items-center justify-center text-on-secondary-container text-[11px] font-medium">+5</div></div><button class="h-8 px-space-sm border border-dashed border-[#C7C4D8] rounded-lg text-secondary hover:border-primary-container hover:text-primary-container flex items-center gap-1 font-label-action text-label-action transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">add</span><span>Add Member</span></button><div class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[16px] text-secondary pointer-events-none">search</span><input class="h-8 w-44 pl-8 pr-2.5 rounded-lg border border-[#E8EAED] bg-surface-container-lowest text-on-surface placeholder:text-secondary font-body-default text-body-default focus:outline-none focus:ring-1 focus:ring-primary-container" placeholder="Quick search..." type="text"/></div><button class="relative w-8 h-8 flex items-center justify-center rounded-lg text-secondary hover:bg-surface-container-high transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error ring-2 ring-surface-container-lowest"></span></button><button class="h-8 px-space-md bg-primary-container hover:bg-primary text-on-primary rounded-lg font-label-action text-label-action flex items-center gap-1 shadow-sm transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">add</span><span>Buat Proker</span></button></div></header><main class="w-full pt-[52px] bg-surface-container-lowest min-h-screen"><div class="flex flex-col w-full relative">
+<!-- Content Workspace Container -->
+<div class="p-space-lg lg:p-space-xl flex flex-col gap-space-lg">
+<!-- Top Action & Title Header -->
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-space-md">
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-space-sm">
+<h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Data Asisten</h1>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-label-pill text-label-pill">18 Total Asisten</span>
+</div>
+<p class="font-body-default text-body-default text-secondary mt-0.5">Kelola data master anggota &amp; asisten laboratorium aktif serta alumni angkatan.</p>
+</div>
+<!-- Action Toolbar -->
+<div class="flex items-center flex-wrap gap-space-sm">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-2.5 text-[16px] text-secondary pointer-events-none">search</span>
+<input class="h-8 w-56 pl-8 pr-10 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default placeholder:text-secondary shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container" placeholder="Cari asisten, NIM, divisi..." type="text"/>
+<span class="absolute right-2 text-[10px] font-body-meta-medium text-secondary bg-surface-container px-1 py-0.5 rounded">⌘K</span>
+</div>
+<button class="h-8 px-space-sm bg-surface-container-lowest hover:bg-surface-container text-on-surface rounded-lg font-label-action text-label-action flex items-center gap-1 shadow-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px] text-secondary">tune</span>
+<span>Filter</span>
+</button>
+<button class="h-8 px-space-sm bg-surface-container-lowest hover:bg-surface-container text-on-surface rounded-lg font-label-action text-label-action flex items-center gap-1 shadow-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px] text-secondary">file_download</span>
+<span>Export CSV</span>
+</button>
+<button class="h-8 px-space-md bg-primary-container hover:bg-primary text-on-primary rounded-lg font-label-action text-label-action flex items-center gap-1 shadow-sm transition-colors cursor-pointer" id="btn-open-drawer" type="button">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>Tambah Asisten</span>
+</button>
+</div>
+</div>
+<!-- Quick Filter Tabs / KPI Strip -->
+<div class="flex items-center gap-space-xs overflow-x-auto pb-1 scrollbar-none">
+<button class="h-7 px-3 rounded-full bg-primary-container text-on-primary font-label-pill text-label-pill flex items-center gap-1.5 shrink-0 shadow-sm" type="button">
+<span>Semua</span>
+<span class="px-1.5 py-0.2 rounded-full bg-surface-container-lowest/20 text-on-primary font-body-meta-medium text-[10px]">18</span>
+</button>
+<button class="h-7 px-3 rounded-full bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container font-label-pill text-label-pill flex items-center gap-1.5 shrink-0 shadow-sm transition-colors" type="button">
+<span>Divisi IoT &amp; Embedded</span>
+<span class="px-1.5 py-0.2 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-body-meta-medium text-[10px]">5</span>
+</button>
+<button class="h-7 px-3 rounded-full bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container font-label-pill text-label-pill flex items-center gap-1.5 shrink-0 shadow-sm transition-colors" type="button">
+<span>Divisi Jaringan &amp; Nirkabel</span>
+<span class="px-1.5 py-0.2 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-body-meta-medium text-[10px]">4</span>
+</button>
+<button class="h-7 px-3 rounded-full bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container font-label-pill text-label-pill flex items-center gap-1.5 shrink-0 shadow-sm transition-colors" type="button">
+<span>Divisi Riset &amp; Telematika</span>
+<span class="px-1.5 py-0.2 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-body-meta-medium text-[10px]">5</span>
+</button>
+<button class="h-7 px-3 rounded-full bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container font-label-pill text-label-pill flex items-center gap-1.5 shrink-0 shadow-sm transition-colors" type="button">
+<span>Divisi Praktikum</span>
+<span class="px-1.5 py-0.2 rounded-full bg-secondary-container text-on-secondary-fixed-variant font-body-meta-medium text-[10px]">4</span>
+</button>
+</div>
+<!-- Main Data Table Container -->
+<div class="bg-surface-container-lowest rounded-xl shadow-sm flex flex-col overflow-hidden">
+<div class="overflow-x-auto">
+<table class="w-full text-left">
+<thead>
+<tr class="bg-surface-container-low/70 text-secondary font-body-meta-medium text-body-meta-medium">
+<th class="py-3 pl-space-md pr-space-xs w-10" scope="col">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</th>
+<th class="py-3 px-space-md" scope="col">Nama Asisten</th>
+<th class="py-3 px-space-md" scope="col">NIM</th>
+<th class="py-3 px-space-md" scope="col">Divisi Laboratorium</th>
+<th class="py-3 px-space-md" scope="col">Angkatan</th>
+<th class="py-3 px-space-md" scope="col">Status</th>
+<th class="py-3 px-space-md" scope="col">Kontak &amp; Email</th>
+<th class="py-3 pr-space-md pl-space-sm text-right" scope="col">Aksi</th>
+</tr>
+</thead>
+<tbody class="divide-y-0">
+<!-- Row 1 (Dimas) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Dimas', 'Arya Perdana', '1201210045', 'IoT &amp; Embedded Systems', '2021', 'Aktif', 'dimas.arya@mcl.lab', '+62 812-4456-7890', 'Hardware Lead / Asisten Utama')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-primary-fixed text-on-primary-fixed-variant flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">DA</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Dimas Arya Perdana</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">Hardware Lead</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201210045</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shrink-0"></span>
+<span class="truncate">IoT &amp; Embedded Systems</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2021</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Aktif
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">dimas.arya@mcl.lab</span>
+<span class="text-secondary">+62 812-4456-7890</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Dimas', 'Arya Perdana', '1201210045', 'IoT &amp; Embedded Systems', '2021', 'Aktif', 'dimas.arya@mcl.lab', '+62 812-4456-7890', 'Hardware Lead / Asisten Utama')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 2 (Nadia) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Nadia', 'Sarah Putri', '1201210082', 'Riset &amp; Antena', '2021', 'Aktif', 'nadia.sarah@mcl.lab', '+62 813-8821-4431', 'Antenna Researcher')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">NS</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Nadia Sarah Putri</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">RF &amp; Microstrip</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201210082</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary-container shrink-0"></span>
+<span class="truncate">Riset &amp; Antena</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2021</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Aktif
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">nadia.sarah@mcl.lab</span>
+<span class="text-secondary">+62 813-8821-4431</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Nadia', 'Sarah Putri', '1201210082', 'Riset &amp; Antena', '2021', 'Aktif', 'nadia.sarah@mcl.lab', '+62 813-8821-4431', 'Antenna Researcher')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3 (Rian - Koordinator) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer bg-surface-bright/50" onclick="openAssistantDrawer('Rian', 'Pratama', '1201200012', 'Telematika', '2020', 'Aktif', 'rian.pratama@mcl.lab', '+62 811-9923-1102', 'Koordinator Asisten')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">RP</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-title-card text-title-card text-on-surface truncate font-semibold">Rian Pratama</span>
+<span class="px-1.5 py-0.2 rounded bg-primary-fixed text-on-primary-fixed-variant text-[9px] font-body-meta-medium">Koord</span>
+</div>
+<span class="font-body-meta text-body-meta text-secondary truncate">Koordinator Asisten 24/25</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201200012</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shrink-0"></span>
+<span class="truncate">Telematika &amp; Platform</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2020</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Aktif
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">rian.pratama@mcl.lab</span>
+<span class="text-secondary">+62 811-9923-1102</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Rian', 'Pratama', '1201200012', 'Telematika', '2020', 'Aktif', 'rian.pratama@mcl.lab', '+62 811-9923-1102', 'Koordinator Asisten')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 4 (Siti Aminah) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Siti', 'Aminah', '1201220019', 'Praktikum', '2022', 'Aktif', 'siti.aminah@mcl.lab', '+62 857-1122-3344', 'Instruktur Modul')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">SA</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Siti Aminah</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">Koord. Modul Praktikum</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201220019</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-fixed-dim shrink-0"></span>
+<span class="truncate">Divisi Praktikum</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2022</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Aktif
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">siti.aminah@mcl.lab</span>
+<span class="text-secondary">+62 857-1122-3344</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Siti', 'Aminah', '1201220019', 'Praktikum', '2022', 'Aktif', 'siti.aminah@mcl.lab', '+62 857-1122-3344', 'Instruktur Modul')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 5 (Fajar - Cuti) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Fajar', 'Nugroho', '1201210114', 'Jaringan &amp; LoRaWAN', '2021', 'Cuti', 'fajar.nugroho@mcl.lab', '+62 821-7788-9900', 'Network Engineer')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container-high text-on-secondary-container flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">FN</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Fajar Nugroho</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">LoRa Specialist</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201210114</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary shrink-0"></span>
+<span class="truncate">Jaringan &amp; LoRaWAN</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2021</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                  Cuti
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">fajar.nugroho@mcl.lab</span>
+<span class="text-secondary">+62 821-7788-9900</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Fajar', 'Nugroho', '1201210114', 'Jaringan &amp; LoRaWAN', '2021', 'Cuti', 'fajar.nugroho@mcl.lab', '+62 821-7788-9900', 'Network Engineer')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 6 (Kevin Sanjaya) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Kevin', 'Sanjaya', '1201220055', 'IoT &amp; Smart Sensor', '2022', 'Aktif', 'kevin.sanjaya@mcl.lab', '+62 819-3344-5566', 'Sensor Architect')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-primary-fixed-dim text-on-primary-fixed flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">KS</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Kevin Sanjaya</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">Smart Sensor Dev</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201220055</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shrink-0"></span>
+<span class="truncate">IoT &amp; Smart Sensor</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2022</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Aktif
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">kevin.sanjaya@mcl.lab</span>
+<span class="text-secondary">+62 819-3344-5566</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Kevin', 'Sanjaya', '1201220055', 'IoT &amp; Smart Sensor', '2022', 'Aktif', 'kevin.sanjaya@mcl.lab', '+62 819-3344-5566', 'Sensor Architect')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 7 (Zahra - Cuti) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Zahra', 'Khairunnisa', '1201220078', 'Praktikum', '2022', 'Cuti', 'zahra.k@mcl.lab', '+62 878-5566-7788', 'Asisten Praktikum')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed-dim text-on-secondary-fixed-variant flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">ZK</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Zahra Khairunnisa</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">Penjadwalan Praktikum</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201220078</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-fixed-dim shrink-0"></span>
+<span class="truncate">Divisi Praktikum</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2022</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                  Cuti
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">zahra.k@mcl.lab</span>
+<span class="text-secondary">+62 878-5566-7788</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Zahra', 'Khairunnisa', '1201220078', 'Praktikum', '2022', 'Cuti', 'zahra.k@mcl.lab', '+62 878-5566-7788', 'Asisten Praktikum')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 8 (Budi Santoso) -->
+<tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" onclick="openAssistantDrawer('Budi', 'Santoso', '1201230004', 'Riset &amp; Telematika', '2023', 'Aktif', 'budi.s@mcl.lab', '+62 812-6677-8899', 'Junior Researcher')">
+<td class="py-3 pl-space-md pr-space-xs" onclick="event.stopPropagation()">
+<input class="w-4 h-4 rounded text-primary-container focus:ring-0 cursor-pointer accent-primary-container" type="checkbox"/>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center font-title-card text-title-card font-semibold shrink-0">BS</div>
+<div class="flex flex-col min-w-0">
+<span class="font-title-card text-title-card text-on-surface truncate">Budi Santoso</span>
+<span class="font-body-meta text-body-meta text-secondary truncate">Data &amp; Protocol Analyst</span>
+</div>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-on-surface">1201230004</td>
+<td class="py-3 px-space-md">
+<div class="flex items-center gap-1.5 font-body-default text-body-default text-on-surface">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary-container shrink-0"></span>
+<span class="truncate">Riset &amp; Telematika</span>
+</div>
+</td>
+<td class="py-3 px-space-md font-body-default text-body-default text-secondary">2023</td>
+<td class="py-3 px-space-md">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Aktif
+                </span>
+</td>
+<td class="py-3 px-space-md">
+<div class="flex flex-col font-body-meta text-body-meta">
+<span class="text-on-surface font-body-meta-medium">budi.s@mcl.lab</span>
+<span class="text-secondary">+62 812-6677-8899</span>
+</div>
+</td>
+<td class="py-3 pr-space-md pl-space-sm text-right" onclick="event.stopPropagation()">
+<div class="flex items-center justify-end gap-1">
+<button class="h-7 px-2 bg-surface-container hover:bg-surface-container-high text-on-surface rounded font-label-action text-label-action flex items-center gap-1 transition-colors" onclick="openAssistantDrawer('Budi', 'Santoso', '1201230004', 'Riset &amp; Telematika', '2023', 'Aktif', 'budi.s@mcl.lab', '+62 812-6677-8899', 'Junior Researcher')" type="button">
+<span class="material-symbols-outlined text-[15px]">edit</span>
+<span>Edit</span>
+</button>
+<button class="w-7 h-7 flex items-center justify-center text-secondary hover:text-on-surface hover:bg-surface-container rounded transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">more_vert</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Table Pagination Bar -->
+<div class="px-space-md py-space-sm bg-surface-container-low/40 flex flex-col sm:flex-row items-center justify-between gap-space-sm">
+<span class="font-body-meta text-body-meta text-secondary">Menampilkan <span class="text-on-surface font-body-meta-medium">1 - 8</span> dari <span class="text-on-surface font-body-meta-medium">18</span> asisten laboratorium</span>
+<div class="flex items-center gap-1">
+<button class="w-7 h-7 rounded bg-surface-container-lowest text-secondary opacity-50 flex items-center justify-center cursor-not-allowed" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]">chevron_left</span>
+</button>
+<button class="w-7 h-7 rounded bg-primary-container text-on-primary font-body-meta-medium text-body-meta-medium flex items-center justify-center shadow-sm" type="button">1</button>
+<button class="w-7 h-7 rounded bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container font-body-meta-medium text-body-meta-medium flex items-center justify-center transition-colors" type="button">2</button>
+<button class="w-7 h-7 rounded bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container font-body-meta-medium text-body-meta-medium flex items-center justify-center transition-colors" type="button">3</button>
+<button class="w-7 h-7 rounded bg-surface-container-lowest text-secondary hover:text-on-surface hover:bg-surface-container flex items-center justify-center transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">chevron_right</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Slide-over Backdrop Overlay -->
+<div class="fixed inset-0 bg-on-background/25 z-40 hidden backdrop-blur-[2px] transition-opacity" id="drawer-backdrop"></div>
+<!-- Slide-over Drawer (Detail & Edit Asisten) -->
+<div class="fixed top-0 right-0 h-full w-full max-w-[460px] bg-surface-container-lowest z-50 shadow-2xl flex flex-col translate-x-full transition-transform duration-200 ease-in-out" id="drawer-panel">
+<!-- Drawer Header -->
+<div class="px-space-lg py-space-md flex items-start justify-between bg-surface-container-low/50">
+<div class="flex flex-col min-w-0 pr-space-sm">
+<h2 class="font-headline-md text-headline-md text-on-surface leading-tight" id="drawer-title">Detail Asisten Lab</h2>
+<p class="font-body-meta text-body-meta text-secondary mt-0.5">Perbarui data personal, peran divisi, dan akun portal laboratorium</p>
+</div>
+<button class="w-8 h-8 rounded-lg flex items-center justify-center text-secondary hover:bg-surface-container hover:text-on-surface transition-colors" id="btn-close-drawer" type="button">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</button>
+</div>
+<!-- Drawer Body / Form Fields -->
+<div class="flex-1 overflow-y-auto p-space-lg flex flex-col gap-space-lg">
+<!-- Avatar Upload Banner -->
+<div class="p-space-md rounded-xl bg-surface-container flex items-center gap-space-md">
+<div class="w-14 h-14 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-headline-md text-headline-md font-bold shrink-0 shadow-sm" id="drawer-avatar-preview">
+          DA
+        </div>
+<div class="flex flex-col min-w-0 gap-1.5">
+<div class="flex items-center gap-space-xs">
+<button class="h-7 px-2.5 rounded-lg bg-surface-container-lowest hover:bg-surface-bright text-on-surface font-label-action text-label-action shadow-sm transition-colors" type="button">
+              Ganti Foto
+            </button>
+<button class="h-7 px-2 rounded-lg text-error hover:bg-error-container/40 font-label-action text-label-action transition-colors" type="button">
+              Hapus
+            </button>
+</div>
+<span class="font-body-meta text-body-meta text-secondary">PNG, JPG, maks. 2MB. 1:1 ratio.</span>
+</div>
+</div>
+<!-- 2-Column Form Fields -->
+<div class="grid grid-cols-2 gap-space-md">
+<!-- First Name -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Nama Depan</label>
+<input class="h-8 px-2.5 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container" id="input-first-name" type="text" value="Dimas"/>
+</div>
+<!-- Last Name -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Nama Belakang</label>
+<input class="h-8 px-2.5 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container" id="input-last-name" type="text" value="Arya Perdana"/>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-space-md">
+<!-- NIM -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">NIM Mahasiswa</label>
+<input class="h-8 px-2.5 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container" id="input-nim" type="text" value="1201210045"/>
+</div>
+<!-- Angkatan -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Angkatan Kuliah</label>
+<select class="h-8 px-2.5 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container cursor-pointer" id="select-angkatan">
+<option value="2020">2020</option>
+<option selected="" value="2021">2021</option>
+<option value="2022">2022</option>
+<option value="2023">2023</option>
+<option value="2024">2024</option>
+</select>
+</div>
+</div>
+<!-- Email Address (Active Focus Highlight) -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Email Portal Lab</label>
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-2.5 text-[16px] text-secondary pointer-events-none">mail</span>
+<input class="h-8 w-full pl-8 pr-2.5 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm ring-1 ring-primary-container focus:outline-none" id="input-email" type="email" value="dimas.arya@mcl.lab"/>
+</div>
+</div>
+<!-- WhatsApp / Phone -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Nomor WhatsApp / Kontak</label>
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-2.5 text-[16px] text-secondary pointer-events-none">call</span>
+<input class="h-8 w-full pl-8 pr-2.5 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container" id="input-phone" type="tel" value="+62 812-4456-7890"/>
+</div>
+</div>
+<!-- Divisi & Lab Role -->
+<div class="grid grid-cols-2 gap-space-md">
+<!-- Divisi Dropdown -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Divisi Lab</label>
+<select class="h-8 px-2 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container cursor-pointer" id="select-divisi">
+<option selected="" value="IoT &amp; Embedded Systems">IoT &amp; Embedded Systems</option>
+<option value="Jaringan &amp; LoRaWAN">Jaringan &amp; LoRaWAN</option>
+<option value="Riset &amp; Antena">Riset &amp; Antena</option>
+<option value="Telematika">Telematika</option>
+<option value="Praktikum">Praktikum</option>
+</select>
+</div>
+<!-- Role Lab Dropdown -->
+<div class="flex flex-col gap-1">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Peran Lab</label>
+<select class="h-8 px-2 rounded-lg bg-surface-container-lowest text-on-surface font-body-default text-body-default shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-container cursor-pointer" id="select-role">
+<option selected="" value="Hardware Lead / Asisten Utama">Hardware Lead</option>
+<option value="Koordinator Asisten">Koordinator Asisten</option>
+<option value="Instruktur Modul">Instruktur Modul</option>
+<option value="RF &amp; Microstrip">RF Researcher</option>
+<option value="Sensor Architect">Sensor Architect</option>
+<option value="Junior Researcher">Junior Researcher</option>
+</select>
+</div>
+</div>
+<!-- Status Toggle (Pill Radios) -->
+<div class="flex flex-col gap-1.5">
+<label class="font-body-meta-medium text-body-meta-medium text-on-surface">Status Keanggotaan</label>
+<div class="grid grid-cols-3 gap-2">
+<label class="flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg bg-emerald-50 text-emerald-700 font-label-action text-label-action cursor-pointer shadow-sm transition-all has-[:checked]:ring-1 has-[:checked]:ring-emerald-600">
+<input checked="" class="hidden" name="assistant-status" type="radio" value="Aktif"/>
+<span class="material-symbols-outlined text-[16px]">check_circle</span>
+<span>Aktif</span>
+</label>
+<label class="flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg bg-surface-container text-secondary font-label-action text-label-action cursor-pointer transition-all hover:bg-surface-container-high has-[:checked]:bg-amber-50 has-[:checked]:text-amber-800 has-[:checked]:ring-1 has-[:checked]:ring-amber-500">
+<input class="hidden" name="assistant-status" type="radio" value="Cuti"/>
+<span class="material-symbols-outlined text-[16px]">pause_circle</span>
+<span>Cuti</span>
+</label>
+<label class="flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg bg-surface-container text-secondary font-label-action text-label-action cursor-pointer transition-all hover:bg-surface-container-high has-[:checked]:bg-surface-container-highest has-[:checked]:text-on-surface has-[:checked]:ring-1 has-[:checked]:ring-outline">
+<input class="hidden" name="assistant-status" type="radio" value="Alumni"/>
+<span class="material-symbols-outlined text-[16px]">school</span>
+<span>Alumni</span>
+</label>
+</div>
+</div>
+<!-- Quick Access Permission Box -->
+<div class="p-space-md rounded-xl bg-surface-container-low flex flex-col gap-2">
+<span class="font-title-card text-title-card text-on-surface">Akses Laboratorium Fisik &amp; Server</span>
+<div class="flex items-center justify-between">
+<span class="font-body-default text-body-default text-secondary">RFID Kartu Akses Pintu Lab</span>
+<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-pill text-label-pill">Terdaftar (ID #4092)</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-default text-body-default text-secondary">Hak Akses SSH IoT Gateway</span>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-pill text-label-pill">Admin Root</span>
+</div>
+</div>
+</div>
+<!-- Drawer Footer Actions -->
+<div class="p-space-md bg-surface-container-low/50 flex items-center justify-end gap-space-sm">
+<button class="h-8 px-space-md bg-surface-container-lowest hover:bg-surface-container text-on-surface rounded-lg font-label-action text-label-action shadow-sm transition-colors cursor-pointer" id="btn-cancel-drawer" type="button">
+        Batal
+      </button>
+<button class="h-8 px-space-md bg-primary-container hover:bg-primary text-on-primary rounded-lg font-label-action text-label-action flex items-center gap-1 shadow-sm transition-colors cursor-pointer" id="btn-save-drawer" type="button">
+<span class="material-symbols-outlined text-[16px]">check</span>
+<span>Simpan Perubahan</span>
+</button>
+</div>
+</div>
+<!-- Interactive script for drawer toggle & population -->
+<script>
+    (function() {
+      const drawer = document.getElementById('drawer-panel');
+      const backdrop = document.getElementById('drawer-backdrop');
+      const btnOpen = document.getElementById('btn-open-drawer');
+      const btnClose = document.getElementById('btn-close-drawer');
+      const btnCancel = document.getElementById('btn-cancel-drawer');
+      const btnSave = document.getElementById('btn-save-drawer');
+
+      function openDrawer() {
+        backdrop.classList.remove('hidden');
+        setTimeout(() => {
+          drawer.classList.remove('translate-x-full');
+        }, 10);
+      }
+
+      function closeDrawer() {
+        drawer.classList.add('translate-x-full');
+        setTimeout(() => {
+          backdrop.classList.add('hidden');
+        }, 200);
+      }
+
+      window.openAssistantDrawer = function(first, last, nim, divisi, angkatan, status, email, phone, role) {
+        document.getElementById('input-first-name').value = first;
+        document.getElementById('input-last-name').value = last;
+        document.getElementById('input-nim').value = nim;
+        document.getElementById('input-email').value = email;
+        document.getElementById('input-phone').value = phone;
+        
+        const avatarBox = document.getElementById('drawer-avatar-preview');
+        avatarBox.textContent = (first[0] || '') + (last[0] || '');
+
+        const angkatanSelect = document.getElementById('select-angkatan');
+        if (angkatanSelect) angkatanSelect.value = angkatan;
+
+        const divisiSelect = document.getElementById('select-divisi');
+        if (divisiSelect) {
+          for (let i = 0; i < divisiSelect.options.length; i++) {
+            if (divisiSelect.options[i].text.includes(divisi) || divisiSelect.options[i].value.includes(divisi)) {
+              divisiSelect.selectedIndex = i;
+              break;
+            }
+          }
+        }
+
+        const radios = document.getElementsByName('assistant-status');
+        radios.forEach(r => {
+          r.checked = (r.value === status);
+          const parent = r.parentElement;
+          if (r.checked && status === 'Aktif') {
+            parent.className = "flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg bg-emerald-50 text-emerald-700 font-label-action text-label-action cursor-pointer shadow-sm ring-1 ring-emerald-600";
+          } else if (r.checked && status === 'Cuti') {
+            parent.className = "flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg bg-amber-50 text-amber-800 font-label-action text-label-action cursor-pointer shadow-sm ring-1 ring-amber-500";
+          } else {
+            parent.className = "flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg bg-surface-container text-secondary font-label-action text-label-action cursor-pointer transition-all hover:bg-surface-container-high";
+          }
+        });
+
+        document.getElementById('drawer-title').textContent = "Detail Asisten: " + first + " " + last;
+        openDrawer();
+      };
+
+      if (btnOpen) {
+        btnOpen.addEventListener('click', () => {
+          document.getElementById('drawer-title').textContent = "Tambah Asisten Baru";
+          document.getElementById('input-first-name').value = "";
+          document.getElementById('input-last-name').value = "";
+          document.getElementById('input-nim').value = "";
+          document.getElementById('input-email').value = "";
+          document.getElementById('input-phone').value = "";
+          document.getElementById('drawer-avatar-preview').textContent = "++";
+          openDrawer();
+        });
+      }
+
+      if (btnClose) btnClose.addEventListener('click', closeDrawer);
+      if (btnCancel) btnCancel.addEventListener('click', closeDrawer);
+      if (backdrop) backdrop.addEventListener('click', closeDrawer);
+
+      if (btnSave) {
+        btnSave.addEventListener('click', () => {
+          btnSave.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span><span>Menyimpan...</span>';
+          setTimeout(() => {
+            btnSave.innerHTML = '<span class="material-symbols-outlined text-[16px]">check</span><span>Tersimpan</span>';
+            setTimeout(() => {
+              btnSave.innerHTML = '<span class="material-symbols-outlined text-[16px]">check</span><span>Simpan Perubahan</span>';
+              closeDrawer();
+            }, 600);
+          }, 500);
+        });
+      }
+    })();
+  </script>
+</div></main></div></body></html>

@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base { html, body { margin: 0; padding: 0; } body { overscroll-behavior: none; } main > :first-child { margin-top: 0 !important; } main > :last-child { margin-bottom: 0 !important; } } ::-webkit-scrollbar { display: none; }</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "surface-container-low": "#eff4ff", "on-secondary-container": "#596372", "secondary-fixed-dim": "#bdc7d8", "inverse-surface": "#2a313c", "on-primary-container": "#e9e5ff", "primary": "#3e32d3", "outline-variant": "#c7c4d8", "tertiary-container": "#305ce5", "on-tertiary-fixed-variant": "#0039b5", "tertiary-fixed-dim": "#b7c4ff", "on-secondary": "#ffffff", "inverse-on-surface": "#eaf1ff", "on-error-container": "#93000a", "on-tertiary-fixed": "#001551", "primary-fixed-dim": "#c3c0ff", "surface-bright": "#f8f9ff", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "on-secondary-fixed-variant": "#3e4755", "primary-container": "#5850ec", "on-tertiary-container": "#e5e7ff", "on-background": "#151c26", "tertiary-fixed": "#dce1ff", "on-error": "#ffffff", "error": "#ba1a1a", "secondary-container": "#d6e0f1", "on-primary-fixed-variant": "#3424ca", "primary-fixed": "#e2dfff", "on-secondary-fixed": "#121c28", "surface-container-high": "#e2e8f7", "on-primary": "#ffffff", "surface-tint": "#4e44e2", "secondary-fixed": "#d9e3f4", "surface": "#f8f9ff", "secondary": "#555f6d", "on-surface": "#151c26", "on-tertiary": "#ffffff", "inverse-primary": "#c3c0ff", "surface-container": "#e7eefc", "outline": "#777587", "on-surface-variant": "#464555", "surface-container-highest": "#dce3f1", "surface-variant": "#dce3f1", "tertiary": "#0041cc", "surface-dim": "#d3dae8", "on-primary-fixed": "#0f0069", "background": "#f8f9ff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-xs": "0.25rem", "space-md": "0.75rem", "margin": "1.5rem", "gutter-sm": "0.75rem", "space-xl": "1.5rem", "space-sm": "0.5rem", "space-lg": "1rem", "gutter": "1rem", "margin-mobile": "1rem" }, "fontFamily": { "headline-md": [ "Inter" ], "body-meta": [ "Inter" ], "label-pill": [ "Inter" ], "body-default": [ "Inter" ], "body-meta-medium": [ "Inter" ], "headline-lg-mobile": [ "Inter" ], "title-card": [ "Inter" ], "label-action": [ "Inter" ], "headline-lg": [ "Inter" ] }, "fontSize": { "headline-md": [ "18px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" } ], "body-meta": [ "12px", { "lineHeight": "16px", "fontWeight": "400" } ], "label-pill": [ "11px", { "lineHeight": "14px", "letterSpacing": "0.01em", "fontWeight": "500" } ], "body-default": [ "13px", { "lineHeight": "18px", "fontWeight": "400" } ], "body-meta-medium": [ "12px", { "lineHeight": "16px", "fontWeight": "500" } ], "headline-lg-mobile": [ "20px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "700" } ], "title-card": [ "14px", { "lineHeight": "20px", "letterSpacing": "-0.005em", "fontWeight": "600" } ], "label-action": [ "13px", { "lineHeight": "16px", "fontWeight": "500" } ], "headline-lg": [ "22px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" } ] } } } };</script></head><body class="bg-surface-container-lowest text-on-surface antialiased"><aside class="fixed left-0 top-0 h-full w-[240px] bg-[#F7F8FA] border-r border-[#E8EAED] z-50 flex flex-col justify-between select-none"><div class="flex flex-col flex-1 overflow-y-auto"><div class="px-space-md py-space-lg flex items-center gap-space-sm border-b border-[#E8EAED]"><div class="w-9 h-9 rounded-lg bg-inverse-surface flex items-center justify-center text-inverse-on-surface shadow-sm shrink-0"><span class="material-symbols-outlined text-[20px]">sensors</span></div><div class="flex flex-col min-w-0"><span class="font-title-card text-title-card text-on-surface truncate leading-tight">Mobile Comm Lab</span><span class="font-body-meta text-body-meta text-secondary truncate">Telematics &amp; IoT Div</span></div></div><div class="px-space-sm py-space-md flex flex-col gap-space-md"><div class="flex flex-col gap-space-xs"><span class="px-space-sm text-[10px] font-semibold tracking-wider text-secondary uppercase">OVERVIEW</span><nav class="flex flex-col gap-0.5" data-active-classes="bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]"><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="dashboard" href="#"><span class="truncate">Dashboard</span></a></nav></div><div class="flex flex-col gap-space-xs"><span class="px-space-sm text-[10px] font-semibold tracking-wider text-secondary uppercase">MANAJEMEN LAB</span><nav class="flex flex-col gap-0.5" data-active-classes="bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]"><div class="flex flex-col"><button class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default w-full" type="button"><span class="truncate">Master</span><span class="material-symbols-outlined text-[16px] text-secondary">expand_more</span></button><div class="pl-4 pr-space-xs flex flex-col gap-0.5 mt-0.5"><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="master-asisten" href="#"><span class="truncate">Asisten</span><span class="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-fixed-variant text-[10px] font-medium leading-none">18</span></a><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="master-mata-praktikum" href="#"><span class="truncate">Mata Praktikum</span></a></div></div><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="calendar" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="truncate">Calendar</span><span class="px-1.5 py-0.5 rounded-full bg-surface-container-high text-secondary text-[10px] font-medium leading-none">Oct</span></div></a><div class="flex flex-col"><button class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default w-full" type="button"><span class="truncate">Keuangan</span><span class="material-symbols-outlined text-[16px] text-secondary">expand_more</span></button><div class="pl-4 pr-space-xs flex flex-col gap-0.5 mt-0.5"><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="kas-asisten" href="#"><span class="truncate">Kas Asisten</span><span class="px-1.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant text-[10px] font-medium leading-none">Rp 4.2M</span></a><a class="flex items-center justify-between h-8 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="anggaran-pengadaan" href="#"><span class="truncate">Anggaran Pengadaan</span></a></div></div><a aria-current="page" class="flex items-center justify-between h-9 px-space-sm rounded-lg transition-all bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]" data-path="proker" href="#"><div class="flex items-center gap-space-sm min-w-0"><span class="w-1.5 h-1.5 rounded-full bg-primary-container shrink-0"></span><span class="truncate">Proker</span></div><span class="px-1.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant text-[10px] font-medium leading-none">4 Aktif</span></a><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="berita" href="#"><span class="truncate">Berita</span></a><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="cms" href="#"><span class="truncate">CMS</span></a></nav></div><div class="flex flex-col gap-space-xs"><span class="px-space-sm text-[10px] font-semibold tracking-wider text-secondary uppercase">SISTEM</span><nav class="flex flex-col gap-0.5" data-active-classes="bg-surface-container-lowest text-on-surface font-semibold shadow-[0_1px_3px_rgba(17,24,39,0.04)] border border-[#EAECEF]"><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="settings" href="#"><span class="truncate">Settings</span></a><a class="flex items-center justify-between h-9 px-space-sm rounded-lg text-secondary hover:bg-surface-container-high hover:text-on-surface transition-all font-body-default text-body-default" data-path="dokumentasi" href="#"><span class="truncate">Dokumentasi</span></a></nav></div></div></div><div class="p-space-sm border-t border-[#E8EAED]"><div class="p-2 rounded-xl bg-surface-container-lowest border border-[#EAECEF] flex items-center justify-between hover:bg-surface-bright transition-colors cursor-pointer"><div class="flex items-center gap-space-sm min-w-0"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col min-w-0"><span class="font-title-card text-title-card text-on-surface truncate leading-tight">Rian Pratama</span><span class="font-body-meta text-body-meta text-secondary truncate">Koord. Asisten 24/25</span></div></div><span class="material-symbols-outlined text-[18px] text-secondary">unfold_more</span></div></div></aside><div class="pl-[240px]"><header class="fixed top-0 left-[240px] right-0 h-[52px] bg-surface-container-lowest border-b border-[#E8EAED] z-40 flex items-center justify-between px-space-lg"><div class="flex items-center gap-space-xs font-body-default text-body-default text-secondary"><span class="hover:text-on-surface cursor-pointer font-medium text-on-surface">Mobile Comm Lab</span><span class="text-body-meta text-secondary font-normal">(Telematics &amp; IoT Div)</span><span class="text-[#C7C4D8]">/</span><span class="hover:text-on-surface cursor-pointer">Portal</span><span class="text-[#C7C4D8]">/</span><span class="text-on-surface font-semibold">Proker</span></div><div class="flex items-center gap-space-md"><div class="flex items-center -space-x-2"><div class="w-7 h-7 rounded-full bg-primary ring-2 ring-surface-container-lowest flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[14px]">person</span></div><div class="w-7 h-7 rounded-full bg-secondary-container ring-2 ring-surface-container-lowest flex items-center justify-center text-on-secondary-container text-[11px] font-medium">+5</div></div><button class="h-8 px-space-sm border border-dashed border-[#C7C4D8] rounded-lg text-secondary hover:border-primary-container hover:text-primary-container flex items-center gap-1 font-label-action text-label-action transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">add</span><span>Add Member</span></button><div class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[16px] text-secondary pointer-events-none">search</span><input class="h-8 w-44 pl-8 pr-2.5 rounded-lg border border-[#E8EAED] bg-surface-container-lowest text-on-surface placeholder:text-secondary font-body-default text-body-default focus:outline-none focus:ring-1 focus:ring-primary-container" placeholder="Quick search..." type="text"/></div><button class="relative w-8 h-8 flex items-center justify-center rounded-lg text-secondary hover:bg-surface-container-high transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error ring-2 ring-surface-container-lowest"></span></button><button class="h-8 px-space-md bg-primary-container hover:bg-primary text-on-primary rounded-lg font-label-action text-label-action flex items-center gap-1 shadow-sm transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">add</span><span>Buat Proker</span></button></div></header><main class="w-full pt-[52px] bg-surface-container-lowest min-h-screen"><div class="flex flex-col w-full bg-surface-container-lowest">
+<!-- Top Header & View Switcher Bar -->
+<div class="w-full bg-surface-container-lowest px-6 pt-5 border-b border-[#E8EAED]">
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+<div>
+<h1 class="text-[22px] leading-[28px] font-bold text-[#111827] tracking-[-0.02em]">Program Kerja</h1>
+<p class="font-body-default text-body-default text-[#6B7280] mt-0.5">Monitoring progress eksekusi program kerja &amp; roadmap divisi Mobile Comm Lab.</p>
+</div>
+<!-- Right Toolbar Action Buttons -->
+<div class="flex items-center gap-2 self-start md:self-auto">
+<button class="h-8 px-3 rounded-lg bg-primary-container hover:bg-[#4F46E5] active:bg-[#4338CA] text-on-primary font-label-action text-[12.5px] font-medium flex items-center gap-1.5 shadow-[0_1px_2px_rgba(16,24,40,0.05)] transition-colors" type="button">
+<span class="material-symbols-outlined text-[17px]">filter_list</span>
+<span>Filter (1)</span>
+</button>
+<button class="h-8 px-3 rounded-lg bg-surface-container-lowest hover:bg-[#F9FAFB] text-[#374151] border border-[#E5E7EB] font-label-action text-[12.5px] font-medium flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[17px] text-[#4B5563]">add</span>
+<span>Add Proker</span>
+</button>
+<button class="h-8 px-3 rounded-lg bg-surface-container-lowest hover:bg-[#F9FAFB] text-[#374151] border border-[#E5E7EB] font-label-action text-[12.5px] font-medium flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[17px] text-[#4B5563]">tune</span>
+<span>Customize</span>
+</button>
+</div>
+</div>
+<!-- View Switcher Tabs -->
+<div class="flex items-center justify-between border-t border-[#F3F4F6] pt-1">
+<div class="flex items-center gap-6">
+<button class="flex items-center gap-1.5 pb-2.5 pt-2 text-[13px] font-medium text-[#4B5563] hover:text-[#111827] transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">format_list_bulleted</span>
+<span>List View</span>
+</button>
+<button class="flex items-center gap-1.5 pb-2.5 pt-2 text-[13px] font-semibold text-[#111827] border-b-2 border-[#111827]" type="button">
+<span class="material-symbols-outlined text-[18px]">view_kanban</span>
+<span>Kanban</span>
+</button>
+<button class="flex items-center gap-1.5 pb-2.5 pt-2 text-[13px] font-medium text-[#4B5563] hover:text-[#111827] transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">calendar_month</span>
+<span>Calendar</span>
+</button>
+<button class="flex items-center gap-1 pb-2.5 pt-2 text-[13px] font-medium text-gray-400 hover:text-gray-600 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>Add View</span>
+</button>
+</div>
+<div class="hidden sm:flex items-center gap-3 pb-2 text-[12px] text-[#6B7280]">
+<span class="flex items-center gap-1">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span>14 Proker Total</span>
+</span>
+<span class="text-[#D1D5DB]">•</span>
+<span>Semester Ganjil 2024/2025</span>
+</div>
+</div>
+</div>
+<!-- Kanban Board Grid Canvas -->
+<div class="w-full p-4 lg:p-6 bg-surface-container-lowest overflow-x-auto min-h-[calc(100vh-160px)]">
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 min-w-[1020px] xl:min-w-0">
+<!-- COLUMN 1: BACKLOG / TO-DO -->
+<div class="flex flex-col bg-[#F8F9FB] rounded-xl border border-[#EAECEF] p-3">
+<!-- Column Header -->
+<div class="flex items-center justify-between px-1 py-1.5 mb-2.5">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-[3px] bg-[#9CA3AF]"></span>
+<span class="text-[13px] font-semibold text-[#1F2937]">Backlog / To-do</span>
+<span class="px-1.5 py-0.5 rounded-full bg-[#E5E7EB] text-[#4B5563] text-[11px] font-medium leading-none">3</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-[#EBECEF] text-secondary transition-colors" title="Tambah Card" type="button">
+<span class="material-symbols-outlined text-[17px]">add</span>
+</button>
+</div>
+<!-- Cards Stack -->
+<div class="flex flex-col gap-2.5 flex-1">
+<!-- Card 1 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#F3F4F6] text-[#4B5563] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">radio_button_unchecked</span>
+<span>To-do</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEE2E2] text-[#B91C1C] font-label-pill text-[11px] font-medium">High</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Pengadaan Modul Antenna Patch 2.4 GHz</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Revisi proposal anggaran pengadaan antena patch dan feed-line untuk praktikum telematika semester depan.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>12 Des 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 4 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#3B82F6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">DP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#10B981] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">NS</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>2</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>3</span>
+</div>
+</div>
+</div>
+<!-- Card 2 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#F3F4F6] text-[#4B5563] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">radio_button_unchecked</span>
+<span>To-do</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#F3F4F6] text-[#6B7280] font-label-pill text-[11px] font-medium">No priority</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Standarisasi SOP Laboratorium IoT</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Dokumentasi standar operasional keselamatan kerja dan tata tertib peminjaman alat riset.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>18 Des 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 2 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#6366F1] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">RP</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>1</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>0</span>
+</div>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#F3F4F6] text-[#4B5563] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">radio_button_unchecked</span>
+<span>To-do</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEF3C7] text-[#B45309] font-label-pill text-[11px] font-medium">Medium</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Benchmarking Gateway LoRaWAN Multi-Node</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Pengujian jangkauan transmisi sinyal gateway outdoor di gedung fakultas teknik.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>22 Des 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 5 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#EC4899] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">SA</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#8B5CF6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">FN</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>3</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>1</span>
+</div>
+</div>
+</div>
+</div>
+<button class="mt-2.5 w-full py-1.5 flex items-center justify-center gap-1.5 rounded-lg text-secondary hover:bg-[#EAECEF] hover:text-[#111827] text-[12.5px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>New task</span>
+</button>
+</div>
+<!-- COLUMN 2: PLANNING -->
+<div class="flex flex-col bg-[#F8F9FB] rounded-xl border border-[#EAECEF] p-3">
+<!-- Column Header -->
+<div class="flex items-center justify-between px-1 py-1.5 mb-2.5">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-[3px] bg-[#EAB308]"></span>
+<span class="text-[13px] font-semibold text-[#1F2937]">Planning</span>
+<span class="px-1.5 py-0.5 rounded-full bg-[#E5E7EB] text-[#4B5563] text-[11px] font-medium leading-none">3</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-[#EBECEF] text-secondary transition-colors" title="Tambah Card" type="button">
+<span class="material-symbols-outlined text-[17px]">add</span>
+</button>
+</div>
+<!-- Cards Stack -->
+<div class="flex flex-col gap-2.5 flex-1">
+<!-- Card 4 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#F3E8FF] text-[#6D28D9] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">schedule</span>
+<span>Planning</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEF3C7] text-[#B45309] font-label-pill text-[11px] font-medium">Medium</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Workshop Antenna Simulation MATLAB</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Persiapan silabus, modul praktikum interaktif, dan lisensi workstation antena RF.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>02 Des 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 6 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#EC4899] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">SA</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#6366F1] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">RP</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>4</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>7</span>
+</div>
+</div>
+</div>
+<!-- Card 5 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#F3E8FF] text-[#6D28D9] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">schedule</span>
+<span>Planning</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FFE4E6] text-[#E11D48] font-label-pill text-[11px] font-medium">Urgent</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Pengadaan Spektrum Analyzer Mini</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Verifikasi spesifikasi teknis dan komparasi vendor penyedia handheld spectrum analyzer.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>28 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 3 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#6366F1] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">RP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#F59E0B] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">KS</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>2</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>12</span>
+</div>
+</div>
+</div>
+<!-- Card 6 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#F3E8FF] text-[#6D28D9] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">schedule</span>
+<span>Planning</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEE2E2] text-[#B91C1C] font-label-pill text-[11px] font-medium">High</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Open Recruitment Asisten Riset 2025</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Penyusunan timeline seleksi berkas, tes wawancara praktikum, dan materi coding C++.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>15 Des 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 8 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#3B82F6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">DP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#EC4899] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">SA</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>5</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>9</span>
+</div>
+</div>
+</div>
+</div>
+<button class="mt-2.5 w-full py-1.5 flex items-center justify-center gap-1.5 rounded-lg text-secondary hover:bg-[#EAECEF] hover:text-[#111827] text-[12.5px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>New task</span>
+</button>
+</div>
+<!-- COLUMN 3: IN PROGRESS -->
+<div class="flex flex-col bg-[#F8F9FB] rounded-xl border border-[#EAECEF] p-3">
+<!-- Column Header -->
+<div class="flex items-center justify-between px-1 py-1.5 mb-2.5">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-[3px] bg-[#3B82F6]"></span>
+<span class="text-[13px] font-semibold text-[#1F2937]">In Progress</span>
+<span class="px-1.5 py-0.5 rounded-full bg-[#E5E7EB] text-[#4B5563] text-[11px] font-medium leading-none">4</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-[#EBECEF] text-secondary transition-colors" title="Tambah Card" type="button">
+<span class="material-symbols-outlined text-[17px]">add</span>
+</button>
+</div>
+<!-- Cards Stack -->
+<div class="flex flex-col gap-2.5 flex-1">
+<!-- Card 7 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+<span>In progress</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEE2E2] text-[#B91C1C] font-label-pill text-[11px] font-medium">High</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Finalisasi Modul Praktikum LoRaWAN v2</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Uji coba integrasi sensor suhu DHT22 dengan gateway Dragino dan dashboard ThingsBoard.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>24 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 14 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#3B82F6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">DP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#10B981] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">NS</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#6366F1] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">RP</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>8</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>24</span>
+</div>
+</div>
+</div>
+<!-- Card 8 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+<span>In progress</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEF3C7] text-[#B45309] font-label-pill text-[11px] font-medium">Medium</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Instalasi Node Telemetri Cuaca Kampus</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Pemasangan mikrokontroler ESP32 tenaga surya pada tower antena lab telemunikasi.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>26 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 7 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#8B5CF6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">FN</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#F59E0B] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">KS</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>3</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>5</span>
+</div>
+</div>
+</div>
+<!-- Card 9 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+<span>In progress</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FFE4E6] text-[#E11D48] font-label-pill text-[11px] font-medium">Urgent</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Kalibrasi Signal Generator Rigol</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Pengecekan akurasi output frekuensi RF dan pembuatan label kalibrasi berkala.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>29 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 3 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#10B981] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">NS</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>1</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>2</span>
+</div>
+</div>
+</div>
+<!-- Card 10 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+<span>In progress</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEF3C7] text-[#B45309] font-label-pill text-[11px] font-medium">Medium</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Revamp Web Portal Dokumentasi Asisten</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Migrasi panduan praktikum dan wiki lab ke tampilan Aligno Design System.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>30 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 9 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#6366F1] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">RP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#06B6D4] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">ZK</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>6</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>11</span>
+</div>
+</div>
+</div>
+</div>
+<button class="mt-2.5 w-full py-1.5 flex items-center justify-center gap-1.5 rounded-lg text-secondary hover:bg-[#EAECEF] hover:text-[#111827] text-[12.5px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>New task</span>
+</button>
+</div>
+<!-- COLUMN 4: COMPLETED -->
+<div class="flex flex-col bg-[#F8F9FB] rounded-xl border border-[#EAECEF] p-3">
+<!-- Column Header -->
+<div class="flex items-center justify-between px-1 py-1.5 mb-2.5">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-[3px] bg-[#10B981]"></span>
+<span class="text-[13px] font-semibold text-[#1F2937]">Completed</span>
+<span class="px-1.5 py-0.5 rounded-full bg-[#E5E7EB] text-[#4B5563] text-[11px] font-medium leading-none">4</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-[#EBECEF] text-secondary transition-colors" title="Tambah Card" type="button">
+<span class="material-symbols-outlined text-[17px]">add</span>
+</button>
+</div>
+<!-- Cards Stack -->
+<div class="flex flex-col gap-2.5 flex-1">
+<!-- Card 11 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DCFCE7] text-[#15803D] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+<span>Completed</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEE2E2] text-[#B91C1C] font-label-pill text-[11px] font-medium">High</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Evaluasi Mid-Semester Asisten 2024</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Rapat pleno evaluasi kinerja seluruh asisten praktikum dan feedback mahasiswa.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>05 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 5 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#6366F1] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">RP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#EC4899] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">SA</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#14B8A6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">BS</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>4</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>18</span>
+</div>
+</div>
+</div>
+<!-- Card 12 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DCFCE7] text-[#15803D] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+<span>Completed</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#F3F4F6] text-[#6B7280] font-label-pill text-[11px] font-medium">No priority</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Stock Opname &amp; Audit Komponen IoT</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Pencatatan inventaris sensor, board ESP32, kabel jumper, dan modul radio RF.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>10 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 12 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#F59E0B] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">KS</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#06B6D4] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">ZK</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>7</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>6</span>
+</div>
+</div>
+</div>
+<!-- Card 13 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DCFCE7] text-[#15803D] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+<span>Completed</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#FEF3C7] text-[#B45309] font-label-pill text-[11px] font-medium">Medium</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Sesi Lab Pengenalan SDR HackRF One</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Demonstrasi penangkapan sinyal FM dan GSM lokal bagi mahasiswa telematika.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>14 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 4 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#10B981] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">NS</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#3B82F6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">DP</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>2</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>8</span>
+</div>
+</div>
+</div>
+<!-- Card 14 -->
+<div class="bg-surface-container-lowest rounded-[11px] border border-[#EBECEF] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-md transition-shadow group cursor-pointer">
+<div class="flex items-center justify-between gap-1 mb-2">
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="inline-flex items-center gap-1 h-[21px] px-2 rounded-full bg-[#DCFCE7] text-[#15803D] font-label-pill text-[11px] font-medium">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+<span>Completed</span>
+</span>
+<span class="inline-flex items-center h-[21px] px-2 rounded-full bg-[#F3F4F6] text-[#6B7280] font-label-pill text-[11px] font-medium">No priority</span>
+</div>
+<button class="w-6 h-6 flex items-center justify-center text-secondary hover:text-on-surface opacity-60 group-hover:opacity-100 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<h3 class="text-[13.5px] font-semibold text-[#111827] leading-snug mb-1">Pelatihan Soldering &amp; PCB Assembling</h3>
+<p class="text-[12px] text-[#6B7280] leading-[17px] line-clamp-2 mb-2.5">Workshop internal teknik dasar penyolderan komponen SMD untuk asisten baru.</p>
+<div class="flex flex-col gap-1.5 mb-3">
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">calendar_today</span>
+<span>16 Nov 2024</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+<span class="material-symbols-outlined text-[14px]">alt_route</span>
+<span>View 6 subtask</span>
+</div>
+</div>
+<div class="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between">
+<div class="flex items-center -space-x-1.5">
+<div class="w-[22px] h-[22px] rounded-full bg-[#3B82F6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">DP</div>
+<div class="w-[22px] h-[22px] rounded-full bg-[#8B5CF6] ring-2 ring-white flex items-center justify-center text-[9.5px] font-semibold text-white">FN</div>
+</div>
+<div class="flex items-center gap-2.5 text-[11.5px] text-[#9CA3AF]">
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">folder</span>5</span>
+<span class="flex items-center gap-1 hover:text-[#4B5563]"><span class="material-symbols-outlined text-[14px]">chat_bubble_outline</span>4</span>
+</div>
+</div>
+</div>
+</div>
+<button class="mt-2.5 w-full py-1.5 flex items-center justify-center gap-1.5 rounded-lg text-secondary hover:bg-[#EAECEF] hover:text-[#111827] text-[12.5px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>New task</span>
+</button>
+</div>
+</div>
+</div>
+</div></main></div></body></html>

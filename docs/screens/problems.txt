@@ -1,0 +1,18 @@
+# Visual QA & UI Problems Tracker
+# Format:
+# [OPEN]  <route> | <viewport: desktop/mobile> | <description>
+# [FIXED] <route> | <viewport> | <description> -> <fix summary>
+
+[FIXED] /asisten | mobile-390 | Top header bar pills overflow horizontally on 390px mobile viewport, clipping right-side controls -> Made AppShell topbar pills responsive with compact mobile badges and truncation
+[FIXED] /asisten | mobile-390 | Flex <main> container lacks min-w-0, causing overflow-x-auto tables on /asisten, /reset-password, and /settings to expand page width instead of scrolling internally -> Added min-w-0 to AppShell flex layout and Settings content container
+[FIXED] /keuangan/pengajuan | desktop-1280 | Both Kas Asisten (/keuangan) and Pengajuan Kas (/keuangan/pengajuan) highlighted simultaneously in sidebar -> Added more-specific sibling route check in AppShell active nav matcher
+[FIXED] /keuangan | desktop-1280 | Currency nominal cells wrapped onto two lines (Rp / amount) -> Added whitespace-nowrap to nominal table cells
+[FIXED] /proker | mobile-390 | 5-tab UnderlineTabs wrapped "Sedang Berjalan" onto 2 lines and clipped "Semua" on narrow 390px mobile viewport -> Added overflow-x-auto and shrink-0 whitespace-nowrap to UnderlineTabs
+[FIXED] /proker/[id]/panitia | mobile-390 | Division badge status dot slightly squished when division name wrapped on narrow screens -> Added shrink-0 and whitespace-nowrap to division badges
+[FIXED] /berita | desktop-1280 | UnderlineTabs -mb-px inside overflow-x-auto caused a 1px vertical scrollbar on the tab bar -> Added overflow-y-hidden and removed -mb-px in UnderlineTabs
+[FIXED] /cms | mobile-390 | "Crop Banner WebP 16:9" button wrapped onto 2 lines inside fixed h-8 button on 390px mobile -> Added flex-wrap and shrink-0 whitespace-nowrap to banner header button
+[FIXED] / | mobile-390 | "Semua Proker" card header link wrapped onto two lines beside multi-line card title -> Added shrink-0 whitespace-nowrap to card header action links
+[FIXED] / | desktop-1280 & mobile-390 | Ringkasan Operasional Lab subtitles truncate at 1280px and cards lack min-w-0 causing right-edge clipping at 390px -> Added min-w-0 to Dashboard grid sections, tightened card padding/copy, and wrapped Arus Kas header cleanly
+[FIXED] /asisten | desktop-1280 | 9-column table slightly overflows horizontally at 1280px pushing Aksi column offscreen -> Tightened table cell padding and max-width truncation on Prodi/Name/IG columns
+[FIXED] /kalender | desktop-1280 & mobile-390 | Calendar grid section lacks min-w-0 and uses min-w-[580px], clipping KAM-SAB at 390px and requiring inner scroll at 1280px -> Added min-w-0 on section and responsive min-w-[520px] md:min-w-0 on grid wrapper
+[FIXED] /proker/[id]/calendar | desktop-1280 | Calendar grid min-w-[580px] requires slight inner horizontal scroll on MIN column at 1280px -> Added min-w-0 on container and responsive min-w-[520px] md:min-w-0 on grid wrapper

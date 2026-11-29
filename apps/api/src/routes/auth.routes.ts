@@ -1,0 +1,402 @@
+import {
+  CompleteOnboardingInputSchema,
+  ForgotPasswordInputSchema,
+  LoginInputSchema,
+} from '@mobcomm/shared';
+import bcrypt from 'bcryptjs';
+import { and, eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { deleteCookie, setCookie } from 'hono/cookie';
+import crypto from 'node:crypto';
+import type { AppDatabase } from '../db/index.js';
+import {
+  assistants,
+  jabatanPermissions,
+  jabatanPositions,
+  passwordResetRequests,
+  sessions,
+} from '../db/schema.js';
+import {
+  hashSessionToken,
+  requireAuth,
+  SESSION_COOKIE_NAME,
+  type AuthenticatedContext,
+} from '../middleware/auth.js';
+import {
+  extractClientKey,
+  SlidingWindowRateLimiter,
+} from '../middleware/rate-limit.js';
+import { AuditLogService } from '../services/audit.service.js';
+
+export function createAuthRoutes(
+  db: AppDatabase,
+  rateLimiter: SlidingWindowRateLimiter
+): Hono<{ Variables: { auth: AuthenticatedContext } }> {
+  const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
+  const auditService = new AuditLogService(db);
+
+  router.post('/login', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = LoginInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'VALIDATION_ERROR',
+          message: parsed.error.issues[0]?.message ?? 'Input login tidak valid',
+        },
+        400
+      );
+    }
+
+    const rateKey = extractClientKey(c, `login:${parsed.data.nim}`);
+    const rateResult = rateLimiter.consume(rateKey);
+    if (!rateResult.allowed) {
+      return c.json(
+        {
+          error: 'RATE_LIMITED',
+          message: `Terlalu banyak percobaan login. Coba lagi dalam ${rateResult.retryAfterSeconds} detik.`,
+        },
+        429
+      );
+    }
+
+    const rows = await db
+      .select({
+        assistant: assistants,
+        jabatan: jabatanPositions,
+      })
+      .from(assistants)
+      .innerJoin(jabatanPositions, eq(assistants.jabatan_id, jabatanPositions.id))
+      .where(eq(assistants.nim, parsed.data.nim));
+
+    const found = rows[0];
+    if (!found) {
+      return c.json(
+        { error: 'INVALID_CREDENTIALS', message: 'NIM atau password salah' },
+        401
+      );
+    }
+
+    if (found.assistant.status !== 'Aktif') {
+      return c.json(
+        {
+          error: 'ACCOUNT_INACTIVE',
+          message: `Akun berstatus ${found.assistant.status} tidak dapat login`,
+        },
+        403
+      );
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      parsed.data.password,
+      found.assistant.password_hash
+    );
+    if (!passwordMatches) {
+      return c.json(
+        { error: 'INVALID_CREDENTIALS', message: 'NIM atau password salah' },
+        401
+      );
+    }
+
+    const isPasswordEqualNim = parsed.data.password === found.assistant.nim;
+    let profileCompleted = found.assistant.profile_completed;
+    if (isPasswordEqualNim && profileCompleted) {
+      await db
+        .update(assistants)
+        .set({ profile_completed: false, updated_at: new Date() })
+        .where(eq(assistants.id, found.assistant.id));
+      profileCompleted = false;
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashSessionToken(rawToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await db.insert(sessions).values({
+      assistant_id: found.assistant.id,
+      token_hash: tokenHash,
+      expires_at: expiresAt,
+    });
+
+    setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+      httpOnly: true,
+      path: '/',
+      sameSite: 'Lax',
+      maxAge: 7 * 24 * 60 * 60,
+    });
+
+    const permRows = await db
+      .select()
+      .from(jabatanPermissions)
+      .where(eq(jabatanPermissions.jabatan_id, found.jabatan.id));
+
+    const permissions: Record<string, string> = {};
+    const hiddenMenus: string[] = [];
+    for (const row of permRows) {
+      permissions[row.rule_key] = row.access_level;
+      if (row.access_level === 'HIDDEN') {
+        hiddenMenus.push(row.rule_key);
+      }
+    }
+
+    await auditService.record({
+      entity_type: 'auth',
+      entity_id: found.assistant.id,
+      action: 'LOGIN',
+      performed_by: found.assistant.nim,
+      details: { onboarding_required: !profileCompleted },
+    });
+
+    return c.json(
+      {
+        user: {
+          id: found.assistant.id,
+          nim: found.assistant.nim,
+          full_name: found.assistant.full_name,
+          nickname: found.assistant.nickname,
+          birth_date: found.assistant.birth_date,
+          avatar_url: found.assistant.avatar_url,
+          prodi: found.assistant.prodi,
+          angkatan: found.assistant.angkatan,
+          whatsapp_number: found.assistant.whatsapp_number,
+          instagram: found.assistant.instagram,
+          status: found.assistant.status,
+          profile_completed: profileCompleted,
+          jabatan: {
+            id: found.jabatan.id,
+            name: found.jabatan.name,
+          },
+        },
+        permissions,
+        hidden_menus: hiddenMenus,
+        onboarding_required: !profileCompleted,
+      },
+      200
+    );
+  });
+
+  router.post('/logout', requireAuth(db, { allowOnboarding: true }), async (c) => {
+    const auth = c.get('auth');
+    await db
+      .update(sessions)
+      .set({ revoked_at: new Date() })
+      .where(eq(sessions.id, auth.session.id));
+
+    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+
+    await auditService.record({
+      entity_type: 'auth',
+      entity_id: auth.assistant.id,
+      action: 'LOGOUT',
+      performed_by: auth.assistant.nim,
+    });
+
+    return c.json({ status: 'ok' }, 200);
+  });
+
+  router.get('/me', requireAuth(db, { allowOnboarding: true }), async (c) => {
+    const auth = c.get('auth');
+
+    let pendingResetCount = 0;
+    if (auth.permissions['reset_pw.acc'] === 'ALLOWED') {
+      const pendingRows = await db
+        .select()
+        .from(passwordResetRequests)
+        .where(eq(passwordResetRequests.status, 'PENDING'));
+      pendingResetCount = pendingRows.length;
+    }
+
+    return c.json(
+      {
+        user: {
+          id: auth.assistant.id,
+          nim: auth.assistant.nim,
+          full_name: auth.assistant.full_name,
+          nickname: auth.assistant.nickname,
+          birth_date: auth.assistant.birth_date,
+          avatar_url: auth.assistant.avatar_url,
+          prodi: auth.assistant.prodi,
+          angkatan: auth.assistant.angkatan,
+          whatsapp_number: auth.assistant.whatsapp_number,
+          instagram: auth.assistant.instagram,
+          status: auth.assistant.status,
+          profile_completed: auth.assistant.profile_completed,
+          jabatan: {
+            id: auth.jabatan.id,
+            name: auth.jabatan.name,
+          },
+        },
+        permissions: auth.permissions,
+        hidden_menus: auth.hiddenMenus,
+        onboarding_required: auth.onboardingRequired,
+        pending_reset_count: pendingResetCount,
+      },
+      200
+    );
+  });
+
+  router.post(
+    '/complete-onboarding',
+    requireAuth(db, { allowOnboarding: true }),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = CompleteOnboardingInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Data onboarding tidak lengkap',
+          },
+          400
+        );
+      }
+
+      if (parsed.data.new_password === auth.assistant.nim) {
+        return c.json(
+          {
+            error: 'PASSWORD_SAME_AS_NIM',
+            message: 'Password baru tidak boleh sama dengan NIM',
+          },
+          400
+        );
+      }
+
+      const newPasswordHash = await bcrypt.hash(parsed.data.new_password, 10);
+      const [updated] = await db
+        .update(assistants)
+        .set({
+          full_name: parsed.data.full_name,
+          nickname: parsed.data.nickname,
+          prodi: parsed.data.prodi,
+          angkatan: parsed.data.angkatan,
+          birth_date: parsed.data.birth_date,
+          whatsapp_number: parsed.data.whatsapp_number,
+          instagram: parsed.data.instagram,
+          password_hash: newPasswordHash,
+          profile_completed: true,
+          updated_at: new Date(),
+        })
+        .where(eq(assistants.id, auth.assistant.id))
+        .returning();
+
+      await auditService.record({
+        entity_type: 'assistant',
+        entity_id: auth.assistant.id,
+        action: 'COMPLETE_ONBOARDING',
+        performed_by: auth.assistant.nim,
+      });
+
+      return c.json(
+        {
+          user: {
+            id: updated?.id ?? auth.assistant.id,
+            nim: auth.assistant.nim,
+            full_name: updated?.full_name ?? parsed.data.full_name,
+            nickname: updated?.nickname ?? parsed.data.nickname,
+            birth_date: updated?.birth_date ?? parsed.data.birth_date,
+            prodi: updated?.prodi ?? parsed.data.prodi,
+            angkatan: updated?.angkatan ?? parsed.data.angkatan,
+            whatsapp_number:
+              updated?.whatsapp_number ?? parsed.data.whatsapp_number,
+            instagram: updated?.instagram ?? parsed.data.instagram,
+            profile_completed: true,
+            jabatan: {
+              id: auth.jabatan.id,
+              name: auth.jabatan.name,
+            },
+          },
+          onboarding_required: false,
+        },
+        200
+      );
+    }
+  );
+
+  router.post('/forgot-password', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = ForgotPasswordInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'VALIDATION_ERROR',
+          message:
+            parsed.error.issues[0]?.message ??
+            'Alasan reset password wajib diisi',
+        },
+        400
+      );
+    }
+
+    const rateKey = extractClientKey(c, `forgot:${parsed.data.nim}`);
+    const rateResult = rateLimiter.consume(rateKey);
+    if (!rateResult.allowed) {
+      return c.json(
+        {
+          error: 'RATE_LIMITED',
+          message: `Terlalu banyak pengajuan reset password. Coba lagi dalam ${rateResult.retryAfterSeconds} detik.`,
+        },
+        429
+      );
+    }
+
+    const foundRows = await db
+      .select()
+      .from(assistants)
+      .where(eq(assistants.nim, parsed.data.nim));
+    const assistant = foundRows[0];
+
+    if (!assistant) {
+      return c.json(
+        {
+          error: 'NOT_FOUND',
+          message: 'NIM tidak terdaftar di dalam sistem',
+        },
+        404
+      );
+    }
+
+    const existingPending = await db
+      .select()
+      .from(passwordResetRequests)
+      .where(
+        and(
+          eq(passwordResetRequests.assistant_id, assistant.id),
+          eq(passwordResetRequests.status, 'PENDING')
+        )
+      );
+
+    if (existingPending[0]) {
+      return c.json(
+        {
+          error: 'ALREADY_PENDING',
+          message: 'Pengajuan reset password untuk NIM ini masih menunggu persetujuan',
+        },
+        409
+      );
+    }
+
+    const [created] = await db
+      .insert(passwordResetRequests)
+      .values({
+        assistant_id: assistant.id,
+        reason: parsed.data.reason,
+        status: 'PENDING',
+      })
+      .returning();
+
+    await auditService.record({
+      entity_type: 'password_reset_request',
+      entity_id: created?.id ?? assistant.id,
+      action: 'CREATE_RESET_REQUEST',
+      performed_by: assistant.nim,
+      details: { reason: parsed.data.reason },
+    });
+
+    return c.json({ request: created }, 201);
+  });
+
+  return router;
+}
