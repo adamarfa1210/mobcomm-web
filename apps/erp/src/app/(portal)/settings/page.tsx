@@ -16,9 +16,10 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface JabatanPosition {
   id: string;
@@ -106,21 +107,6 @@ export default function SettingsRbacPage() {
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>('master-asisten');
   const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
-
-  const [jabatanPositions, setJabatanPositions] = useState<JabatanPosition[]>(
-    []
-  );
-  const [jabatanPermissions, setJabatanPermissions] = useState<
-    JabatanPermissionItem[]
-  >([]);
-  const [prokerPermissions, setProkerPermissions] = useState<
-    ProkerRolePermissionItem[]
-  >([]);
-  const [calendarConfig, setCalendarConfig] = useState({
-    calendar_id: 'mobcomm-lab-2026@telkomuniversity.ac.id',
-    account_email: 'mobcomm.telkom@gmail.com',
-  });
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -150,41 +136,52 @@ export default function SettingsRbacPage() {
   const [mcpTokenName, setMcpTokenName] = useState('');
   const [revokeMcpModalOpen, setRevokeMcpModalOpen] = useState(false);
 
-  const loadRbac = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [rbacRes, calRes] = await Promise.all([
-        fetch('/api/settings/rbac', { credentials: 'include' }),
-        fetch('/api/calendar/config', { credentials: 'include' }),
-      ]);
+  const {
+    data: rbacData,
+    isLoading: rbacLoading,
+    refresh: refreshRbac,
+  } = useRealtimeQuery<{
+    jabatan_positions: JabatanPosition[];
+    jabatan_permissions: JabatanPermissionItem[];
+    proker_role_permissions: ProkerRolePermissionItem[];
+  }>('/api/settings/rbac', {
+    topics: ['settings'],
+    staleTimeMs: 4000,
+  });
 
-      if (rbacRes.ok) {
-        const data = (await rbacRes.json()) as {
-          jabatan_positions: JabatanPosition[];
-          jabatan_permissions: JabatanPermissionItem[];
-          proker_role_permissions: ProkerRolePermissionItem[];
-        };
-        setJabatanPositions(data.jabatan_positions ?? []);
-        setJabatanPermissions(data.jabatan_permissions ?? []);
-        setProkerPermissions(data.proker_role_permissions ?? []);
-      }
+  const {
+    data: calConfigData,
+    isLoading: calLoading,
+    refresh: refreshCalConfig,
+  } = useRealtimeQuery<{
+    config?: { calendar_id: string; account_email: string };
+  }>('/api/calendar/config', {
+    topics: ['settings', 'calendar'],
+    staleTimeMs: 4000,
+  });
 
-      if (calRes.ok) {
-        const calData = (await calRes.json()) as {
-          config?: { calendar_id: string; account_email: string };
-        };
-        if (calData.config) {
-          setCalendarConfig(calData.config);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loading = rbacLoading || calLoading;
+  const jabatanPositions = useMemo(
+    () => rbacData?.jabatan_positions ?? [],
+    [rbacData]
+  );
+  const jabatanPermissions = useMemo(
+    () => rbacData?.jabatan_permissions ?? [],
+    [rbacData]
+  );
+  const prokerPermissions = useMemo(
+    () => rbacData?.proker_role_permissions ?? [],
+    [rbacData]
+  );
+  const calendarConfig = calConfigData?.config ?? {
+    calendar_id: 'mobcomm-lab-2026@telkomuniversity.ac.id',
+    account_email: 'mobcomm.telkom@gmail.com',
+  };
 
-  useEffect(() => {
-    void loadRbac();
-  }, [loadRbac]);
+  async function loadRbac() {
+    invalidateTopics(['settings', 'auth', 'assistants', 'calendar']);
+    await Promise.all([refreshRbac(), refreshCalConfig()]);
+  }
 
   function getJabatanPermissionLevel(
     jabatanId: string,

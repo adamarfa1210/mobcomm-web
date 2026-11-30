@@ -3,6 +3,7 @@
 import { ArrowLeft, ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { prefetchRouteData } from '@/lib/realtime-cache';
 
 export interface ProkerSubnavProps {
   prokerId: string;
@@ -99,6 +100,9 @@ export function ProkerSubnav({
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
             href="/proker"
+            prefetch={true}
+            onMouseEnter={() => prefetchRouteData('/proker')}
+            onFocus={() => prefetchRouteData('/proker')}
             className="inline-flex items-center gap-1 text-[13px] font-medium text-[#6B7280] hover:text-[#111827]"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
@@ -127,6 +131,9 @@ export function ProkerSubnav({
 
         <Link
           href={baseHref}
+          prefetch={true}
+          onMouseEnter={() => prefetchRouteData(baseHref)}
+          onFocus={() => prefetchRouteData(baseHref)}
           className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#1E242B] px-3.5 text-[12px] font-semibold whitespace-nowrap text-white transition-colors hover:bg-[#111827]"
         >
           <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -147,6 +154,9 @@ export function ProkerSubnav({
               <Link
                 key={item.id}
                 href={href}
+                prefetch={true}
+                onMouseEnter={() => prefetchRouteData(href)}
+                onFocus={() => prefetchRouteData(href)}
                 className={`shrink-0 border-b-2 pb-2.5 text-[13px] whitespace-nowrap transition-colors ${
                   isActive
                     ? 'border-[#111827] font-semibold text-[#111827]'

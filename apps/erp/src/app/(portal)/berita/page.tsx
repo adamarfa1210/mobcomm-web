@@ -2,7 +2,7 @@
 
 import { ArrowRight, Newspaper, Pencil, Search } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { getInitials } from '@/components/ui/avatar-stack';
 import { SoftModal } from '@/components/ui/soft-modal';
@@ -10,6 +10,7 @@ import {
   UnderlineTabs,
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
+import { prefetchRouteData, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface NewsArticleItem {
   id: string;
@@ -52,33 +53,21 @@ export default function BeritaInternalPage() {
   const canManageNews =
     (permissions['berita.kelola'] ?? 'CRUD') !== 'HIDDEN';
 
-  const [articles, setArticles] = useState<NewsArticleItem[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
 
   // 15X Modal Baca Artikel Lengkap
   const [selectedArticle, setSelectedArticle] =
     useState<NewsArticleItem | null>(null);
 
-  const loadArticles = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/news?filter=ALL', {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { articles: NewsArticleItem[] };
-        setArticles(data.articles ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const { data: newsData, isLoading: loading } = useRealtimeQuery<{
+    articles: NewsArticleItem[];
+  }>('/api/news?filter=ALL', {
+    topics: ['news'],
+    staleTimeMs: 5000,
+  });
 
-  useEffect(() => {
-    void loadArticles();
-  }, [loadArticles]);
+  const articles = useMemo(() => newsData?.articles ?? [], [newsData]);
 
   const filterTabs: readonly UnderlineTabItem[] = useMemo(() => {
     const featured = articles.filter((a) => a.is_featured).length;
@@ -135,6 +124,8 @@ export default function BeritaInternalPage() {
         {canManageNews ? (
           <Link
             href="/berita/kelola"
+            prefetch={true}
+            onMouseEnter={() => prefetchRouteData('/berita/kelola')}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-[13px] font-semibold text-[#111827] shadow-2xs hover:bg-[#F8F9FA]"
           >
             <Pencil className="h-3.5 w-3.5 text-[#4B5563]" strokeWidth={1.75} />

@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, KeyRound, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
@@ -9,6 +9,7 @@ import {
   UnderlineTabs,
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ResetPasswordItem {
   id: string;
@@ -39,11 +40,9 @@ const PAGE_SIZE = 6;
 
 export default function ResetPasswordPage() {
   const { refreshAuth } = useAuth();
-  const [allRequests, setAllRequests] = useState<ResetPasswordItem[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>('PENDING');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -60,24 +59,24 @@ export default function ResetPasswordPage() {
   const [rejectionNote, setRejectionNote] = useState('');
   const [rejectSubmitting, setRejectSubmitting] = useState(false);
 
-  const loadRequests = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/reset-password?status=ALL', {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { requests: ResetPasswordItem[] };
-        setAllRequests(data.requests ?? []);
-      }
-    } finally {
-      setLoading(false);
+  const {
+    data: resetData,
+    isLoading: loading,
+    refresh: refreshRequests,
+  } = useRealtimeQuery<{ requests: ResetPasswordItem[] }>(
+    '/api/reset-password?status=ALL',
+    {
+      topics: ['reset-password'],
+      staleTimeMs: 4000,
     }
-  }, []);
+  );
 
-  useEffect(() => {
-    void loadRequests();
-  }, [loadRequests]);
+  const allRequests = useMemo(() => resetData?.requests ?? [], [resetData]);
+
+  async function loadRequests() {
+    invalidateTopics(['reset-password', 'auth', 'dashboard']);
+    await refreshRequests();
+  }
 
   const counts = useMemo(() => {
     const pending = allRequests.filter((r) => r.status === 'PENDING').length;

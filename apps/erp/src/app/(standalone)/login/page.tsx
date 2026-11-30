@@ -8,14 +8,20 @@ import {
   ShieldQuestion,
   User,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import {
+  useRouter,
+} from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { useAuth } from '@/components/providers/auth-provider';
+import {
+  useAuth,
+  type AuthBootstrapData,
+} from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { prefetchUrl } from '@/lib/realtime-cache';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { refreshAuth } = useAuth();
+  const { hydrateAuth, refreshAuth } = useAuth();
   const [nim, setNim] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,7 +50,7 @@ export default function LoginPage() {
         body: JSON.stringify({ nim: nim.trim(), password }),
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json()) as Partial<AuthBootstrapData> & {
         message?: string;
         onboarding_required?: boolean;
       };
@@ -54,7 +60,14 @@ export default function LoginPage() {
         return;
       }
 
-      await refreshAuth();
+      if (data.user) {
+        hydrateAuth(data as AuthBootstrapData);
+        void refreshAuth({ silent: true });
+      } else {
+        await refreshAuth();
+      }
+      void prefetchUrl('/api/dashboard?range=MONTH');
+
       if (data.onboarding_required) {
         router.push('/lengkapi-akun');
       } else {

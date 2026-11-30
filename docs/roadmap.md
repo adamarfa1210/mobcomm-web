@@ -47,3 +47,4 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `R4` | Kolom 05 & 06: Kas Asisten (`09-A/B`, `15R`, `15E-A/B`) & Pengajuan Keuangan (`08`, `15S`, `15T`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
 | `R5` | Kolom 07–09: Kalender Lab (`11`, `15U–W`), Berita Internal (`12`, `15X`) & Kelola Berita (`13`, `15Y–Z`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
 | `R6` | Kolom 11–13: Reset Password (`04`, `15AA/AB`), Profil Saya (`03-A/B`, `15AC`) & Settings RBAC (`07-A..F`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
+| `R7` | Realtime SSE Event Bus (`/api/events`), Client SWR Cache, SSR Hydration & Smooth Navigation (`ADR-016`) | [r2-realtime-performance.md](./plan/r2-realtime-performance.md) | `done` | `yes` |

@@ -24,8 +24,12 @@ export function createDatabaseClient(connectionString?: string): {
   const url =
     connectionString ??
     process.env.DATABASE_URL ??
-    'postgresql://postgres:postgres@localhost:5433/erp_mobcomm_dev';
-  const pool = new Pool({ connectionString: url });
+    'postgresql://postgres:postgres@127.0.0.1:5433/erp_mobcomm_dev';
+  const pool = new Pool({
+    connectionString: url,
+    max: 15,
+    idleTimeoutMillis: 30_000,
+  });
   const db = drizzle(pool, { schema });
   return { pool, db };
 }

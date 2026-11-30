@@ -9,12 +9,14 @@ export interface UnderlineTabsProps {
   tabs: readonly UnderlineTabItem[];
   activeTab: string;
   onTabChange: (tabId: string) => void;
+  onTabHover?: (tabId: string) => void;
 }
 
 export function UnderlineTabs({
   tabs,
   activeTab,
   onTabChange,
+  onTabHover,
 }: UnderlineTabsProps) {
   return (
     <div className="overflow-x-auto overflow-y-hidden border-b border-[#E5E7EB]">
@@ -25,6 +27,8 @@ export function UnderlineTabs({
             <button
               key={tab.id}
               type="button"
+              onMouseEnter={() => onTabHover?.(tab.id)}
+              onFocus={() => onTabHover?.(tab.id)}
               onClick={() => onTabChange(tab.id)}
               className={`shrink-0 border-b-2 pb-2.5 text-[13px] whitespace-nowrap transition-colors ${
                 isActive

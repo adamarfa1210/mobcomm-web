@@ -11,8 +11,6 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
-  useCallback,
-  useEffect,
   useMemo,
   useState,
   type FormEvent,
@@ -28,6 +26,7 @@ import {
   UnderlineTabs,
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface FinanceSummary {
   total_balance: number;
@@ -109,21 +108,8 @@ export default function KasAsistenPage() {
   const canCrud = (permissions['kas.asisten'] ?? 'CRUD') === 'CRUD';
 
   const [activeTab, setActiveTab] = useState<string>('ringkasan');
-  const [summary, setSummary] = useState<FinanceSummary>({
-    total_balance: 0,
-    total_income: 0,
-    total_expense: 0,
-    kas_asisten_collected: 0,
-    net_profit: 0,
-    pending_count: 0,
-  });
-  const [cashflowSeries, setCashflowSeries] = useState<CashflowPoint[]>([]);
-  const [transactions, setTransactions] = useState<FinanceTransactionItem[]>(
-    []
-  );
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -148,39 +134,49 @@ export default function KasAsistenPage() {
   const [rejectionNote, setRejectionNote] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
-  const loadFinanceData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [sumRes, txRes] = await Promise.all([
-        fetch('/api/finance/summary', { credentials: 'include' }),
-        fetch('/api/finance/transactions', {
-          credentials: 'include',
-        }),
-      ]);
+  const {
+    data: sumData,
+    isLoading: sumLoading,
+    refresh: refreshSummary,
+  } = useRealtimeQuery<{
+    summary: FinanceSummary;
+    cashflow_series: CashflowPoint[];
+  }>('/api/finance/summary', {
+    topics: ['finance'],
+    staleTimeMs: 4000,
+  });
 
-      if (sumRes.ok) {
-        const sData = (await sumRes.json()) as {
-          summary: FinanceSummary;
-          cashflow_series: CashflowPoint[];
-        };
-        setSummary(sData.summary);
-        setCashflowSeries(sData.cashflow_series ?? []);
-      }
-
-      if (txRes.ok) {
-        const tData = (await txRes.json()) as {
-          transactions: FinanceTransactionItem[];
-        };
-        setTransactions(tData.transactions ?? []);
-      }
-    } finally {
-      setLoading(false);
+  const {
+    data: txData,
+    isLoading: txLoading,
+    refresh: refreshTransactions,
+  } = useRealtimeQuery<{ transactions: FinanceTransactionItem[] }>(
+    '/api/finance/transactions',
+    {
+      topics: ['finance'],
+      staleTimeMs: 4000,
     }
-  }, []);
+  );
 
-  useEffect(() => {
-    void loadFinanceData();
-  }, [loadFinanceData]);
+  const loading = sumLoading || txLoading;
+  const summary: FinanceSummary = sumData?.summary ?? {
+    total_balance: 0,
+    total_income: 0,
+    total_expense: 0,
+    kas_asisten_collected: 0,
+    net_profit: 0,
+    pending_count: 0,
+  };
+  const cashflowSeries = useMemo(
+    () => sumData?.cashflow_series ?? [],
+    [sumData]
+  );
+  const transactions = useMemo(() => txData?.transactions ?? [], [txData]);
+
+  async function loadFinanceData() {
+    invalidateTopics(['finance', 'dashboard']);
+    await Promise.all([refreshSummary(), refreshTransactions()]);
+  }
 
   const txStatusTabs: readonly UnderlineTabItem[] = useMemo(() => {
     const pendingCount = transactions.filter(

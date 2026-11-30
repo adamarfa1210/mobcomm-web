@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -26,6 +25,11 @@ import {
   UnderlineTabs,
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
+import {
+  invalidateTopics,
+  prefetchRouteData,
+  useRealtimeQuery,
+} from '@/lib/realtime-cache';
 
 interface ProkerItem {
   id: string;
@@ -81,11 +85,8 @@ export default function DaftarProkerPage() {
   const { user, permissions } = useAuth();
   const isManager = (permissions['proker.manager'] ?? 'ALLOWED') === 'ALLOWED';
 
-  const [prokers, setProkers] = useState<ProkerItem[]>([]);
-  const [assistants, setAssistants] = useState<AssistantOption[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -122,38 +123,40 @@ export default function DaftarProkerPage() {
   const [newDivName, setNewDivName] = useState('');
   const [newDivColor, setNewDivColor] = useState('#2563EB');
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [prokersRes, assistantsRes] = await Promise.all([
-        fetch('/api/prokers', { credentials: 'include' }),
-        fetch('/api/assistants', { credentials: 'include' }),
-      ]);
+  const {
+    data: prokersData,
+    isLoading: prokersLoading,
+    refresh: refreshProkers,
+  } = useRealtimeQuery<{ prokers: ProkerItem[] }>('/api/prokers', {
+    topics: ['prokers'],
+    staleTimeMs: 4000,
+  });
 
-      if (prokersRes.ok) {
-        const pData = (await prokersRes.json()) as { prokers: ProkerItem[] };
-        setProkers(pData.prokers ?? []);
-      }
+  const { data: assistantsData } = useRealtimeQuery<{
+    assistants: AssistantOption[];
+  }>('/api/assistants', {
+    topics: ['assistants'],
+    staleTimeMs: 10000,
+  });
 
-      if (assistantsRes.ok) {
-        const aData = (await assistantsRes.json()) as {
-          assistants: AssistantOption[];
-        };
-        const list = aData.assistants ?? [];
-        setAssistants(list);
-        if (list[0]) {
-          setSlotLeadId((prev) => prev || list[0]!.id);
-          setPanitiaCandidateId((prev) => prev || list[0]!.id);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loading = prokersLoading;
+  const prokers = useMemo(() => prokersData?.prokers ?? [], [prokersData]);
+  const assistants = useMemo(
+    () => assistantsData?.assistants ?? [],
+    [assistantsData]
+  );
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (assistants[0]) {
+      setSlotLeadId((prev) => prev || assistants[0]!.id);
+      setPanitiaCandidateId((prev) => prev || assistants[0]!.id);
+    }
+  }, [assistants]);
+
+  async function loadData() {
+    invalidateTopics(['prokers', 'assistants', 'dashboard']);
+    await refreshProkers();
+  }
 
   const statusCounts = useMemo(() => {
     const running = prokers.filter(
@@ -531,6 +534,9 @@ export default function DaftarProkerPage() {
                     ) : (
                       <Link
                         href={`/proker/${item.id}`}
+                        prefetch={true}
+                        onMouseEnter={() => prefetchRouteData(`/proker/${item.id}`)}
+                        onFocus={() => prefetchRouteData(`/proker/${item.id}`)}
                         className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[#111827] hover:text-[#2563EB]"
                       >
                         <span>Detail</span>

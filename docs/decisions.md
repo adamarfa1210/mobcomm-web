@@ -109,3 +109,12 @@
   1. **Desain Figcraft Fixed & Final (`R0`–`R6`):** Seluruh frontend `apps/erp` diselaraskan 1:1 dengan `docs/screens/erp-mobcomm-wireframe.figcraft` (page `desain frotnend`, 14 kolom / 61 layar) dan aturan `docs/REVISION.md`, dengan **Dashboard Utama (`/`)** mengikuti praktik terbaik `frontend-ui-engineering` serta Design System V2 (`05. Dashboard Utama`).
   2. **Profile CMS (`/cms`) → `/coming-soon`:** Karena web profil publik lab belum tersedia, item sidebar `Profile CMS` ditandai `deferred: true` dan rute `/cms` diarahkan ke `(standalone)/coming-soon` (`ADR-014`), sementara backend `/api/cms` dan E2E `m4` tetap dijaga.
   3. **Penundaan `M6` (MCP Server):** Implementasi `M6` (`/mcp`) ditunda (`deferred`) sampai seluruh portal V1 selesai diselaraskan dengan desain Figcraft dan teruji menyeluruh.
+
+## ADR-016: Real-Time SSE Event Bus, Client SWR Cache, SSR Initial Hydration & Smooth Navigation
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Decision:**
+  1. **Backend SSE Event Bus (`GET /api/events`):** Server Hono menyediakan stream Server-Sent Events (`event: connected`, `event: invalidate`, `event: ping`) yang dilindungi `requireAuth`. Middleware global pada `/api/*` memublikasikan topik invalidasi (`auth`, `dashboard`, `assistants`, `prokers`, `finance`, `calendar`, `news`, `reset-password`, `settings`, `profile`) secara otomatis setiap kali mutasi `POST`/`PATCH`/`PUT`/`DELETE` mengembalikan status `2xx`.
+  2. **Streaming Proxy Next.js (`/api/events`):** Route handler App Router dengan `runtime = 'nodejs'` dan `force-dynamic` meneruskan stream SSE dari API backend secara langsung tanpa buffering (`X-Accel-Buffering: no`, `Cache-Control: no-cache, no-transform`).
+  3. **Client SWR Cache & Request Deduplication:** `apps/erp/src/lib/realtime-cache.ts` mengelola cache berbasis `useSyncExternalStore`, deduplikasi request in-flight (menghapus ganda StrictMode), `keepPreviousData` (mencegah flash skeleton saat filter/tab berubah), sinkronisasi lintas-tab via `BroadcastChannel`, serta prefetch data otomatis saat hover/fokus link navigasi dan idle warm-up.
+  4. **SSR Initial Hydration & Smooth Transitions:** `RootLayout` dan Dashboard Utama (`/`) melakukan SSR initial fetch (`fetchServerJson`) agar render frame-0 langsung menampilkan data nyata tanpa skeleton awal, disertai animasi transisi GPU `.page-enter` (`140ms`) dan indikator progres navigasi atas.

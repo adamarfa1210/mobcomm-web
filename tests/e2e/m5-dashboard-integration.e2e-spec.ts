@@ -265,4 +265,74 @@ describe('M5 — Dashboard Utama & Final Integration E2E (Real PostgreSQL)', () 
     expect(dashAfter.active_prokers[0]?.id).toBe(prokerAId);
     expect(dashAfter.active_prokers[0]?.percentage).toBe(100);
   });
+
+  it('Scenario 3: GET /api/events enforces auth (401) and streams real-time invalidation events on DB mutations', async () => {
+    const app = createApp({ db, rateLimiter, calendarService });
+
+    const unauthSse = await app.request('/api/events');
+    expect(unauthSse.status).toBe(401);
+
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    const abortController = new AbortController();
+
+    const sseRes = await app.request('/api/events', {
+      headers: { Cookie: koorCookie },
+      signal: abortController.signal,
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    async function readUntil(substring: string): Promise<string> {
+      const deadline = Date.now() + 4000;
+      while (!buffer.includes(substring)) {
+        if (Date.now() > deadline) {
+          throw new Error(
+            `Timed out waiting for SSE chunk containing "${substring}". Received: ${buffer}`
+          );
+        }
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      return buffer;
+    }
+
+    try {
+      await readUntil('event: connected');
+
+      const createNewsRes = await app.request('/api/news', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+        body: JSON.stringify({
+          title: 'Realtime SSE Verification Article',
+          category: 'Pengumuman',
+          content: 'Verifikasi push invalidasi SSE setelah mutasi PostgreSQL.',
+          target_audience: 'INTERNAL',
+          is_featured: false,
+          is_published: true,
+        }),
+      });
+      expect(createNewsRes.status).toBe(201);
+      const createdNews = (await createNewsRes.json()) as {
+        article: { id: string };
+      };
+
+      const fullStream = await readUntil('event: invalidate');
+      expect(fullStream).toContain('"news"');
+      expect(fullStream).toContain('"dashboard"');
+
+      const delRes = await app.request(`/api/news/${createdNews.article.id}`, {
+        method: 'DELETE',
+        headers: { Cookie: koorCookie },
+      });
+      expect(delRes.status).toBe(200);
+    } finally {
+      abortController.abort();
+      await reader.cancel().catch(() => null);
+    }
+  });
 });

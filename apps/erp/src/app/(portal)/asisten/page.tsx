@@ -9,7 +9,6 @@ import {
   UserCog,
 } from 'lucide-react';
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -19,6 +18,7 @@ import { Dropzone } from '@/components/ui/dropzone';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
 import type { UnderlineTabItem } from '@/components/ui/underline-tabs';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface JabatanOption {
   id: string;
@@ -52,10 +52,8 @@ export default function MasterAsistenPage() {
   const { permissions } = useAuth();
   const canCrud = (permissions['master.asisten'] ?? 'CRUD') === 'CRUD';
 
-  const [assistants, setAssistants] = useState<AssistantItem[]>([]);
-  const [jabatanList, setJabatanList] = useState<JabatanOption[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [jabatanFilter, setJabatanFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -84,47 +82,58 @@ export default function MasterAsistenPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (search.trim()) params.set('search', search.trim());
-      if (jabatanFilter !== 'ALL') params.set('jabatan_id', jabatanFilter);
-      if (statusFilter !== 'ALL') params.set('status', statusFilter);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-      const [assistantsRes, jabatanRes] = await Promise.all([
-        fetch(`/api/assistants?${params.toString()}`, {
-          credentials: 'include',
-        }),
-        fetch('/api/settings/jabatan', { credentials: 'include' }),
-      ]);
+  const assistantsUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (debouncedSearch) params.set('search', debouncedSearch);
+    if (jabatanFilter !== 'ALL') params.set('jabatan_id', jabatanFilter);
+    if (statusFilter !== 'ALL') params.set('status', statusFilter);
+    const qs = params.toString();
+    return qs ? `/api/assistants?${qs}` : '/api/assistants';
+  }, [debouncedSearch, jabatanFilter, statusFilter]);
 
-      if (assistantsRes.ok) {
-        const data = (await assistantsRes.json()) as {
-          assistants: AssistantItem[];
-        };
-        setAssistants(data.assistants ?? []);
-        setCurrentPage(1);
-      }
+  const {
+    data: assistantsData,
+    isLoading: loading,
+    refresh: refreshAssistants,
+  } = useRealtimeQuery<{ assistants: AssistantItem[] }>(assistantsUrl, {
+    topics: ['assistants', 'settings'],
+    keepPreviousData: true,
+    staleTimeMs: 4000,
+  });
 
-      if (jabatanRes.ok) {
-        const jData = (await jabatanRes.json()) as {
-          jabatan: JabatanOption[];
-        };
-        const list = jData.jabatan ?? [];
-        setJabatanList(list);
-        if (list[0]) {
-          setDefaultJabatanId((prev) => prev || list[0]!.id);
-        }
-      }
-    } finally {
-      setLoading(false);
+  const { data: jabatanData } = useRealtimeQuery<{ jabatan: JabatanOption[] }>(
+    '/api/settings/jabatan',
+    {
+      topics: ['settings'],
+      staleTimeMs: 10000,
     }
-  }, [search, jabatanFilter, statusFilter]);
+  );
+
+  const assistants = useMemo(
+    () => assistantsData?.assistants ?? [],
+    [assistantsData]
+  );
+  const jabatanList = useMemo(
+    () => jabatanData?.jabatan ?? [],
+    [jabatanData]
+  );
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (jabatanList[0] && !defaultJabatanId) {
+      setDefaultJabatanId(jabatanList[0].id);
+    }
+  }, [jabatanList, defaultJabatanId]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearch, jabatanFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(assistants.length / PAGE_SIZE));
   const paginatedAssistants = useMemo(() => {
@@ -213,7 +222,8 @@ export default function MasterAsistenPage() {
       setPasteNimsText('');
       setUploadedNims([]);
       setUploadedFileName('');
-      await loadData();
+      invalidateTopics(['assistants', 'dashboard', 'auth']);
+      await refreshAssistants();
     } finally {
       setImportSubmitting(false);
     }
@@ -252,7 +262,8 @@ export default function MasterAsistenPage() {
         text: 'Data jabatan dan status asisten berhasil diperbarui.',
       });
       setSelectedAssistant(null);
-      await loadData();
+      invalidateTopics(['assistants', 'dashboard', 'auth']);
+      await refreshAssistants();
     } finally {
       setManageSubmitting(false);
     }
@@ -282,7 +293,8 @@ export default function MasterAsistenPage() {
       });
       setDeleteConfirmOpen(false);
       setSelectedAssistant(null);
-      await loadData();
+      invalidateTopics(['assistants', 'dashboard', 'auth']);
+      await refreshAssistants();
     } finally {
       setDeleteSubmitting(false);
     }

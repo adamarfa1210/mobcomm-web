@@ -3,8 +3,6 @@
 import type { FinanceCategory } from '@mobcomm/shared';
 import { ArrowRight, Plus, Receipt, Wallet } from 'lucide-react';
 import {
-  useCallback,
-  useEffect,
   useMemo,
   useState,
   type FormEvent,
@@ -15,6 +13,7 @@ import {
   UnderlineTabs,
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface FinanceRequestItem {
   id: string;
@@ -50,9 +49,7 @@ function formatDateId(value: string): string {
 }
 
 export default function PengajuanKeuanganPage() {
-  const [allRequests, setAllRequests] = useState<FinanceRequestItem[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>('ALL');
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -79,24 +76,24 @@ export default function PengajuanKeuanganPage() {
   const [resubmitDesc, setResubmitDesc] = useState('');
   const [resubmitting, setResubmitting] = useState(false);
 
-  const loadRequests = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/finance/requests', {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { requests: FinanceRequestItem[] };
-        setAllRequests(data.requests ?? []);
-      }
-    } finally {
-      setLoading(false);
+  const {
+    data: reqData,
+    isLoading: loading,
+    refresh: refreshRequests,
+  } = useRealtimeQuery<{ requests: FinanceRequestItem[] }>(
+    '/api/finance/requests',
+    {
+      topics: ['finance'],
+      staleTimeMs: 4000,
     }
-  }, []);
+  );
 
-  useEffect(() => {
-    void loadRequests();
-  }, [loadRequests]);
+  const allRequests = useMemo(() => reqData?.requests ?? [], [reqData]);
+
+  async function loadRequests() {
+    invalidateTopics(['finance', 'dashboard']);
+    await refreshRequests();
+  }
 
   const filterTabs: readonly UnderlineTabItem[] = useMemo(() => {
     const pending = allRequests.filter((r) => r.status === 'Pending').length;

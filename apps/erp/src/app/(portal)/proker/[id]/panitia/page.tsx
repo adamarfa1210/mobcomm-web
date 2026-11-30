@@ -3,11 +3,12 @@
 import type { ProkerMemberRole } from '@mobcomm/shared';
 import { Pencil, Plus, Search, UserPlus, UserX } from 'lucide-react';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ProkerSubnav } from '@/components/proker/proker-subnav';
 import { getInitials } from '@/components/ui/avatar-stack';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -62,18 +63,10 @@ export default function DetailProkerPanitiaPage() {
   const params = useParams<{ id: string }>();
   const prokerId = params.id;
 
-  const [prokerName, setProkerName] = useState('Program Kerja');
-  const [prokerStatus, setProkerStatus] = useState('BERJALAN');
-  const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
-  const [divisions, setDivisions] = useState<ProkerDivision[]>([]);
-  const [members, setMembers] = useState<ProkerMemberItem[]>([]);
-  const [assistants, setAssistants] = useState<AssistantOption[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [divisionFilter, setDivisionFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -93,54 +86,58 @@ export default function DetailProkerPanitiaPage() {
   );
   const [removing, setRemoving] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [prokerRes, assistantsRes] = await Promise.all([
-        fetch(`/api/prokers/${prokerId}`, { credentials: 'include' }),
-        fetch('/api/assistants', { credentials: 'include' }),
-      ]);
+  const {
+    data: prokerData,
+    isLoading: loading,
+    refresh: refreshProker,
+  } = useRealtimeQuery<{
+    proker: {
+      name: string;
+      status: string;
+      start_date: string | null;
+      end_date: string | null;
+    };
+    divisions: ProkerDivision[];
+    members: ProkerMemberItem[];
+  }>(`/api/prokers/${prokerId}`, {
+    topics: ['prokers'],
+    staleTimeMs: 4000,
+  });
 
-      if (prokerRes.ok) {
-        const data = (await prokerRes.json()) as {
-          proker: {
-            name: string;
-            status: string;
-            start_date: string | null;
-            end_date: string | null;
-          };
-          divisions: ProkerDivision[];
-          members: ProkerMemberItem[];
-        };
-        setProkerName(data.proker.name);
-        setProkerStatus(data.proker.status);
-        setStartDate(data.proker.start_date);
-        setEndDate(data.proker.end_date);
-        setDivisions(data.divisions ?? []);
-        setMembers(data.members ?? []);
-        if (data.divisions[0]) {
-          setSelectedDivisionId((prev) => prev || data.divisions[0]!.id);
-        }
-      }
+  const { data: assistantsData } = useRealtimeQuery<{
+    assistants: AssistantOption[];
+  }>('/api/assistants', {
+    topics: ['assistants'],
+    staleTimeMs: 10000,
+  });
 
-      if (assistantsRes.ok) {
-        const aData = (await assistantsRes.json()) as {
-          assistants: AssistantOption[];
-        };
-        const list = aData.assistants ?? [];
-        setAssistants(list);
-        if (list[0]) {
-          setSelectedAssistantId((prev) => prev || list[0]!.id);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [prokerId]);
+  const prokerName = prokerData?.proker.name ?? 'Program Kerja';
+  const prokerStatus = prokerData?.proker.status ?? 'BERJALAN';
+  const startDate = prokerData?.proker.start_date ?? null;
+  const endDate = prokerData?.proker.end_date ?? null;
+  const divisions = useMemo(() => prokerData?.divisions ?? [], [prokerData]);
+  const members = useMemo(() => prokerData?.members ?? [], [prokerData]);
+  const assistants = useMemo(
+    () => assistantsData?.assistants ?? [],
+    [assistantsData]
+  );
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (divisions[0] && !selectedDivisionId) {
+      setSelectedDivisionId(divisions[0].id);
+    }
+  }, [divisions, selectedDivisionId]);
+
+  useEffect(() => {
+    if (assistants[0] && !selectedAssistantId) {
+      setSelectedAssistantId(assistants[0].id);
+    }
+  }, [assistants, selectedAssistantId]);
+
+  async function loadData() {
+    invalidateTopics(['prokers', 'assistants', 'dashboard']);
+    await refreshProker();
+  }
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

@@ -1,23 +1,24 @@
 # Architecture Specification — ERP Mobcomm
 
-**Updated:** 2026-11-29  
+**Updated:** 2026-11-30  
 **Target Deployment:** Personal VPS (Node.js 22 LTS + PostgreSQL 16 + Caddy/Nginx)
 
 ## 1. System Topology
 ```text
 Client (Browser)                     AI Agents (Claude / Codex / Antigravity)
    │                                    │
-   ▼                                    ▼ (Streamable HTTP /mcp + Bearer Token)
+   ▼                                    ▼ (Streamable HTTP /mcp + Bearer Token — M6 Deferred)
 [ Caddy / Nginx (HTTPS Reverse Proxy) ]
    ├── erp.mobcomm...   ──▶ [ Next.js ERP Portal (:3000) ]
    │                          ├── (standalone) /login, /lengkapi-akun, /coming-soon (Tanpa Sidebar/Navbar)
-   │                          └── (portal)     /, /asisten, /proker/*, /keuangan/*, /kalender, /berita/*, /cms, /profil, /settings
+   │                          ├── (portal)     /, /asisten, /proker/*, /keuangan/*, /kalender, /berita/*, /profil, /settings
+   │                          └── /api/events  (Streaming SSE Proxy tanpa buffering -> Hono /api/events)
    ├── mobcomm...       ──▶ [ Next.js Web Profile (:3001) ] (Fase 2)
-   ├── api.mobcomm...   ──▶ [ Hono Backend API (:4000) + /mcp ]
+   ├── api.mobcomm...   ──▶ [ Hono Backend API (:4000) + RealtimeEventBus SSE ]
    └── /uploads/*       ──▶ [ Local Disk / StorageAdapter ]
                                     │
                                     ▼
-                            [ PostgreSQL 16 (:5432) ]
+                            [ PostgreSQL 16/18 (:5432/5433) ]
 ```
 
 ## 2. Complete Tech Stack
@@ -30,8 +31,8 @@ Client (Browser)                     AI Agents (Claude / Codex / Antigravity)
 | **Auth & Security** | `bcryptjs` + `HttpOnly` Cookie + DB `sessions` + Rate Limiter | NIM login, `/lengkapi-akun` lock, session revocation, Dynamic RBAC Jabatan/Proker |
 | **Validation** | Zod (`@hono/zod-validator`) | Request & payload validation |
 | **Media Processing** | Sharp + Local Disk `/uploads` (`StorageAdapter`) | Konversi `.webp` otomatis (nota kas, foto profil, cover proker/berita, banner CMS 16:9) |
-| **Frontend Framework** | Next.js (App Router) + Tailwind CSS v4 + `shadcn/ui` | ERP Portal UI Kit V2 (plus Web Profile di Fase 2) |
-| **Data & State** | TanStack Table v8 + TanStack Query + Lucide Icons | Tabel Asisten/Kas/Reset PW, sinkronisasi state, ikon vektor `1.5px–1.8px` |
-| **Charts, Calendar, DnD** | Recharts + Kalender Bulanan Custom/FullCalendar + `@dnd-kit` | Grafik Arus Kas, Kalender Lab & Proker, Kanban 3-kolom |
+| **Frontend Framework** | Next.js 15 (App Router + Turbopack) + Tailwind CSS v4 | ERP Portal UI Kit V2 dengan SSR hydration (`fetchServerJson`) & animasi transisi `.page-enter` |
+| **Realtime & State** | SSE (`/api/events`) + `useRealtimeQuery` SWR Cache + `BroadcastChannel` | Deduplikasi request in-flight, `keepPreviousData`, hover/idle prefetching, & sinkronisasi lintas-tab `<650ms` |
+| **UI & Charts** | `GroupedBarChart` (SVG) + Kalender Bulanan Custom + `lucide-react` | Grafik Arus Kas, Kalender Lab & Proker, Kanban 3-kolom, ikon vektor `1.5px–1.8px` |
 | **Testing (VibeCode Gate)** | Vitest + Fetch/Hono Test Client (Real PostgreSQL) | Mandatory `tests/e2e/mX-*.e2e-spec.ts` per milestone |
 | **VPS Infra** | Docker Compose / PM2 + Caddy | PostgreSQL, reverse proxy, & auto-HTTPS |

@@ -31,8 +31,19 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import {
+  prefetchRouteData,
+  scheduleIdleWarmup,
+} from '@/lib/realtime-cache';
 
 export interface AppShellProps {
   children: ReactNode;
@@ -87,13 +98,37 @@ export function AppShell({
   activePeriod = '2025 / 2026',
 }: AppShellProps) {
   const pathname = usePathname();
-  const { user, hiddenMenus, pendingResetCount, logout } = useAuth();
+  const { user, hiddenMenus, pendingResetCount, loading, realtimeStatus, logout } =
+    useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [navProgressVisible, setNavProgressVisible] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const navProgressTimerRef = useRef<number | null>(null);
+
+  const startNavProgress = useCallback(
+    (targetHref: string) => {
+      if (targetHref === pathname) return;
+      if (navProgressTimerRef.current !== null) {
+        window.clearTimeout(navProgressTimerRef.current);
+      }
+      navProgressTimerRef.current = window.setTimeout(() => {
+        setNavProgressVisible(true);
+      }, 120);
+    },
+    [pathname]
+  );
+
+  useEffect(() => {
+    if (navProgressTimerRef.current !== null) {
+      window.clearTimeout(navProgressTimerRef.current);
+      navProgressTimerRef.current = null;
+    }
+    setNavProgressVisible(false);
+  }, [pathname]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -129,9 +164,28 @@ export function AppShell({
     ? user.nickname
       ? `${user.nickname.toLowerCase().replace(/\s+/g, '.')}@mobcomm`
       : `${user.nim}@mobcomm`
-    : 'adam.arfa@mobcomm';
-  const displayJabatan = user?.jabatan.name ?? 'Koordinator Lab';
-  const shortJabatan = getShortJabatanLabel(displayJabatan);
+    : loading
+      ? 'Memuat akun...'
+      : 'Belum Login';
+  const displayJabatan = user?.jabatan.name ?? (loading ? '...' : 'Tamu');
+  const shortJabatan = user?.jabatan.name
+    ? getShortJabatanLabel(user.jabatan.name)
+    : loading
+      ? '...'
+      : 'Guest';
+
+  const allowedVisibleHrefs = useMemo(
+    () =>
+      ERP_SIDEBAR_ITEMS.filter(
+        (item) => !item.ruleKey || !hiddenMenus.includes(item.ruleKey)
+      ).map((item) => resolveNavHref(item)),
+    [hiddenMenus]
+  );
+
+  useEffect(() => {
+    if (!user?.id) return;
+    return scheduleIdleWarmup(user.id, allowedVisibleHrefs);
+  }, [user?.id, allowedVisibleHrefs]);
 
   const visibleItems = ERP_SIDEBAR_ITEMS.filter((item) => {
     if (item.ruleKey && hiddenMenus.includes(item.ruleKey)) {
@@ -175,7 +229,13 @@ export function AppShell({
             <li key={item.id}>
               <Link
                 href={targetHref}
-                onClick={() => setMobileMenuOpen(false)}
+                prefetch={true}
+                onMouseEnter={() => prefetchRouteData(targetHref)}
+                onFocus={() => prefetchRouteData(targetHref)}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  startNavProgress(targetHref);
+                }}
                 className={`flex h-8 items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors ${
                   isActive
                     ? 'bg-[#E5E7EB]/85 font-semibold text-[#111827]'
@@ -260,6 +320,14 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F4F5F6]">
+      {navProgressVisible ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[2px] overflow-hidden bg-transparent"
+        >
+          <div className="route-progress-bar h-full w-1/2 rounded-full bg-[#2563EB]" />
+        </div>
+      ) : null}
       <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 bg-[#F4F5F6] px-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <button
@@ -374,8 +442,28 @@ export function AppShell({
         </div>
 
         <div className="relative flex shrink-0 items-center gap-2">
-          <div className="hidden h-8 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 text-[12px] font-medium text-[#111827] shadow-2xs sm:flex">
-            <span className="h-2 w-2 rounded-full bg-[#15803D]" />
+          <div
+            title={
+              realtimeStatus === 'live'
+                ? 'Sinkronisasi realtime aktif'
+                : realtimeStatus === 'reconnecting'
+                  ? 'Menghubungkan ulang sinkronisasi realtime...'
+                  : 'Status koneksi sistem'
+            }
+            className="hidden h-8 items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 text-[12px] font-medium text-[#111827] shadow-2xs sm:flex"
+          >
+            <span className="relative flex h-2 w-2 items-center justify-center">
+              {realtimeStatus === 'live' ? (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#22C55E] opacity-55" />
+              ) : null}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  realtimeStatus === 'reconnecting'
+                    ? 'bg-[#F59E0B]'
+                    : 'bg-[#15803D]'
+                }`}
+              />
+            </span>
             <span>All OK</span>
           </div>
 
@@ -428,7 +516,9 @@ export function AppShell({
 
         <main className="min-w-0 flex-1 px-2.5 pb-3 sm:px-4 sm:pb-4 lg:pl-1">
           <div className="min-h-[calc(100vh-72px)] min-w-0 overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-6">
-            {children}
+            <div key={pathname} className="page-enter">
+              {children}
+            </div>
           </div>
         </main>
       </div>

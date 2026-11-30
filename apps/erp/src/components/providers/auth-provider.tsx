@@ -6,9 +6,15 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import {
+  clearRealtimeCache,
+  invalidateTopics,
+  revalidateAllActiveQueries,
+} from '@/lib/realtime-cache';
 
 export interface AuthUser {
   id: string;
@@ -29,6 +35,16 @@ export interface AuthUser {
   };
 }
 
+export interface AuthBootstrapData {
+  user: AuthUser;
+  permissions: Record<string, string>;
+  hidden_menus: string[];
+  onboarding_required: boolean;
+  pending_reset_count?: number;
+}
+
+export type RealtimeStatus = 'idle' | 'live' | 'reconnecting';
+
 export interface AuthContextValue {
   user: AuthUser | null;
   permissions: Record<string, string>;
@@ -36,7 +52,9 @@ export interface AuthContextValue {
   onboardingRequired: boolean;
   pendingResetCount: number;
   loading: boolean;
-  refreshAuth: () => Promise<void>;
+  realtimeStatus: RealtimeStatus;
+  hydrateAuth: (payload: AuthBootstrapData) => void;
+  refreshAuth: (options?: { silent?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -47,55 +65,169 @@ const AuthContext = createContext<AuthContextValue>({
   onboardingRequired: false,
   pendingResetCount: 0,
   loading: true,
+  realtimeStatus: 'idle',
+  hydrateAuth: () => {},
   refreshAuth: async () => {},
   logout: async () => {},
 });
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({
+  children,
+  initialAuth = null,
+}: {
+  children: ReactNode;
+  initialAuth?: AuthBootstrapData | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [permissions, setPermissions] = useState<Record<string, string>>({});
-  const [hiddenMenus, setHiddenMenus] = useState<string[]>([]);
-  const [onboardingRequired, setOnboardingRequired] = useState(false);
-  const [pendingResetCount, setPendingResetCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(initialAuth?.user ?? null);
+  const [permissions, setPermissions] = useState<Record<string, string>>(
+    initialAuth?.permissions ?? {}
+  );
+  const [hiddenMenus, setHiddenMenus] = useState<string[]>(
+    initialAuth?.hidden_menus ?? []
+  );
+  const [onboardingRequired, setOnboardingRequired] = useState(
+    Boolean(initialAuth?.onboarding_required)
+  );
+  const [pendingResetCount, setPendingResetCount] = useState(
+    initialAuth?.pending_reset_count ?? 0
+  );
+  const [loading, setLoading] = useState(!initialAuth && pathname !== '/login');
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(
+    initialAuth ? 'live' : 'idle'
+  );
 
-  const refreshAuth = useCallback(async () => {
-    try {
-      const res = await fetch('/api/auth/me', {
-        credentials: 'include',
-      });
-      if (!res.ok) {
-        setUser(null);
-        setPermissions({});
-        setHiddenMenus([]);
-        setOnboardingRequired(false);
-        setPendingResetCount(0);
-        return;
-      }
-      const data = (await res.json()) as {
-        user: AuthUser;
-        permissions: Record<string, string>;
-        hidden_menus: string[];
-        onboarding_required: boolean;
-        pending_reset_count: number;
-      };
-      setUser(data.user);
-      setPermissions(data.permissions ?? {});
-      setHiddenMenus(data.hidden_menus ?? []);
-      setOnboardingRequired(Boolean(data.onboarding_required));
-      setPendingResetCount(data.pending_reset_count ?? 0);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
+  const inflightAuthRef = useRef<Promise<void> | null>(null);
+  const lastFocusSyncRef = useRef<number>(0);
+
+  const hydrateAuth = useCallback((payload: AuthBootstrapData) => {
+    setUser(payload.user);
+    setPermissions(payload.permissions ?? {});
+    setHiddenMenus(payload.hidden_menus ?? []);
+    setOnboardingRequired(Boolean(payload.onboarding_required));
+    if (typeof payload.pending_reset_count === 'number') {
+      setPendingResetCount(payload.pending_reset_count);
     }
+    setLoading(false);
   }, []);
 
+  const refreshAuth = useCallback(
+    async (options: { silent?: boolean } = {}) => {
+      if (inflightAuthRef.current) {
+        return inflightAuthRef.current;
+      }
+
+      const promise = (async () => {
+        try {
+          const res = await fetch('/api/auth/me', {
+            credentials: 'include',
+            cache: 'no-store',
+          });
+          if (!res.ok) {
+            setUser(null);
+            setPermissions({});
+            setHiddenMenus([]);
+            setOnboardingRequired(false);
+            setPendingResetCount(0);
+            setRealtimeStatus('idle');
+            if (res.status === 401) {
+              clearRealtimeCache();
+            }
+            return;
+          }
+          const data = (await res.json()) as AuthBootstrapData;
+          hydrateAuth(data);
+        } catch {
+          if (!options.silent) {
+            setUser(null);
+          }
+        } finally {
+          setLoading(false);
+          inflightAuthRef.current = null;
+        }
+      })();
+
+      inflightAuthRef.current = promise;
+      return promise;
+    },
+    [hydrateAuth]
+  );
+
   useEffect(() => {
-    void refreshAuth();
-  }, [refreshAuth]);
+    if (!initialAuth && pathname !== '/login') {
+      void refreshAuth({ silent: true });
+    }
+  }, [initialAuth, pathname, refreshAuth]);
+
+  // Single SSE connection for live cross-user & cross-tab invalidation
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId || typeof EventSource === 'undefined') {
+      setRealtimeStatus('idle');
+      return;
+    }
+
+    const eventSource = new EventSource('/api/events');
+
+    eventSource.addEventListener('connected', () => {
+      setRealtimeStatus('live');
+    });
+
+    eventSource.addEventListener('open', () => {
+      setRealtimeStatus('live');
+    });
+
+    eventSource.addEventListener('invalidate', (event) => {
+      try {
+        const parsed = JSON.parse((event as MessageEvent<string>).data) as {
+          topics?: string[];
+        };
+        const topics = Array.isArray(parsed.topics) ? parsed.topics : [];
+        if (topics.length > 0) {
+          invalidateTopics(topics, { broadcast: false });
+          if (
+            topics.includes('auth') ||
+            topics.includes('reset-password') ||
+            topics.includes('settings')
+          ) {
+            void refreshAuth({ silent: true });
+          }
+        }
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    });
+
+    eventSource.onerror = () => {
+      setRealtimeStatus('reconnecting');
+    };
+
+    return () => {
+      eventSource.close();
+    };
+  }, [user?.id, refreshAuth]);
+
+  // Silent tab-focus revalidation (debounced >= 5s)
+  useEffect(() => {
+    if (!user?.id) return;
+
+    function handleFocusRevalidate() {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastFocusSyncRef.current < 5000) return;
+      lastFocusSyncRef.current = now;
+      revalidateAllActiveQueries();
+      void refreshAuth({ silent: true });
+    }
+
+    window.addEventListener('focus', handleFocusRevalidate);
+    document.addEventListener('visibilitychange', handleFocusRevalidate);
+    return () => {
+      window.removeEventListener('focus', handleFocusRevalidate);
+      document.removeEventListener('visibilitychange', handleFocusRevalidate);
+    };
+  }, [user?.id, refreshAuth]);
 
   useEffect(() => {
     if (loading) return;
@@ -114,10 +246,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: 'POST',
       credentials: 'include',
     }).catch(() => null);
+    clearRealtimeCache();
     setUser(null);
     setPermissions({});
     setHiddenMenus([]);
     setOnboardingRequired(false);
+    setPendingResetCount(0);
+    setRealtimeStatus('idle');
     router.push('/login');
   }, [router]);
 
@@ -130,6 +265,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         onboardingRequired,
         pendingResetCount,
         loading,
+        realtimeStatus,
+        hydrateAuth,
         refreshAuth,
         logout,
       }}

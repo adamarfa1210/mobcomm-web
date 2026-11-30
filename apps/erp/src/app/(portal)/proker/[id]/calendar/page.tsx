@@ -2,9 +2,10 @@
 
 import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ProkerSubnav } from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -84,55 +85,35 @@ export default function DetailProkerCalendarPage() {
   const params = useParams<{ id: string }>();
   const prokerId = params.id;
 
-  const [prokerName, setProkerName] = useState('Program Kerja');
-  const [prokerStatus, setProkerStatus] = useState('BERJALAN');
-  const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
-  const [memberCount, setMemberCount] = useState(0);
-  const [divisions, setDivisions] = useState<ProkerDivision[]>([]);
-  const [tasks, setTasks] = useState<ProkerTaskCalendarItem[]>([]);
   const [divisionFilter, setDivisionFilter] = useState('ALL');
   const [viewYear, setViewYear] = useState(2026);
   const [viewMonth, setViewMonth] = useState(11); // December 2026
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] =
     useState<ProkerTaskCalendarItem | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  const loadCalendarTasks = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/prokers/${prokerId}`, {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          proker: {
-            name: string;
-            status: string;
-            start_date: string | null;
-            end_date: string | null;
-          };
-          divisions: ProkerDivision[];
-          members: Array<{ id: string }>;
-          tasks: ProkerTaskCalendarItem[];
-        };
-        setProkerName(data.proker.name);
-        setProkerStatus(data.proker.status);
-        setStartDate(data.proker.start_date);
-        setEndDate(data.proker.end_date);
-        setDivisions(data.divisions ?? []);
-        setMemberCount((data.members ?? []).length);
-        setTasks(data.tasks ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [prokerId]);
+  const { data: prokerData, isLoading: loading } = useRealtimeQuery<{
+    proker: {
+      name: string;
+      status: string;
+      start_date: string | null;
+      end_date: string | null;
+    };
+    divisions: ProkerDivision[];
+    members: Array<{ id: string }>;
+    tasks: ProkerTaskCalendarItem[];
+  }>(`/api/prokers/${prokerId}`, {
+    topics: ['prokers'],
+    staleTimeMs: 4000,
+  });
 
-  useEffect(() => {
-    void loadCalendarTasks();
-  }, [loadCalendarTasks]);
+  const prokerName = prokerData?.proker.name ?? 'Program Kerja';
+  const prokerStatus = prokerData?.proker.status ?? 'BERJALAN';
+  const startDate = prokerData?.proker.start_date ?? null;
+  const endDate = prokerData?.proker.end_date ?? null;
+  const memberCount = prokerData?.members.length ?? 0;
+  const divisions = useMemo(() => prokerData?.divisions ?? [], [prokerData]);
+  const tasks = useMemo(() => prokerData?.tasks ?? [], [prokerData]);
 
   const filteredTasks = useMemo(() => {
     return tasks.filter(

@@ -2,9 +2,10 @@
 
 import { ArrowRight, CheckCircle2, ClipboardList } from 'lucide-react';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ProkerSubnav } from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -36,16 +37,6 @@ export default function DetailProkerProgressPage() {
   const params = useParams<{ id: string }>();
   const prokerId = params.id;
 
-  const [prokerName, setProkerName] = useState('Program Kerja');
-  const [prokerStatus, setProkerStatus] = useState('BERJALAN');
-  const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
-  const [memberCount, setMemberCount] = useState<number>(0);
-  const [progressItems, setProgressItems] = useState<DivisionProgressSummary[]>(
-    []
-  );
-  const [loading, setLoading] = useState(true);
-
   // 15C-R Modal Ringkasan Task Divisi
   const [selectedDivSummary, setSelectedDivSummary] =
     useState<DivisionProgressSummary | null>(null);
@@ -55,38 +46,29 @@ export default function DetailProkerProgressPage() {
     null
   );
 
-  const loadProgress = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/prokers/${prokerId}`, {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          proker: {
-            name: string;
-            status: string;
-            start_date: string | null;
-            end_date: string | null;
-          };
-          members: Array<{ id: string }>;
-          progress_by_division: DivisionProgressSummary[];
-        };
-        setProkerName(data.proker.name);
-        setProkerStatus(data.proker.status);
-        setStartDate(data.proker.start_date);
-        setEndDate(data.proker.end_date);
-        setMemberCount((data.members ?? []).length);
-        setProgressItems(data.progress_by_division ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [prokerId]);
+  const { data: prokerData, isLoading: loading } = useRealtimeQuery<{
+    proker: {
+      name: string;
+      status: string;
+      start_date: string | null;
+      end_date: string | null;
+    };
+    members: Array<{ id: string }>;
+    progress_by_division: DivisionProgressSummary[];
+  }>(`/api/prokers/${prokerId}`, {
+    topics: ['prokers'],
+    staleTimeMs: 4000,
+  });
 
-  useEffect(() => {
-    void loadProgress();
-  }, [loadProgress]);
+  const prokerName = prokerData?.proker.name ?? 'Program Kerja';
+  const prokerStatus = prokerData?.proker.status ?? 'BERJALAN';
+  const startDate = prokerData?.proker.start_date ?? null;
+  const endDate = prokerData?.proker.end_date ?? null;
+  const memberCount = prokerData?.members.length ?? 0;
+  const progressItems = useMemo(
+    () => prokerData?.progress_by_division ?? [],
+    [prokerData]
+  );
 
   const totalTasks = progressItems.reduce(
     (sum, item) => sum + item.total_tasks,

@@ -3,7 +3,6 @@
 import { Palette, Plus, Trash2, X } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  useCallback,
   useEffect,
   useState,
   type ChangeEvent,
@@ -11,6 +10,7 @@ import {
 } from 'react';
 import { ProkerSubnav } from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -60,44 +60,48 @@ export default function DetailProkerSettingsPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const loadSettings = useCallback(async () => {
-    const res = await fetch(`/api/prokers/${prokerId}`, {
-      credentials: 'include',
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        proker: {
-          name: string;
-          description: string | null;
-          cover_image_url: string | null;
-          start_date: string | null;
-          end_date: string | null;
-          status: 'BERJALAN' | 'PAUSED' | 'SELESAI' | 'DIBATALKAN';
-        };
-        members: Array<{ id: string }>;
-        divisions: ProkerDivision[];
-      };
-      setName(data.proker.name);
-      setDescription(data.proker.description ?? '');
-      setCoverImageUrl(data.proker.cover_image_url ?? null);
-      setStartDate(data.proker.start_date ?? '');
-      setEndDate(data.proker.end_date ?? '');
-      setMemberCount((data.members ?? []).length);
-      if (
-        data.proker.status === 'BERJALAN' ||
-        data.proker.status === 'PAUSED' ||
-        data.proker.status === 'SELESAI' ||
-        data.proker.status === 'DIBATALKAN'
-      ) {
-        setStatus(data.proker.status);
-      }
-      setDivisions(data.divisions ?? []);
-    }
-  }, [prokerId]);
+  const {
+    data: prokerDetail,
+    refresh: refreshProkerSettings,
+  } = useRealtimeQuery<{
+    proker: {
+      name: string;
+      description: string | null;
+      cover_image_url: string | null;
+      start_date: string | null;
+      end_date: string | null;
+      status: 'BERJALAN' | 'PAUSED' | 'SELESAI' | 'DIBATALKAN';
+    };
+    members: Array<{ id: string }>;
+    divisions: ProkerDivision[];
+  }>(`/api/prokers/${prokerId}`, {
+    topics: ['prokers'],
+    staleTimeMs: 4000,
+  });
 
   useEffect(() => {
-    void loadSettings();
-  }, [loadSettings]);
+    if (!prokerDetail) return;
+    setName(prokerDetail.proker.name);
+    setDescription(prokerDetail.proker.description ?? '');
+    setCoverImageUrl(prokerDetail.proker.cover_image_url ?? null);
+    setStartDate(prokerDetail.proker.start_date ?? '');
+    setEndDate(prokerDetail.proker.end_date ?? '');
+    setMemberCount((prokerDetail.members ?? []).length);
+    if (
+      prokerDetail.proker.status === 'BERJALAN' ||
+      prokerDetail.proker.status === 'PAUSED' ||
+      prokerDetail.proker.status === 'SELESAI' ||
+      prokerDetail.proker.status === 'DIBATALKAN'
+    ) {
+      setStatus(prokerDetail.proker.status);
+    }
+    setDivisions(prokerDetail.divisions ?? []);
+  }, [prokerDetail]);
+
+  async function loadSettings() {
+    invalidateTopics(['prokers', 'dashboard']);
+    await refreshProkerSettings();
+  }
 
   async function handleCoverUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -219,6 +223,7 @@ export default function DetailProkerSettingsPage() {
         credentials: 'include',
       });
       if (res.ok) {
+        invalidateTopics(['prokers', 'dashboard']);
         router.push('/proker');
       }
     } finally {

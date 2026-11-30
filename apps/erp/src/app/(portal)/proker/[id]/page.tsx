@@ -19,7 +19,6 @@ import {
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -29,6 +28,11 @@ import { AvatarStack, getInitials } from '@/components/ui/avatar-stack';
 import { Dropzone } from '@/components/ui/dropzone';
 import { SoftModal } from '@/components/ui/soft-modal';
 import type { UnderlineTabItem } from '@/components/ui/underline-tabs';
+import {
+  invalidateTopics,
+  prefetchRouteData,
+  useRealtimeQuery,
+} from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -101,8 +105,6 @@ export default function KanbanProkerPage() {
   const params = useParams<{ id: string }>();
   const prokerId = params.id;
 
-  const [detail, setDetail] = useState<ProkerDetailData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [divisionFilter, setDivisionFilter] = useState<string>('ALL');
   const [onlyPendingAcc, setOnlyPendingAcc] = useState(false);
@@ -141,27 +143,27 @@ export default function KanbanProkerPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
-  const loadDetail = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/prokers/${prokerId}`, {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as ProkerDetailData;
-        setDetail(data);
-        if (data.divisions[0]) {
-          setNewTaskDivisionId((prev) => prev || data.divisions[0]!.id);
-        }
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [prokerId]);
+  const {
+    data: detailData,
+    isLoading: loading,
+    refresh: refreshDetail,
+  } = useRealtimeQuery<ProkerDetailData>(`/api/prokers/${prokerId}`, {
+    topics: ['prokers'],
+    staleTimeMs: 4000,
+  });
+
+  const detail = detailData ?? null;
 
   useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+    if (detail?.divisions[0] && !newTaskDivisionId) {
+      setNewTaskDivisionId(detail.divisions[0].id);
+    }
+  }, [detail?.divisions, newTaskDivisionId]);
+
+  async function loadDetail() {
+    invalidateTopics(['prokers', 'dashboard']);
+    await refreshDetail();
+  }
 
   const isPaused = detail?.proker.status === 'PAUSED';
 
@@ -464,6 +466,8 @@ export default function KanbanProkerPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
             href="/proker"
+            prefetch={true}
+            onMouseEnter={() => prefetchRouteData('/proker')}
             className="inline-flex items-center gap-1 text-[13px] font-medium text-[#6B7280] hover:text-[#111827]"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
@@ -521,6 +525,9 @@ export default function KanbanProkerPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/proker/${prokerId}/panitia`}
+            prefetch={true}
+            onMouseEnter={() => prefetchRouteData(`/proker/${prokerId}/panitia`)}
+            onFocus={() => prefetchRouteData(`/proker/${prokerId}/panitia`)}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
           >
             <Info className="h-3.5 w-3.5 text-[#4B5563]" strokeWidth={1.75} />

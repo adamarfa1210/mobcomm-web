@@ -8,11 +8,12 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Dropzone } from '@/components/ui/dropzone';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
 import type { UnderlineTabItem } from '@/components/ui/underline-tabs';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface NewsArticleItem {
   id: string;
@@ -48,9 +49,7 @@ function getAudiencePill(audience: NewsTargetAudience): string {
 const PAGE_SIZE = 8;
 
 export default function KelolaBeritaPage() {
-  const [articles, setArticles] = useState<NewsArticleItem[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -77,24 +76,19 @@ export default function KelolaBeritaPage() {
   );
   const [deleting, setDeleting] = useState(false);
 
-  const loadArticles = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/news?filter=ALL', {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { articles: NewsArticleItem[] };
-        setArticles(data.articles ?? []);
-      }
-    } finally {
-      setLoading(false);
+  const {
+    data: newsData,
+    isLoading: loading,
+    refresh: loadArticles,
+  } = useRealtimeQuery<{ articles: NewsArticleItem[] }>(
+    '/api/news?filter=ALL',
+    {
+      topics: ['news'],
+      staleTimeMs: 5000,
     }
-  }, []);
+  );
 
-  useEffect(() => {
-    void loadArticles();
-  }, [loadArticles]);
+  const articles = useMemo(() => newsData?.articles ?? [], [newsData]);
 
   const totalPages = Math.max(1, Math.ceil(articles.length / PAGE_SIZE));
   const paginatedArticles = useMemo(() => {
@@ -195,6 +189,7 @@ export default function KelolaBeritaPage() {
           ? 'Artikel berita berhasil diperbarui.'
           : 'Artikel berita baru berhasil diterbitkan.',
       });
+      invalidateTopics(['news', 'dashboard']);
       await loadArticles();
     } finally {
       setSaving(false);
@@ -218,6 +213,7 @@ export default function KelolaBeritaPage() {
       }),
     });
     if (res.ok) {
+      invalidateTopics(['news', 'dashboard']);
       await loadArticles();
     }
   }
@@ -230,6 +226,7 @@ export default function KelolaBeritaPage() {
       body: JSON.stringify({ direction }),
     });
     if (res.ok) {
+      invalidateTopics(['news', 'dashboard']);
       await loadArticles();
     }
   }
@@ -248,6 +245,7 @@ export default function KelolaBeritaPage() {
           type: 'success',
           text: 'Artikel berita berhasil dihapus.',
         });
+        invalidateTopics(['news', 'dashboard']);
         await loadArticles();
       }
     } finally {

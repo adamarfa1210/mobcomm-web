@@ -11,9 +11,10 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 const WEEKDAYS = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'] as const;
 const MONTHS_ID = [
@@ -99,11 +100,9 @@ export default function KalenderLabPage() {
   const { permissions } = useAuth();
   const canCrud = (permissions['kalender.lab'] ?? 'CRUD') === 'CRUD';
 
-  const [events, setEvents] = useState<CalendarEventDto[]>([]);
   const [viewYear, setViewYear] = useState(2026);
   const [viewMonth, setViewMonth] = useState(11); // December 2026
   const [selectedDateKey, setSelectedDateKey] = useState<string>('2026-12-01');
-  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -131,24 +130,16 @@ export default function KalenderLabPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const loadCalendar = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/calendar', { credentials: 'include' });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          events: CalendarEventDto[];
-        };
-        setEvents(data.events ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const {
+    data: calendarData,
+    isLoading: loading,
+    refresh: loadCalendar,
+  } = useRealtimeQuery<{ events: CalendarEventDto[] }>('/api/calendar', {
+    topics: ['calendar'],
+    staleTimeMs: 5000,
+  });
 
-  useEffect(() => {
-    void loadCalendar();
-  }, [loadCalendar]);
+  const events = useMemo(() => calendarData?.events ?? [], [calendarData]);
 
   const gridCells = useMemo(
     () => buildCalendarGrid(viewYear, viewMonth),
@@ -249,6 +240,7 @@ export default function KalenderLabPage() {
           ? 'Agenda Google Calendar berhasil diperbarui.'
           : 'Agenda baru berhasil ditambahkan ke Google Calendar Lab.',
       });
+      invalidateTopics(['calendar', 'dashboard']);
       await loadCalendar();
     } finally {
       setSubmitting(false);
@@ -270,6 +262,7 @@ export default function KalenderLabPage() {
           type: 'success',
           text: 'Agenda telah dihapus dari Google Calendar Lab.',
         });
+        invalidateTopics(['calendar', 'dashboard']);
         await loadCalendar();
       }
     } finally {
