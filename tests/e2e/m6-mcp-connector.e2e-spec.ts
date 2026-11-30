@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { and, eq, sql } from 'drizzle-orm';
+import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type pg from 'pg';
@@ -23,6 +24,8 @@ import {
   jabatanPermissions,
   jabatanPositions,
   newsArticles,
+  oauthAuthorizationCodes,
+  oauthClients,
   prokerDivisions,
   prokerMembers,
   prokers,
@@ -127,6 +130,8 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
   beforeEach(async () => {
     await db.execute(sql`
       TRUNCATE TABLE
+        oauth_authorization_codes,
+        oauth_clients,
         agent_tokens,
         task_status_requests,
         proker_tasks,
@@ -1171,5 +1176,333 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
         server.close((err) => (err ? reject(err) : resolve()));
       });
     }
+  });
+
+  it('M6h: OAuth 2.1 Discovery Metadata, header WWW-Authenticate di 401 /mcp & Dynamic Client Registration', async () => {
+    const app = createApp({
+      db,
+      rateLimiter: new SlidingWindowRateLimiter(30, 60_000),
+      mcpRateLimiter: new SlidingWindowRateLimiter(50, 60_000),
+    });
+
+    // 1. 401 /mcp menyertakan header WWW-Authenticate dengan origin dinamis
+    const unauthRes = await app.request('/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'X-Forwarded-Proto': 'https',
+        Host: 'erp.mobcomm.test',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    expect(unauthRes.status).toBe(401);
+    const wwwAuth = unauthRes.headers.get('www-authenticate');
+    expect(wwwAuth).toContain(
+      'resource_metadata="https://erp.mobcomm.test/.well-known/oauth-protected-resource"'
+    );
+
+    // 2. Discovery metadata (Protected Resource & Authorization Server)
+    const prRes = await app.request('/.well-known/oauth-protected-resource', {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        Host: 'erp.mobcomm.test',
+      },
+    });
+    expect(prRes.status).toBe(200);
+    const prJson = (await prRes.json()) as {
+      resource: string;
+      authorization_servers: string[];
+    };
+    expect(prJson.resource).toBe('https://erp.mobcomm.test/mcp');
+    expect(prJson.authorization_servers).toEqual(['https://erp.mobcomm.test']);
+
+    const prMcpRes = await app.request(
+      '/.well-known/oauth-protected-resource/mcp',
+      {
+        headers: {
+          'X-Forwarded-Proto': 'https',
+          Host: 'erp.mobcomm.test',
+        },
+      }
+    );
+    expect(prMcpRes.status).toBe(200);
+
+    const asRes = await app.request('/.well-known/oauth-authorization-server', {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        Host: 'erp.mobcomm.test',
+      },
+    });
+    expect(asRes.status).toBe(200);
+    const asJson = (await asRes.json()) as {
+      issuer: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+      registration_endpoint: string;
+      code_challenge_methods_supported: string[];
+    };
+    expect(asJson.issuer).toBe('https://erp.mobcomm.test');
+    expect(asJson.authorization_endpoint).toBe(
+      'https://erp.mobcomm.test/oauth/authorize'
+    );
+    expect(asJson.token_endpoint).toBe('https://erp.mobcomm.test/oauth/token');
+    expect(asJson.registration_endpoint).toBe(
+      'https://erp.mobcomm.test/oauth/register'
+    );
+    expect(asJson.code_challenge_methods_supported).toContain('S256');
+
+    // 3. Dynamic Client Registration (RFC 7591)
+    const badRegRes = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Bad Client',
+        redirect_uris: ['http://evil.example.com/callback'],
+      }),
+    });
+    expect(badRegRes.status).toBe(400);
+
+    const regRes = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Gemini Connector',
+        redirect_uris: ['https://gemini.google.com/oauth/callback'],
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const regJson = (await regRes.json()) as {
+      client_id: string;
+      client_name: string;
+      redirect_uris: string[];
+      token_endpoint_auth_method: string;
+    };
+    expect(regJson.client_id.startsWith('mcp_client_')).toBe(true);
+    expect(regJson.client_name).toBe('Gemini Connector');
+    expect(regJson.token_endpoint_auth_method).toBe('none');
+
+    const [savedClient] = await db
+      .select()
+      .from(oauthClients)
+      .where(eq(oauthClients.client_id, regJson.client_id));
+    expect(savedClient?.redirect_uris).toEqual([
+      'https://gemini.google.com/oauth/callback',
+    ]);
+
+    // Pastikan tabel oauth_authorization_codes dapat di-query
+    const codes = await db.select().from(oauthAuthorizationCodes);
+    expect(codes).toHaveLength(0);
+  });
+
+  it('M6i: OAuth 2.1 Consent UI (/oauth/authorize), PKCE S256, Token/Refresh Rotation, Revoke & RBAC', async () => {
+    const app = createApp({
+      db,
+      rateLimiter: new SlidingWindowRateLimiter(30, 60_000),
+      mcpRateLimiter: new SlidingWindowRateLimiter(50, 60_000),
+    });
+
+    // 1. Register Gemini client
+    const regRes = await app.request('/oauth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Gemini Web E2E',
+        redirect_uris: ['https://gemini.google.com/oauth/callback'],
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const { client_id: clientId } = (await regRes.json()) as {
+      client_id: string;
+    };
+
+    const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-test';
+    const challenge = crypto
+      .createHash('sha256')
+      .update(verifier)
+      .digest('base64url');
+    const redirectUri = 'https://gemini.google.com/oauth/callback';
+
+    // 2. GET /oauth/authorize -> merender halaman consent & mengatur CSRF cookie
+    const authGetRes = await app.request(
+      `/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256&state=xyz123`
+    );
+    expect(authGetRes.status).toBe(200);
+    const html = await authGetRes.text();
+    expect(html).toContain('Gemini Web E2E');
+    const csrfCookieMatch = authGetRes.headers
+      .get('set-cookie')
+      ?.match(/mobcomm_oauth_csrf=([^;]+)/);
+    const csrfTokenMatch = html.match(/name="csrf_token" value="([^"]+)"/);
+    expect(csrfCookieMatch?.[1]).toBeDefined();
+    expect(csrfTokenMatch?.[1]).toBeDefined();
+
+    const csrfCookie = `mobcomm_oauth_csrf=${csrfCookieMatch![1]}`;
+    const csrfToken = csrfTokenMatch![1]!;
+
+    // 3. POST /oauth/authorize dengan NIM + Password Dimas (Kepala Divisi) -> 302 redirect dengan code
+    const authPostRes = await app.request('/oauth/authorize', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Cookie: csrfCookie,
+      },
+      body: new URLSearchParams({
+        csrf_token: csrfToken,
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        scope: 'mcp:tools',
+        state: 'xyz123',
+        action: 'approve',
+        nim: '1101210105',
+        password: 'Password123!',
+      }).toString(),
+    });
+    expect(authPostRes.status).toBe(302);
+    const loc = new URL(authPostRes.headers.get('location')!);
+    expect(loc.origin + loc.pathname).toBe(redirectUri);
+    expect(loc.searchParams.get('state')).toBe('xyz123');
+    const authCode = loc.searchParams.get('code')!;
+    expect(authCode.startsWith('mcp_code_')).toBe(true);
+
+    // 4. Verifier PKCE salah -> 400 invalid_grant (dan code hangus karena single-use)
+    const badTokenRes = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: authCode,
+        redirect_uri: redirectUri,
+        code_verifier: 'wrong-verifier',
+      }).toString(),
+    });
+    expect(badTokenRes.status).toBe(400);
+
+    // Replay code yang sama dengan verifier benar -> tetap ditolak 400
+    const replayRes = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: authCode,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    expect(replayRes.status).toBe(400);
+
+    // 5. Authorize ulang memakai session cookie Dimas -> tukar dengan verifier valid -> 200 access + refresh token
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+    const authPostCookieRes = await app.request('/oauth/authorize', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Cookie: `${csrfCookie}; ${dimasCookie}`,
+      },
+      body: new URLSearchParams({
+        csrf_token: csrfToken,
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        scope: 'mcp:tools',
+        state: 'ok2',
+        action: 'approve',
+      }).toString(),
+    });
+    expect(authPostCookieRes.status).toBe(302);
+    const validCode = new URL(
+      authPostCookieRes.headers.get('location')!
+    ).searchParams.get('code')!;
+
+    const tokenRes = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: validCode,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    expect(tokenRes.status).toBe(200);
+    const tokenJson = (await tokenRes.json()) as {
+      access_token: string;
+      refresh_token: string;
+      token_type: string;
+      expires_in: number;
+    };
+    expect(tokenJson.token_type).toBe('Bearer');
+    expect(tokenJson.expires_in).toBe(3600);
+    expect(tokenJson.access_token.startsWith('mobcomm_mcp_')).toBe(true);
+    expect(tokenJson.refresh_token.startsWith('mobcomm_ref_')).toBe(true);
+
+    // 6. Access token OAuth muncul di /api/profile/mcp-tokens dengan auth_type = 'oauth' & bisa dipakai ke /mcp
+    const profileTokensRes = await app.request('/api/profile/mcp-tokens', {
+      headers: { Cookie: dimasCookie },
+    });
+    const profileTokens = (await profileTokensRes.json()) as {
+      tokens: Array<{ auth_type: string; name: string }>;
+    };
+    expect(
+      profileTokens.tokens.some(
+        (t) => t.auth_type === 'oauth' && t.name === 'Gemini Web E2E'
+      )
+    ).toBe(true);
+
+    const mcpCtxRes = await mcpRpc(
+      app,
+      tokenJson.access_token,
+      'tools/call',
+      { name: 'get_my_mcp_context', arguments: {} }
+    );
+    expect(mcpCtxRes.status).toBe(200);
+    const ctxText = (
+      (await mcpCtxRes.json()) as {
+        result: { content: Array<{ text: string }> };
+      }
+    ).result.content[0]!.text;
+    expect(JSON.parse(ctxText).assistant.nim).toBe('1101210105');
+
+    // 7. Refresh token rotation -> access token lama hangus, access token baru aktif
+    const refreshRes = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        refresh_token: tokenJson.refresh_token,
+      }).toString(),
+    });
+    expect(refreshRes.status).toBe(200);
+    const refreshed = (await refreshRes.json()) as {
+      access_token: string;
+      refresh_token: string;
+    };
+    expect(refreshed.access_token).not.toBe(tokenJson.access_token);
+    expect((await mcpRpc(app, tokenJson.access_token, 'tools/list')).status).toBe(
+      401
+    );
+    expect((await mcpRpc(app, refreshed.access_token, 'tools/list')).status).toBe(
+      200
+    );
+
+    // 8. Revoke via POST /oauth/revoke -> langsung 401 di /mcp
+    const revokeRes = await app.request('/oauth/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: refreshed.access_token }).toString(),
+    });
+    expect(revokeRes.status).toBe(200);
+    expect((await mcpRpc(app, refreshed.access_token, 'tools/list')).status).toBe(
+      401
+    );
   });
 });

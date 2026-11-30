@@ -352,11 +352,59 @@ export async function applySchemaMigrations(
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
+      auth_type TEXT NOT NULL DEFAULT 'personal',
+      oauth_client_id TEXT,
       token_hash TEXT NOT NULL UNIQUE,
+      refresh_token_hash TEXT UNIQUE,
       token_prefix TEXT NOT NULL,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      expires_at TIMESTAMPTZ,
       last_used_at TIMESTAMPTZ,
       revoked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE agent_tokens
+    ADD COLUMN IF NOT EXISTS auth_type TEXT NOT NULL DEFAULT 'personal';
+  `);
+  await dbInstance.execute(sql`
+    ALTER TABLE agent_tokens
+    ADD COLUMN IF NOT EXISTS oauth_client_id TEXT;
+  `);
+  await dbInstance.execute(sql`
+    ALTER TABLE agent_tokens
+    ADD COLUMN IF NOT EXISTS refresh_token_hash TEXT UNIQUE;
+  `);
+  await dbInstance.execute(sql`
+    ALTER TABLE agent_tokens
+    ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS oauth_clients (
+      client_id TEXT PRIMARY KEY,
+      client_secret_hash TEXT,
+      client_name TEXT NOT NULL,
+      redirect_uris JSONB NOT NULL,
+      grant_types JSONB NOT NULL,
+      token_endpoint_auth_method TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
+      code_hash TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      redirect_uri TEXT NOT NULL,
+      code_challenge TEXT NOT NULL,
+      code_challenge_method TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);

@@ -1324,6 +1324,15 @@ export default function SettingsRbacPage() {
                             ) : null}
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                tok.auth_type === 'oauth'
+                                  ? 'bg-[#EFF6FF] text-[#2563EB]'
+                                  : 'bg-[#F3F4F6] text-[#4B5563]'
+                              }`}
+                            >
+                              {tok.auth_type === 'oauth' ? 'OAuth 2.1' : 'Personal'}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                 tok.is_active
                                   ? 'bg-[#ECFDF5] text-[#15803D]'
                                   : 'bg-[#F3F4F6] text-[#6B7280]'

@@ -12,6 +12,10 @@ import { createFinanceRoutes } from './routes/finance.routes.js';
 import { createMcpRoutes } from './routes/mcp.routes.js';
 import { createMediaRoutes } from './routes/media.routes.js';
 import { createNewsRoutes } from './routes/news.routes.js';
+import {
+  createOAuthRoutes,
+  createWellKnownOAuthRoutes,
+} from './routes/oauth.routes.js';
 import { createProfileRoutes } from './routes/profile.routes.js';
 import { createProkersRoutes } from './routes/prokers.routes.js';
 import { createPublicRoutes } from './routes/public.routes.js';
@@ -154,6 +158,8 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   app.route('/api/cms', createCmsRoutes(dbInstance));
   app.route('/api/public', createPublicRoutes(dbInstance));
   app.route('/api/dashboard', createDashboardRoutes(dbInstance, calendarService));
+  app.route('/.well-known', createWellKnownOAuthRoutes());
+  app.route('/oauth', createOAuthRoutes(dbInstance, realtimeBus));
   app.route(
     '/mcp',
     createMcpRoutes(dbInstance, {

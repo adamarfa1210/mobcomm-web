@@ -70,12 +70,13 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
 - **Profile CMS (`/cms` — *Deferred*):** Editor konten Web Profil Publik Lab + *Image Cropper* `.webp` 16:9 (`15F-Crop`) + webhook revalidasi ke frontend profil. *(Catatan status V1: rute frontend `/cms` saat ini diarahkan ke `/coming-soon` sesuai `ADR-015`, sementara endpoint backend `/api/cms` tetap tersedia.)*
 
 ### §2.6 Official MCP Server & AI Connector (`/mcp` — `M6`)
-- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` sebagai *Custom Connector* agar asisten dapat terhubung lewat **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity** sesuai hak akses akun ERP masing-masing (`ADR-019`).
+- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` sebagai *Custom Connector* agar asisten dapat terhubung lewat **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity** sesuai hak akses akun ERP masing-masing (`ADR-019`, `ADR-020`).
 - **Transport:** Mendukung **Remote Streamable HTTP (`/mcp`)** di server VPS (melalui proxy Nginx `/mcp` tanpa buffering) dan **Local `stdio`** wrapper (`apps/mcp`).
-- **Keamanan, Token Per-Akun & Audit:**
-  - Autentikasi menggunakan **Bearer Token per akun** (`agent_tokens.assistant_id`, disimpan sebagai SHA-256 hash).
-  - Asisten dengan jabatan berizin `mcp.access = ALLOWED` membuat dan mencabut token pribadinya di **Profil Saya (`/profil`)** tab `Koneksi AI (MCP)`; Admin mengatur aturan `mcp.access` serta memantau/memaksa revoke token lintas asisten di `/settings` (`07-F2` & `15AF`).
-  - Setiap request tool dievaluasi *real-time* terhadap `assistants.status === 'Aktif'`, `jabatan_permissions`, dan `proker_role_permissions`, mencatat `audit_logs`, dan memublikasikan topik invalidasi ke `RealtimeEventBus`.
+- **Keamanan, Dual-Mode Auth Per-Akun & Audit:**
+  - **Mode 1 — Standard OAuth 2.1 (PKCE `S256` + Dynamic Client Registration):** Discovery metadata (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), `POST /oauth/register`, consent login NIM/session (`/oauth/authorize`), dan `/oauth/token` + `/oauth/revoke` untuk **Gemini, ChatGPT Web, dan Claude Web Connectors**.
+  - **Mode 2 — Personal Bearer Token:** Asisten dengan jabatan berizin `mcp.access = ALLOWED` membuat dan mencabut token pribadinya di **Profil Saya (`/profil`)** tab `Koneksi MCP` untuk **Antigravity, Codex, Claude Desktop, dan `stdio` wrapper**.
+  - Admin mengatur aturan `mcp.access` serta memantau/memaksa revoke seluruh token (baik `personal` maupun `oauth`) di `/settings` (`07-F2` & `15AF`).
+  - Setiap request tool dievaluasi *real-time* terhadap `assistants.status === 'Aktif'`, `mcp.access === 'ALLOWED'`, `jabatan_permissions`, dan `proker_role_permissions`, mencatat `audit_logs`, dan memublikasikan topik invalidasi ke `RealtimeEventBus`.
 - **Scope Tools (`Read + Create Draft/Request` — tanpa Delete & ACC/Approve):**
   - **Read:** `get_dashboard_summary`, `list_assistants`, `list_lab_divisions`, `list_prokers`, `get_proker_tasks`, `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
   - **Create (mengikuti RBAC `/settings`):** `create_proker_task`, `submit_task_progress`, `create_finance_request`, `create_calendar_event`, `create_news_draft`.

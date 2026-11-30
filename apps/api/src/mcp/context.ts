@@ -75,6 +75,15 @@ export async function resolveMcpActor(
     };
   }
 
+  if (match.token.expires_at && match.token.expires_at <= new Date()) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'UNAUTHORIZED',
+      message: 'Token OAuth MCP telah kedaluwarsa, silakan refresh atau login ulang',
+    };
+  }
+
   if (match.assistant.status !== 'Aktif' || !match.assistant.profile_completed) {
     return {
       ok: false,

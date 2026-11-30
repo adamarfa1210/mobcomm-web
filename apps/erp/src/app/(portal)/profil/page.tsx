@@ -845,9 +845,18 @@ export default function ProfilSayaPage() {
                     className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[13px] font-semibold text-[#111827]">
                           {tok.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            tok.auth_type === 'oauth'
+                              ? 'bg-[#EFF6FF] text-[#2563EB]'
+                              : 'bg-[#F3F4F6] text-[#4B5563]'
+                          }`}
+                        >
+                          {tok.auth_type === 'oauth' ? 'OAuth 2.1' : 'Personal'}
                         </span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${

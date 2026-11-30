@@ -343,12 +343,47 @@ export const agentTokens = pgTable('agent_tokens', {
     .notNull()
     .references(() => assistants.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  auth_type: text('auth_type').default('personal').notNull(),
+  oauth_client_id: text('oauth_client_id'),
   token_hash: text('token_hash').notNull().unique(),
+  refresh_token_hash: text('refresh_token_hash').unique(),
   token_prefix: text('token_prefix').notNull(),
   is_active: boolean('is_active').default(true).notNull(),
+  expires_at: timestamp('expires_at', { withTimezone: true }),
   last_used_at: timestamp('last_used_at', { withTimezone: true }),
   revoked_at: timestamp('revoked_at', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export type AgentTokenRow = typeof agentTokens.$inferSelect;
+
+export const oauthClients = pgTable('oauth_clients', {
+  client_id: text('client_id').primaryKey(),
+  client_secret_hash: text('client_secret_hash'),
+  client_name: text('client_name').notNull(),
+  redirect_uris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  grant_types: jsonb('grant_types').$type<string[]>().notNull(),
+  token_endpoint_auth_method: text('token_endpoint_auth_method').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type OAuthClientRow = typeof oauthClients.$inferSelect;
+
+export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
+  code_hash: text('code_hash').primaryKey(),
+  client_id: text('client_id')
+    .notNull()
+    .references(() => oauthClients.client_id, { onDelete: 'cascade' }),
+  assistant_id: uuid('assistant_id')
+    .notNull()
+    .references(() => assistants.id, { onDelete: 'cascade' }),
+  redirect_uri: text('redirect_uri').notNull(),
+  code_challenge: text('code_challenge').notNull(),
+  code_challenge_method: text('code_challenge_method').notNull(),
+  scope: text('scope').notNull(),
+  expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
+  used_at: timestamp('used_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type OAuthAuthorizationCodeRow = typeof oauthAuthorizationCodes.$inferSelect;

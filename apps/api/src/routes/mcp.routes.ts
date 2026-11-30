@@ -6,6 +6,7 @@ import type { GoogleCalendarService } from '../services/calendar.service.js';
 import type { RealtimeEventBus } from '../services/realtime.service.js';
 import { resolveMcpActor } from '../mcp/context.js';
 import { createMcpServerForActor } from '../mcp/server.js';
+import { resolvePublicOrigin } from './oauth.routes.js';
 
 export interface CreateMcpRoutesOptions {
   calendarService: GoogleCalendarService;
@@ -32,6 +33,13 @@ export function createMcpRoutes(
     const resolved = await resolveMcpActor(db, rawToken);
 
     if (!resolved.ok) {
+      if (resolved.status === 401) {
+        const origin = resolvePublicOrigin(c);
+        c.header(
+          'WWW-Authenticate',
+          `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`
+        );
+      }
       return c.json(
         { error: resolved.error, message: resolved.message },
         resolved.status

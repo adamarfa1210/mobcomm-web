@@ -35,7 +35,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M3` | Proker & Jobdesk Management (Jira-Style) | [m3-proker-jobdesk.md](./plan/m3-proker-jobdesk.md) | `done` | `yes` |
 | `M4` | Google Calendar, Berita & Profile CMS | [m4-calendar-berita-cms.md](./plan/m4-calendar-berita-cms.md) | `done` | `yes` |
 | `M5` | Dashboard Utama & Final Integration | [m5-dashboard-integration.md](./plan/m5-dashboard-integration.md) | `done` | `yes` |
-| `M6` | Official MCP Server & AI Connector (`/mcp`) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `done` | `yes` |
+| `M6` | Official MCP Server & AI Connector (`/mcp` — `M6a–M6g` done; `M6h–M6j` OAuth 2.1 planned) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `in_progress` | `no` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

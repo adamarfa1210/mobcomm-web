@@ -642,12 +642,18 @@ export function resolveNavHref(item: Pick<ErpNavItem, 'href' | 'deferred'>): str
 // M6 — Official MCP Server & Per-Account Bearer Token Contracts (ADR-019)
 // ============================================================================
 
+export const McpTokenAuthTypeSchema = z.enum(['personal', 'oauth']);
+export type McpTokenAuthType = z.infer<typeof McpTokenAuthTypeSchema>;
+
 export const McpTokenDtoSchema = z.object({
   id: z.string().uuid(),
   assistant_id: z.string().uuid(),
   name: z.string().min(1),
+  auth_type: McpTokenAuthTypeSchema.default('personal'),
+  oauth_client_id: z.string().nullable().default(null),
   token_prefix: z.string().min(1),
   is_active: z.boolean(),
+  expires_at: z.union([z.string(), z.date()]).nullable().default(null),
   last_used_at: z.union([z.string(), z.date()]).nullable(),
   revoked_at: z.union([z.string(), z.date()]).nullable(),
   created_at: z.union([z.string(), z.date()]),
