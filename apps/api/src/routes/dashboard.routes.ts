@@ -45,6 +45,11 @@ export function createDashboardRoutes(
   router.use('*', requireAuth(db));
 
   router.get('/', async (c) => {
+    const auth = c.get('auth');
+    const canViewFinance =
+      auth.permissions['kas.asisten'] === 'CRUD' ||
+      auth.permissions['kas.asisten'] === 'VIEW_ONLY';
+    const canViewResetPw = auth.permissions['reset_pw.acc'] === 'ALLOWED';
     const range = (c.req.query('range') ?? 'ALL').trim().toUpperCase();
 
     const [
@@ -217,6 +222,17 @@ export function createDashboardRoutes(
       created_at: art.created_at,
     }));
 
+    const scopedFinanceBalance = canViewFinance ? approvedCashBalance : 0;
+    const scopedKasAsisten = canViewFinance ? approvedKasAsisten : 0;
+    const scopedSurplus = canViewFinance
+      ? totalIncomeInRange - totalExpenseInRange
+      : 0;
+    const scopedMonthlyCashflow = canViewFinance ? monthlyCashflow : [];
+    const scopedFinancePendingCount = canViewFinance ? financePendingCount : 0;
+    const scopedResetPendingCount = canViewResetPw
+      ? resetPasswordPendingCount
+      : 0;
+
     return c.json(
       {
         range,
@@ -224,21 +240,21 @@ export function createDashboardRoutes(
           active_assistants_count: activeAssistantsCount,
           onboarding_assistants_count: onboardingAssistantsCount,
           jabatan_count: allJabatan.length,
-          approved_cash_balance: approvedCashBalance,
-          approved_kas_asisten: approvedKasAsisten,
-          surplus_amount: totalIncomeInRange - totalExpenseInRange,
+          approved_cash_balance: scopedFinanceBalance,
+          approved_kas_asisten: scopedKasAsisten,
+          surplus_amount: scopedSurplus,
           active_prokers_count: runningProkers.length,
           pending_queues: {
-            finance_pending_count: financePendingCount,
-            reset_password_pending_count: resetPasswordPendingCount,
+            finance_pending_count: scopedFinancePendingCount,
+            reset_password_pending_count: scopedResetPendingCount,
             proker_progress_pending_count: prokerProgressPendingCount,
             total_pending_count:
-              financePendingCount +
-              resetPasswordPendingCount +
+              scopedFinancePendingCount +
+              scopedResetPendingCount +
               prokerProgressPendingCount,
           },
         },
-        monthly_cashflow: monthlyCashflow,
+        monthly_cashflow: scopedMonthlyCashflow,
         active_prokers: activeProkerSummaries,
         upcoming_events: calendarData.events.slice(0, 5),
         recent_news: recentNews,

@@ -332,6 +332,20 @@ export async function applySchemaMigrations(
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS calendar_events (
+      id TEXT PRIMARY KEY,
+      calendar_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      location TEXT,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Agenda Lab',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
 }
 
 export interface DefaultDivisionSeedItem {
@@ -736,6 +750,48 @@ export async function seedDefaultRbacAndUsers(
         }
       }
     }
+  }
+
+  const existingCalEvents = await dbInstance
+    .select({ id: schema.calendarEvents.id })
+    .from(schema.calendarEvents);
+  if (existingCalEvents.length === 0) {
+    await dbInstance
+      .insert(schema.calendarEvents)
+      .values([
+        {
+          id: 'gcal-evt-01',
+          calendar_id: 'mobcomm-lab-2026@telkomuniversity.ac.id',
+          title: 'Rapat Koordinasi Bulanan Asisten Mobcomm',
+          description:
+            'Evaluasi praktikum sistem komunikasi & persiapan riset 5G',
+          location: 'Ruang Lab Mobcomm TULT 11.04',
+          start_date: '2026-12-03',
+          end_date: '2026-12-03',
+          category: 'Rapat Internal',
+        },
+        {
+          id: 'gcal-evt-02',
+          calendar_id: 'mobcomm-lab-2026@telkomuniversity.ac.id',
+          title: 'Sesi Hands-On USRP B210 & OpenAirInterface',
+          description: 'Pelatihan kalibrasi perangkat SDR bagi asisten riset',
+          location: 'Lab Riset Mobcomm',
+          start_date: '2026-12-10',
+          end_date: '2026-12-10',
+          category: 'Riset & Praktikum',
+        },
+        {
+          id: 'gcal-evt-03',
+          calendar_id: 'mobcomm-lab-2026@telkomuniversity.ac.id',
+          title: 'Maintenance Server & Inventaris Perangkat RF',
+          description: 'Pengecekan berkala spectrum analyzer dan antena',
+          location: 'Ruang Server Lab Mobcomm',
+          start_date: '2026-12-18',
+          end_date: '2026-12-18',
+          category: 'Operasional Lab',
+        },
+      ])
+      .onConflictDoNothing();
   }
 
   return jabatanMap;

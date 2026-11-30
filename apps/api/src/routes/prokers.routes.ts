@@ -29,6 +29,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 function mapDisplayRoleToProkerRoleKey(
@@ -499,7 +500,9 @@ export function createProkersRoutes(
   });
 
   // Get Proker full detail (Kanban, Panitia, Progress per Divisi, Calendar tasks, Settings)
-  router.get('/:id', async (c) => {
+  router.use('/:id/*', requireUuidParam('id'));
+
+  router.get('/:id', requireUuidParam('id'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
 
@@ -628,6 +631,9 @@ export function createProkersRoutes(
       const pendingProgressCount = divTasks.filter((t) =>
         pendingTaskIdSet.has(t.id)
       ).length;
+      const canSeeDivTasks =
+        access.canViewAllDivisions ||
+        access.member?.proker_division_id === div.id;
 
       return {
         division: div,
@@ -640,12 +646,14 @@ export function createProkersRoutes(
         member_count: divMembers.length,
         lead_name: divLead?.full_name ?? null,
         pending_progress_count: pendingProgressCount,
-        tasks: divTasks.map((t) => ({
-          ...t,
-          division: div,
-          creator_name:
-            assistantMap.get(t.created_by)?.full_name ?? 'Asisten',
-        })),
+        tasks: canSeeDivTasks
+          ? divTasks.map((t) => ({
+              ...t,
+              division: div,
+              creator_name:
+                assistantMap.get(t.created_by)?.full_name ?? 'Asisten',
+            }))
+          : [],
       };
     });
 
@@ -864,7 +872,7 @@ export function createProkersRoutes(
   });
 
   // 15N: Remove committee member
-  router.delete('/:id/members/:memberId', async (c) => {
+  router.delete('/:id/members/:memberId', requireUuidParam('memberId'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
     const memberId = c.req.param('memberId');
@@ -879,6 +887,16 @@ export function createProkersRoutes(
       return c.json(
         { error: 'NOT_FOUND', message: 'Program kerja tidak ditemukan' },
         404
+      );
+    }
+
+    if (proker.status === 'PAUSED') {
+      return c.json(
+        {
+          error: 'PROKER_PAUSED',
+          message: 'Proker sedang Paused (read-only); panitia tidak dapat diubah',
+        },
+        409
       );
     }
 
@@ -926,6 +944,17 @@ export function createProkersRoutes(
     }
 
     await db.delete(prokerMembers).where(eq(prokerMembers.id, memberId));
+
+    await auditService.record({
+      entity_type: 'proker_member',
+      entity_id: memberId,
+      action: 'REMOVE_PROKER_MEMBER',
+      performed_by: auth.assistant.nim,
+      details: {
+        proker_id: prokerId,
+        removed_assistant_id: targetMember.assistant_id,
+      },
+    });
 
     return c.json({ status: 'removed' }, 200);
   });
@@ -1051,7 +1080,7 @@ export function createProkersRoutes(
   });
 
   // Direct status update (only for roles with direct status change permission)
-  router.patch('/:id/tasks/:taskId/status', async (c) => {
+  router.patch('/:id/tasks/:taskId/status', requireUuidParam('taskId'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
     const taskId = c.req.param('taskId');
@@ -1152,7 +1181,7 @@ export function createProkersRoutes(
   });
 
   // 15B-A / 15B-B: Submit Task Progress Request (2-tab modal: Deskripsi Progres & Lampiran)
-  router.post('/:id/tasks/:taskId/progress-requests', async (c) => {
+  router.post('/:id/tasks/:taskId/progress-requests', requireUuidParam('taskId'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
     const taskId = c.req.param('taskId');
@@ -1263,7 +1292,7 @@ export function createProkersRoutes(
   });
 
   // Approve progress request (ACC ke Done / target_status)
-  router.post('/:id/progress-requests/:requestId/approve', async (c) => {
+  router.post('/:id/progress-requests/:requestId/approve', requireUuidParam('requestId'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
     const requestId = c.req.param('requestId');
@@ -1396,7 +1425,7 @@ export function createProkersRoutes(
   });
 
   // Hide / Unhide task (15G)
-  router.patch('/:id/tasks/:taskId/hide', async (c) => {
+  router.patch('/:id/tasks/:taskId/hide', requireUuidParam('taskId'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
     const taskId = c.req.param('taskId');
@@ -1481,7 +1510,7 @@ export function createProkersRoutes(
   });
 
   // 15L: Delete Kanban Task
-  router.delete('/:id/tasks/:taskId', async (c) => {
+  router.delete('/:id/tasks/:taskId', requireUuidParam('taskId'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
     const taskId = c.req.param('taskId');
@@ -1701,7 +1730,7 @@ export function createProkersRoutes(
   });
 
   // 15O: Delete Proker Permanen
-  router.delete('/:id', async (c) => {
+  router.delete('/:id', requireUuidParam('id'), async (c) => {
     const auth = c.get('auth');
     const prokerId = c.req.param('id');
 

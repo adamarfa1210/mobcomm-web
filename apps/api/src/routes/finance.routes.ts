@@ -3,7 +3,7 @@ import {
   CreateFinanceRequestInputSchema,
   RejectFinanceTransactionInputSchema,
 } from '@mobcomm/shared';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import {
@@ -16,6 +16,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 export function createFinanceRoutes(
@@ -313,6 +314,7 @@ export function createFinanceRoutes(
 
   router.patch(
     '/requests/:id/resubmit',
+    requireUuidParam('id'),
     requireJabatanPermission('kas.pengajuan', ['ALLOWED']),
     async (c) => {
       const auth = c.get('auth');
@@ -406,6 +408,7 @@ export function createFinanceRoutes(
 
   router.post(
     '/transactions/:id/approve',
+    requireUuidParam('id'),
     requireJabatanPermission('kas.asisten', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -442,8 +445,23 @@ export function createFinanceRoutes(
           approved_by: auth.assistant.id,
           approved_at: new Date(),
         })
-        .where(eq(financeTransactions.id, txId))
+        .where(
+          and(
+            eq(financeTransactions.id, txId),
+            eq(financeTransactions.status, 'Pending')
+          )
+        )
         .returning();
+
+      if (!updated) {
+        return c.json(
+          {
+            error: 'ALREADY_FINALIZED',
+            message: 'Transaksi sudah diproses oleh approver lain',
+          },
+          409
+        );
+      }
 
       await auditService.record({
         entity_type: 'finance_transaction',
@@ -459,6 +477,7 @@ export function createFinanceRoutes(
 
   router.post(
     '/transactions/:id/reject',
+    requireUuidParam('id'),
     requireJabatanPermission('kas.asisten', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -509,8 +528,23 @@ export function createFinanceRoutes(
           approved_by: auth.assistant.id,
           approved_at: new Date(),
         })
-        .where(eq(financeTransactions.id, txId))
+        .where(
+          and(
+            eq(financeTransactions.id, txId),
+            eq(financeTransactions.status, 'Pending')
+          )
+        )
         .returning();
+
+      if (!updated) {
+        return c.json(
+          {
+            error: 'ALREADY_FINALIZED',
+            message: 'Transaksi sudah diproses oleh approver lain',
+          },
+          409
+        );
+      }
 
       await auditService.record({
         entity_type: 'finance_transaction',

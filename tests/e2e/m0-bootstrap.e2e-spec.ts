@@ -1,8 +1,9 @@
-import { HealthResponseSchema } from '@mobcomm/shared';
+import { extractNimsFromXlsxBytes, HealthResponseSchema } from '@mobcomm/shared';
 import { sql } from 'drizzle-orm';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -200,5 +201,69 @@ describe('M0 — Bootstrap, DB, Storage & Health E2E (Real PostgreSQL)', () => {
 
     const traversalRes = await app.request('/uploads/../secret.webp', { method: 'GET' });
     expect(traversalRes.status).toBe(404);
+  });
+
+  it('BUG-009: extracts NIMs accurately from binary ZIP .xlsx worksheets and sharedStrings', async () => {
+    function buildMinimalZip(entries: Array<{ name: string; content: Buffer }>): Uint8Array {
+      const localParts: Buffer[] = [];
+      const cdParts: Buffer[] = [];
+      let offset = 0;
+
+      for (const entry of entries) {
+        const nameBuf = Buffer.from(entry.name, 'utf8');
+        const compressed = deflateRawSync(entry.content);
+
+        const localHeader = Buffer.alloc(30);
+        localHeader.writeUInt32LE(0x04034b50, 0);
+        localHeader.writeUInt16LE(20, 4);
+        localHeader.writeUInt16LE(8, 8);
+        localHeader.writeUInt32LE(compressed.length, 18);
+        localHeader.writeUInt32LE(entry.content.length, 22);
+        localHeader.writeUInt16LE(nameBuf.length, 26);
+        localParts.push(localHeader, nameBuf, compressed);
+
+        const cdHeader = Buffer.alloc(46);
+        cdHeader.writeUInt32LE(0x02014b50, 0);
+        cdHeader.writeUInt16LE(20, 4);
+        cdHeader.writeUInt16LE(20, 6);
+        cdHeader.writeUInt16LE(8, 10);
+        cdHeader.writeUInt32LE(compressed.length, 20);
+        cdHeader.writeUInt32LE(entry.content.length, 24);
+        cdHeader.writeUInt16LE(nameBuf.length, 28);
+        cdHeader.writeUInt32LE(offset, 42);
+        cdParts.push(cdHeader, nameBuf);
+
+        offset += localHeader.length + nameBuf.length + compressed.length;
+      }
+
+      const cdBuf = Buffer.concat(cdParts);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(entries.length, 8);
+      eocd.writeUInt16LE(entries.length, 10);
+      eocd.writeUInt32LE(cdBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+
+      return new Uint8Array(Buffer.concat([...localParts, cdBuf, eocd]));
+    }
+
+    const sharedStringsXml = Buffer.from(
+      '<sst><si><t>NIM Mahasiswa</t></si><si><t>1101250001</t></si></sst>',
+      'utf8'
+    );
+    const sheet1Xml = Buffer.from(
+      '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c></row><row r="3"><c r="A3"><v>1101250002</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>1101250003</t></is></c></row></sheetData></worksheet>',
+      'utf8'
+    );
+    const zipBytes = buildMinimalZip([
+      { name: 'xl/sharedStrings.xml', content: sharedStringsXml },
+      { name: 'xl/worksheets/sheet1.xml', content: sheet1Xml },
+    ]);
+
+    const nims = await extractNimsFromXlsxBytes(
+      zipBytes,
+      async (compressed) => new Uint8Array(inflateRawSync(compressed))
+    );
+    expect(nims).toEqual(['1101250001', '1101250002', '1101250003']);
   });
 });

@@ -46,6 +46,7 @@ describe('M5 — Dashboard Utama & Final Integration E2E (Real PostgreSQL)', () 
   beforeEach(async () => {
     await db.execute(sql`
       TRUNCATE TABLE
+        calendar_events,
         cms_items,
         cms_sections,
         news_articles,
@@ -241,6 +242,30 @@ describe('M5 — Dashboard Utama & Final Integration E2E (Real PostgreSQL)', () 
     expect(dashBefore.kpis.active_prokers_count).toBe(2);
     expect(dashBefore.active_prokers).toHaveLength(2);
     expect(dashBefore.upcoming_events.length).toBeGreaterThan(0);
+
+    // BUG-011: Dimas (kas.asisten = HIDDEN, reset_pw.acc = DENIED) must NOT see finance metrics or reset pending count on dashboard
+    const dimasDashRes = await app.request('/api/dashboard?range=SEMESTER', {
+      headers: { Cookie: dimasCookie },
+    });
+    expect(dimasDashRes.status).toBe(200);
+    const dimasDash = (await dimasDashRes.json()) as {
+      kpis: {
+        approved_cash_balance: number;
+        approved_kas_asisten: number;
+        surplus_amount: number;
+        pending_queues: {
+          finance_pending_count: number;
+          reset_password_pending_count: number;
+        };
+      };
+      monthly_cashflow: unknown[];
+    };
+    expect(dimasDash.kpis.approved_cash_balance).toBe(0);
+    expect(dimasDash.kpis.approved_kas_asisten).toBe(0);
+    expect(dimasDash.kpis.surplus_amount).toBe(0);
+    expect(dimasDash.kpis.pending_queues.finance_pending_count).toBe(0);
+    expect(dimasDash.kpis.pending_queues.reset_password_pending_count).toBe(0);
+    expect(dimasDash.monthly_cashflow).toHaveLength(0);
 
     // Pause Proker B -> must immediately disappear from Dashboard Utama (/)!
     const pauseBRes = await app.request(

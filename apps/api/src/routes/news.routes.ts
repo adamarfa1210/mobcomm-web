@@ -12,6 +12,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 function slugifyTitle(title: string): string {
@@ -31,6 +32,8 @@ export function createNewsRoutes(
   router.use('*', requireAuth(db));
 
   router.get('/', async (c) => {
+    const auth = c.get('auth');
+    const canManageNews = auth.permissions['berita.kelola'] === 'CRUD';
     const filter = (c.req.query('filter') ?? 'ALL').trim().toUpperCase();
 
     const rows = await db
@@ -45,6 +48,9 @@ export function createNewsRoutes(
 
     const filtered = rows
       .filter((art) => {
+        if (!canManageNews && !art.is_published) {
+          return false;
+        }
         if (filter === 'FEATURED') return art.is_featured;
         if (filter === 'INTERNAL') {
           return (
@@ -126,6 +132,7 @@ export function createNewsRoutes(
   // 15Y-A / 15Y-B: Update News Article
   router.patch(
     '/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('berita.kelola', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -144,6 +151,18 @@ export function createNewsRoutes(
         );
       }
 
+      const existing = await db
+        .select()
+        .from(newsArticles)
+        .where(eq(newsArticles.id, articleId));
+
+      if (!existing[0]) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Artikel berita tidak ditemukan' },
+          404
+        );
+      }
+
       const [updated] = await db
         .update(newsArticles)
         .set({
@@ -151,7 +170,9 @@ export function createNewsRoutes(
           category: parsed.data.category,
           content: parsed.data.content,
           cover_url:
-            parsed.data.cover_url !== undefined ? parsed.data.cover_url : null,
+            parsed.data.cover_url !== undefined
+              ? parsed.data.cover_url
+              : existing[0].cover_url,
           target_audience: parsed.data.target_audience,
           is_featured: parsed.data.is_featured,
           is_published: parsed.data.is_published,
@@ -159,19 +180,12 @@ export function createNewsRoutes(
         .where(eq(newsArticles.id, articleId))
         .returning();
 
-      if (!updated) {
-        return c.json(
-          { error: 'NOT_FOUND', message: 'Artikel berita tidak ditemukan' },
-          404
-        );
-      }
-
       await auditService.record({
         entity_type: 'news_article',
         entity_id: articleId,
         action: 'UPDATE_NEWS_ARTICLE',
         performed_by: auth.assistant.nim,
-        details: { title: updated.title },
+        details: { title: updated?.title ?? parsed.data.title },
       });
 
       return c.json({ article: updated }, 200);
@@ -181,6 +195,7 @@ export function createNewsRoutes(
   // 13: Reorder Priority (UP / DOWN)
   router.patch(
     '/:id/reorder',
+    requireUuidParam('id'),
     requireJabatanPermission('berita.kelola', ['CRUD']),
     async (c) => {
       const articleId = c.req.param('id');
@@ -194,49 +209,56 @@ export function createNewsRoutes(
         );
       }
 
-      const ordered = await db
-        .select()
-        .from(newsArticles)
-        .orderBy(asc(newsArticles.sort_order), desc(newsArticles.created_at));
+      const result = await db.transaction(async (tx) => {
+        const ordered = await tx
+          .select()
+          .from(newsArticles)
+          .orderBy(asc(newsArticles.sort_order), desc(newsArticles.created_at));
 
-      const currentIndex = ordered.findIndex((a) => a.id === articleId);
-      if (currentIndex === -1) {
+        const currentIndex = ordered.findIndex((a) => a.id === articleId);
+        if (currentIndex === -1) {
+          return { notFound: true as const };
+        }
+
+        const swapIndex =
+          parsed.data.direction === 'UP' ? currentIndex - 1 : currentIndex + 1;
+
+        if (swapIndex >= 0 && swapIndex < ordered.length) {
+          const nextOrder = [...ordered];
+          const currentItem = nextOrder[currentIndex]!;
+          nextOrder[currentIndex] = nextOrder[swapIndex]!;
+          nextOrder[swapIndex] = currentItem;
+
+          for (let idx = 0; idx < nextOrder.length; idx += 1) {
+            await tx
+              .update(newsArticles)
+              .set({ sort_order: idx + 1 })
+              .where(eq(newsArticles.id, nextOrder[idx]!.id));
+          }
+        }
+
+        const refreshed = await tx
+          .select()
+          .from(newsArticles)
+          .orderBy(asc(newsArticles.sort_order), desc(newsArticles.created_at));
+        return { notFound: false as const, articles: refreshed };
+      });
+
+      if (result.notFound) {
         return c.json(
           { error: 'NOT_FOUND', message: 'Artikel berita tidak ditemukan' },
           404
         );
       }
 
-      const swapIndex =
-        parsed.data.direction === 'UP' ? currentIndex - 1 : currentIndex + 1;
-
-      if (swapIndex >= 0 && swapIndex < ordered.length) {
-        const currentItem = ordered[currentIndex]!;
-        const swapItem = ordered[swapIndex]!;
-
-        await db
-          .update(newsArticles)
-          .set({ sort_order: swapItem.sort_order })
-          .where(eq(newsArticles.id, currentItem.id));
-
-        await db
-          .update(newsArticles)
-          .set({ sort_order: currentItem.sort_order })
-          .where(eq(newsArticles.id, swapItem.id));
-      }
-
-      const refreshed = await db
-        .select()
-        .from(newsArticles)
-        .orderBy(asc(newsArticles.sort_order), desc(newsArticles.created_at));
-
-      return c.json({ articles: refreshed }, 200);
+      return c.json({ articles: result.articles }, 200);
     }
   );
 
   // 15Z: Delete News Article
   router.delete(
     '/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('berita.kelola', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');

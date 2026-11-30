@@ -3,10 +3,10 @@ import type {
   UpdateGoogleCalendarConfigInput,
   UpsertCalendarEventInput,
 } from '@mobcomm/shared';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { getDb, type AppDatabase } from '../db/index.js';
-import { systemSettings } from '../db/schema.js';
+import { calendarEvents, systemSettings } from '../db/schema.js';
 
 export const GOOGLE_CALENDAR_SETTING_KEY = 'google_calendar_config';
 
@@ -71,10 +71,14 @@ export interface GoogleCalendarAdapter {
 }
 
 export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
+  private readonly db?: AppDatabase;
   private readonly storeByCalendarId = new Map<string, CalendarEventDto[]>();
 
-  constructor() {
-    this.seedCalendar('mobcomm-lab-2026@telkomuniversity.ac.id');
+  constructor(db?: AppDatabase) {
+    this.db = db;
+    if (!db) {
+      this.seedCalendar('mobcomm-lab-2026@telkomuniversity.ac.id');
+    }
   }
 
   private seedCalendar(calendarId: string): CalendarEventDto[] {
@@ -116,6 +120,22 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
   }
 
   async listEvents(config: GoogleCalendarConfig): Promise<CalendarEventDto[]> {
+    if (this.db) {
+      const rows = await this.db
+        .select()
+        .from(calendarEvents)
+        .where(eq(calendarEvents.calendar_id, config.calendar_id))
+        .orderBy(asc(calendarEvents.start_date), asc(calendarEvents.created_at));
+      return rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        description: r.description,
+        location: r.location,
+        start_date: r.start_date,
+        end_date: r.end_date,
+        category: r.category,
+      }));
+    }
     const events = this.seedCalendar(config.calendar_id);
     return [...events].sort((a, b) => a.start_date.localeCompare(b.start_date));
   }
@@ -124,6 +144,30 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
     config: GoogleCalendarConfig,
     input: UpsertCalendarEventInput
   ): Promise<CalendarEventDto> {
+    if (this.db) {
+      const [created] = await this.db
+        .insert(calendarEvents)
+        .values({
+          id: `gcal-${crypto.randomUUID().slice(0, 8)}`,
+          calendar_id: config.calendar_id,
+          title: input.title,
+          description: input.description ?? null,
+          location: input.location ?? 'Lab Mobcomm',
+          start_date: input.start_date,
+          end_date: input.end_date,
+          category: input.category ?? 'Agenda Lab',
+        })
+        .returning();
+      return {
+        id: created!.id,
+        title: created!.title,
+        description: created!.description,
+        location: created!.location,
+        start_date: created!.start_date,
+        end_date: created!.end_date,
+        category: created!.category,
+      };
+    }
     const events = this.seedCalendar(config.calendar_id);
     const created: CalendarEventDto = {
       id: `gcal-${crypto.randomUUID().slice(0, 8)}`,
@@ -143,6 +187,35 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
     eventId: string,
     input: UpsertCalendarEventInput
   ): Promise<CalendarEventDto | null> {
+    if (this.db) {
+      const [updated] = await this.db
+        .update(calendarEvents)
+        .set({
+          title: input.title,
+          description: input.description ?? null,
+          location: input.location ?? 'Lab Mobcomm',
+          start_date: input.start_date,
+          end_date: input.end_date,
+          category: input.category ?? 'Agenda Lab',
+        })
+        .where(
+          and(
+            eq(calendarEvents.id, eventId),
+            eq(calendarEvents.calendar_id, config.calendar_id)
+          )
+        )
+        .returning();
+      if (!updated) return null;
+      return {
+        id: updated.id,
+        title: updated.title,
+        description: updated.description,
+        location: updated.location,
+        start_date: updated.start_date,
+        end_date: updated.end_date,
+        category: updated.category,
+      };
+    }
     const events = this.seedCalendar(config.calendar_id);
     const idx = events.findIndex((e) => e.id === eventId);
     if (idx === -1) {
@@ -165,6 +238,18 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
     config: GoogleCalendarConfig,
     eventId: string
   ): Promise<boolean> {
+    if (this.db) {
+      const deleted = await this.db
+        .delete(calendarEvents)
+        .where(
+          and(
+            eq(calendarEvents.id, eventId),
+            eq(calendarEvents.calendar_id, config.calendar_id)
+          )
+        )
+        .returning({ id: calendarEvents.id });
+      return deleted.length > 0;
+    }
     const events = this.seedCalendar(config.calendar_id);
     const idx = events.findIndex((e) => e.id === eventId);
     if (idx === -1) {
@@ -181,7 +266,7 @@ export class GoogleCalendarService {
 
   constructor(
     dbInstance: AppDatabase = getDb(),
-    adapter: GoogleCalendarAdapter = new HybridGoogleCalendarAdapter()
+    adapter: GoogleCalendarAdapter = new HybridGoogleCalendarAdapter(dbInstance)
   ) {
     this.db = dbInstance;
     this.adapter = adapter;

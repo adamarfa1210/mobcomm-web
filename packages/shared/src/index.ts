@@ -636,3 +636,5 @@ export const ERP_SIDEBAR_ITEMS: readonly ErpNavItem[] = [
 export function resolveNavHref(item: Pick<ErpNavItem, 'href' | 'deferred'>): string {
   return item.deferred ? '/coming-soon' : item.href;
 }
+
+export * from './xlsx-nim.js';

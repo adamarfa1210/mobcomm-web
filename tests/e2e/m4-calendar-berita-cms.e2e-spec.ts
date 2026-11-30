@@ -8,7 +8,7 @@ import {
   seedDefaultRbacAndUsers,
   type AppDatabase,
 } from '../../apps/api/src/db/index.js';
-import { systemSettings } from '../../apps/api/src/db/schema.js';
+import { newsArticles, systemSettings } from '../../apps/api/src/db/schema.js';
 import { SlidingWindowRateLimiter } from '../../apps/api/src/middleware/rate-limit.js';
 import {
   GoogleCalendarService,
@@ -47,6 +47,7 @@ describe('M4 — Google Calendar, Berita & Profile CMS E2E (Real PostgreSQL)', (
   beforeEach(async () => {
     await db.execute(sql`
       TRUNCATE TABLE
+        calendar_events,
         cms_items,
         cms_sections,
         news_articles,
@@ -335,5 +336,142 @@ describe('M4 — Google Calendar, Berita & Profile CMS E2E (Real PostgreSQL)', (
       '/uploads/cms-banners/hero-16x9.webp'
     );
     expect(pubCmsJson.sections[0]?.items).toHaveLength(1);
+  });
+
+  it('Scenario 4: Regression BUG-004 (Calendar PostgreSQL persistence), BUG-011 (Draft news hidden), BUG-012 (UUID 400 & CMS 404), BUG-013 (Cover & Reorder)', async () => {
+    const persistentService = new GoogleCalendarService(db);
+    const app = createApp({ db, rateLimiter, calendarService: persistentService });
+
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+
+    // BUG-004: Event created with default PostgreSQL-backed GoogleCalendarService survives fresh service instance
+    const createCalRes = await app.request('/api/calendar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        title: 'Workshop Persistensi Postgres',
+        start_date: '2026-12-27',
+        end_date: '2026-12-27',
+      }),
+    });
+    expect(createCalRes.status).toBe(201);
+
+    const restartedService = new GoogleCalendarService(db);
+    const afterRestart = await restartedService.listEvents();
+    expect(
+      afterRestart.events.some((e) => e.title === 'Workshop Persistensi Postgres')
+    ).toBe(true);
+
+    // BUG-011: Draft article (is_published = false) visible to CRUD editor, hidden from VIEW_ONLY reader
+    const draftRes = await app.request('/api/news', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        title: 'Artikel Draft Rahasia',
+        category: 'Pengumuman',
+        content: 'Konten draft ini belum boleh dibaca asisten non-editor.',
+        cover_url: '/uploads/news-covers/keep-cover.webp',
+        target_audience: 'INTERNAL',
+        is_featured: false,
+        is_published: false,
+      }),
+    });
+    expect(draftRes.status).toBe(201);
+    const draftArt = (
+      (await draftRes.json()) as { article: { id: string; cover_url: string } }
+    ).article;
+
+    const koorNewsRes = await app.request('/api/news', {
+      headers: { Cookie: koorCookie },
+    });
+    const koorNews = (
+      (await koorNewsRes.json()) as { articles: Array<{ id: string }> }
+    ).articles;
+    expect(koorNews.some((a) => a.id === draftArt.id)).toBe(true);
+
+    const dimasNewsRes = await app.request('/api/news', {
+      headers: { Cookie: dimasCookie },
+    });
+    const dimasNews = (
+      (await dimasNewsRes.json()) as { articles: Array<{ id: string }> }
+    ).articles;
+    expect(dimasNews.some((a) => a.id === draftArt.id)).toBe(false);
+
+    // BUG-013: PATCH without cover_url preserves existing cover_url
+    const patchNoCoverRes = await app.request(`/api/news/${draftArt.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        title: 'Artikel Draft Rahasia Updated',
+        category: 'Pengumuman',
+        content: 'Konten draft diperbarui tanpa menghapus cover.',
+        target_audience: 'INTERNAL',
+        is_featured: false,
+        is_published: true,
+      }),
+    });
+    expect(patchNoCoverRes.status).toBe(200);
+    const patchedArt = (
+      (await patchNoCoverRes.json()) as { article: { cover_url: string | null } }
+    ).article;
+    expect(patchedArt.cover_url).toBe('/uploads/news-covers/keep-cover.webp');
+
+    // BUG-013: Reorder works even when two articles share equal sort_order
+    const secondRes = await app.request('/api/news', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        title: 'Artikel Kedua Untuk Reorder',
+        category: 'Pengumuman',
+        content: 'Artikel kedua menguji pertukaran urutan saat sort_order sama.',
+        target_audience: 'INTERNAL',
+        is_featured: false,
+        is_published: true,
+      }),
+    });
+    const secondArt = (
+      (await secondRes.json()) as { article: { id: string } }
+    ).article;
+    await db.update(newsArticles).set({ sort_order: 1 });
+
+    const listBeforeReorderRes = await app.request('/api/news', {
+      headers: { Cookie: koorCookie },
+    });
+    const listBeforeReorder = (
+      (await listBeforeReorderRes.json()) as { articles: Array<{ id: string }> }
+    ).articles;
+    const secondIdAtBottom = listBeforeReorder[1]!.id;
+
+    const reorderEqualRes = await app.request(
+      `/api/news/${secondIdAtBottom}/reorder`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+        body: JSON.stringify({ direction: 'UP' }),
+      }
+    );
+    expect(reorderEqualRes.status).toBe(200);
+    const listAfterReorder = (
+      (await reorderEqualRes.json()) as { articles: Array<{ id: string }> }
+    ).articles;
+    expect(listAfterReorder[0]?.id).toBe(secondIdAtBottom);
+    expect(secondArt.id).toBeTruthy();
+
+    // BUG-012: Unvalidated UUID returns 400 (not 500) & nonexistent CMS item delete returns 404
+    const badUuidRes = await app.request('/api/news/not-a-valid-uuid', {
+      method: 'DELETE',
+      headers: { Cookie: koorCookie },
+    });
+    expect(badUuidRes.status).toBe(400);
+
+    const missingCmsRes = await app.request(
+      '/api/cms/items/00000000-0000-0000-0000-000000000000',
+      {
+        method: 'DELETE',
+        headers: { Cookie: koorCookie },
+      }
+    );
+    expect(missingCmsRes.status).toBe(404);
   });
 });

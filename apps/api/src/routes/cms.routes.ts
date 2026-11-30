@@ -11,6 +11,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 export function createCmsRoutes(
@@ -158,10 +159,28 @@ export function createCmsRoutes(
 
   router.delete(
     '/items/:itemId',
+    requireUuidParam('itemId'),
     requireJabatanPermission('cms.manage', ['CRUD']),
     async (c) => {
+      const auth = c.get('auth');
       const itemId = c.req.param('itemId');
-      await db.delete(cmsItems).where(eq(cmsItems.id, itemId));
+      const deleted = await db
+        .delete(cmsItems)
+        .where(eq(cmsItems.id, itemId))
+        .returning();
+      if (!deleted[0]) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Item CMS tidak ditemukan' },
+          404
+        );
+      }
+      await auditService.record({
+        entity_type: 'cms_item',
+        entity_id: itemId,
+        action: 'DELETE_CMS_ITEM',
+        performed_by: auth.assistant.nim,
+        details: { title: deleted[0].title },
+      });
       return c.json({ status: 'deleted' }, 200);
     }
   );

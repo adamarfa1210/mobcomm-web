@@ -17,6 +17,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 export function createAssistantsRoutes(
@@ -271,6 +272,7 @@ export function createAssistantsRoutes(
 
   router.patch(
     '/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('master.asisten', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -375,6 +377,7 @@ export function createAssistantsRoutes(
 
   router.delete(
     '/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('master.asisten', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');

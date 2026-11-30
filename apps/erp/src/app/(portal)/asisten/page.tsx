@@ -19,6 +19,7 @@ import { Dropzone } from '@/components/ui/dropzone';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
 import type { UnderlineTabItem } from '@/components/ui/underline-tabs';
+import { extractNimsFromFile } from '@/lib/import-nim-parser';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface JabatanOption {
@@ -186,20 +187,33 @@ export default function MasterAsistenPage() {
     );
   }, [pasteNimsText]);
 
-  function handleDropzoneFileSelect(file: File | null) {
+  async function handleDropzoneFileSelect(file: File | null) {
     if (!file) {
       setUploadedFileName('');
       setUploadedNims([]);
       return;
     }
     setUploadedFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = typeof reader.result === 'string' ? reader.result : '';
-      const matches = content.match(/\b\d{6,15}\b/g) ?? [];
-      setUploadedNims(Array.from(new Set(matches)));
-    };
-    reader.readAsText(file);
+    setFeedback(null);
+    try {
+      const extracted = await extractNimsFromFile(file);
+      setUploadedNims(extracted);
+      if (extracted.length === 0) {
+        setFeedback({
+          type: 'error',
+          text: 'Tidak ada NIM valid (6–15 digit) yang ditemukan di dalam file.',
+        });
+      }
+    } catch (err) {
+      setUploadedNims([]);
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal membaca file daftar NIM',
+      });
+    }
   }
 
   async function handleBulkImport() {

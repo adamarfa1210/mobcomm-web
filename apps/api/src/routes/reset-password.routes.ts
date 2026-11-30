@@ -1,6 +1,6 @@
 import { RejectPasswordResetInputSchema } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import {
@@ -14,6 +14,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 export function createResetPasswordRoutes(
@@ -75,7 +76,7 @@ export function createResetPasswordRoutes(
     return c.json({ requests }, 200);
   });
 
-  router.post('/:id/approve', async (c) => {
+  router.post('/:id/approve', requireUuidParam('id'), async (c) => {
     const auth = c.get('auth');
     const requestId = c.req.param('id');
 
@@ -111,28 +112,51 @@ export function createResetPasswordRoutes(
 
     const resetPasswordHash = await bcrypt.hash(found.assistant.nim, 10);
 
-    await db
-      .update(assistants)
-      .set({
-        password_hash: resetPasswordHash,
-        profile_completed: false,
-        updated_at: new Date(),
-      })
-      .where(eq(assistants.id, found.assistant.id));
+    const updatedRequest = await db.transaction(async (tx) => {
+      const [claimed] = await tx
+        .update(passwordResetRequests)
+        .set({
+          status: 'APPROVED',
+          reviewed_by: auth.assistant.id,
+        })
+        .where(
+          and(
+            eq(passwordResetRequests.id, requestId),
+            eq(passwordResetRequests.status, 'PENDING')
+          )
+        )
+        .returning();
 
-    await db
-      .update(sessions)
-      .set({ revoked_at: new Date() })
-      .where(eq(sessions.assistant_id, found.assistant.id));
+      if (!claimed) {
+        return null;
+      }
 
-    const [updatedRequest] = await db
-      .update(passwordResetRequests)
-      .set({
-        status: 'APPROVED',
-        reviewed_by: auth.assistant.id,
-      })
-      .where(eq(passwordResetRequests.id, requestId))
-      .returning();
+      await tx
+        .update(assistants)
+        .set({
+          password_hash: resetPasswordHash,
+          profile_completed: false,
+          updated_at: new Date(),
+        })
+        .where(eq(assistants.id, found.assistant.id));
+
+      await tx
+        .update(sessions)
+        .set({ revoked_at: new Date() })
+        .where(eq(sessions.assistant_id, found.assistant.id));
+
+      return claimed;
+    });
+
+    if (!updatedRequest) {
+      return c.json(
+        {
+          error: 'ALREADY_PROCESSED',
+          message: 'Pengajuan reset password ini sudah diproses sebelumnya',
+        },
+        409
+      );
+    }
 
     await auditService.record({
       entity_type: 'password_reset_request',
@@ -145,7 +169,7 @@ export function createResetPasswordRoutes(
     return c.json({ request: updatedRequest }, 200);
   });
 
-  router.post('/:id/reject', async (c) => {
+  router.post('/:id/reject', requireUuidParam('id'), async (c) => {
     const auth = c.get('auth');
     const requestId = c.req.param('id');
     const body = await c.req.json().catch(() => null);
@@ -192,8 +216,23 @@ export function createResetPasswordRoutes(
         rejection_note: parsed.data.rejection_note,
         reviewed_by: auth.assistant.id,
       })
-      .where(eq(passwordResetRequests.id, requestId))
+      .where(
+        and(
+          eq(passwordResetRequests.id, requestId),
+          eq(passwordResetRequests.status, 'PENDING')
+        )
+      )
       .returning();
+
+    if (!updatedRequest) {
+      return c.json(
+        {
+          error: 'ALREADY_PROCESSED',
+          message: 'Pengajuan reset password ini sudah diproses sebelumnya',
+        },
+        409
+      );
+    }
 
     await auditService.record({
       entity_type: 'password_reset_request',

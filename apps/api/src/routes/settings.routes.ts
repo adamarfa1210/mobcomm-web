@@ -22,6 +22,7 @@ import {
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 export function createSettingsRoutes(
@@ -140,6 +141,7 @@ export function createSettingsRoutes(
 
   router.patch(
     '/jabatan/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('master.jabatan', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -209,6 +211,7 @@ export function createSettingsRoutes(
 
   router.delete(
     '/jabatan/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('master.jabatan', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -345,6 +348,7 @@ export function createSettingsRoutes(
 
   router.patch(
     '/divisions/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('master.jabatan', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');
@@ -413,6 +417,7 @@ export function createSettingsRoutes(
 
   router.delete(
     '/divisions/:id',
+    requireUuidParam('id'),
     requireJabatanPermission('master.jabatan', ['CRUD']),
     async (c) => {
       const auth = c.get('auth');

@@ -355,7 +355,7 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
     const divSponsorId = divisions[1]!.id;
 
     // Assign Nabila as Staff Divisi of Divisi Acara
-    await app.request(`/api/prokers/${prokerId}/members`, {
+    const nabilaMemberRes = await app.request(`/api/prokers/${prokerId}/members`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
       body: JSON.stringify({
@@ -364,6 +364,9 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
         proker_division_id: divAcaraId,
       }),
     });
+    const nabilaMemberId = (
+      (await nabilaMemberRes.json()) as { member: { id: string } }
+    ).member.id;
 
     // Dimas (Penanggung Jawab) creates 2 tasks in Divisi Acara and 1 task in Divisi Sponsor
     const t1Res = await app.request(`/api/prokers/${prokerId}/tasks`, {
@@ -417,9 +420,18 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
     expect(nabilaViewRes.status).toBe(200);
     const nabilaView = (await nabilaViewRes.json()) as {
       tasks: Array<{ id: string; title: string }>;
+      progress_by_division: Array<{
+        division: { id: string };
+        tasks: Array<{ id: string }>;
+      }>;
     };
     expect(nabilaView.tasks).toHaveLength(1);
     expect(nabilaView.tasks[0]?.id).toBe(taskAcara1Id);
+    // BUG-011: Other division's tasks must not leak in progress_by_division[].tasks
+    const sponsorProg = nabilaView.progress_by_division.find(
+      (p) => p.division.id === divSponsorId
+    );
+    expect(sponsorProg?.tasks).toHaveLength(0);
 
     // Nabila tries direct status update -> 403 Forbidden (must submit progress approval)
     const directDenied = await app.request(
@@ -489,6 +501,22 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
       }
     );
     expect(pausedMutationRes.status).toBe(409);
+
+    // BUG-013: Removing committee member while PAUSED is also rejected with 409 Conflict
+    const pausedMemberDeleteRes = await app.request(
+      `/api/prokers/${prokerId}/members/${nabilaMemberId}`,
+      {
+        method: 'DELETE',
+        headers: { Cookie: dimasCookie },
+      }
+    );
+    expect(pausedMemberDeleteRes.status).toBe(409);
+
+    // BUG-012: Invalid UUID param returns 400 INVALID_ID (never 500)
+    const invalidUuidRes = await app.request('/api/prokers/not-a-uuid', {
+      headers: { Cookie: dimasCookie },
+    });
+    expect(invalidUuidRes.status).toBe(400);
   });
 
   it('Scenario 4: Regression BUG-001 (cross-division & cross-proker IDOR) and BUG-003 (re-setup guard 409)', async () => {
