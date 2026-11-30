@@ -5,6 +5,7 @@ import {
 import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { AppDatabase } from '../db/index.js';
 import { assistants } from '../db/schema.js';
 import { requireAuth, type AuthenticatedContext } from '../middleware/auth.js';
@@ -83,6 +84,55 @@ export function createProfileRoutes(
       entity_type: 'assistant',
       entity_id: auth.assistant.id,
       action: 'UPDATE_MY_PROFILE',
+      performed_by: auth.assistant.nim,
+    });
+
+    return c.json(
+      {
+        user: {
+          ...updated,
+          jabatan: {
+            id: auth.jabatan.id,
+            name: auth.jabatan.name,
+          },
+        },
+      },
+      200
+    );
+  });
+
+  const UpdateMyAvatarInputSchema = z.object({
+    avatar_url: z.string().trim().min(1).nullable(),
+  });
+
+  router.patch('/avatar', async (c) => {
+    const auth = c.get('auth');
+    const body = await c.req.json().catch(() => null);
+    const parsed = UpdateMyAvatarInputSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'VALIDATION_ERROR',
+          message: 'URL avatar tidak valid',
+        },
+        400
+      );
+    }
+
+    const [updated] = await db
+      .update(assistants)
+      .set({
+        avatar_url: parsed.data.avatar_url,
+        updated_at: new Date(),
+      })
+      .where(eq(assistants.id, auth.assistant.id))
+      .returning();
+
+    await auditService.record({
+      entity_type: 'assistant',
+      entity_id: auth.assistant.id,
+      action: 'UPDATE_MY_AVATAR',
       performed_by: auth.assistant.nim,
     });
 

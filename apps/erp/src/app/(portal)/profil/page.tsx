@@ -33,13 +33,13 @@ export default function ProfilSayaPage() {
   const { user, refreshAuth } = useAuth();
   const [activeTab, setActiveTab] = useState<string>('biodata');
 
-  const [fullName, setFullName] = useState('Adam Arfa Sidqi');
-  const [nickname, setNickname] = useState('Adam');
-  const [birthDate, setBirthDate] = useState('2003-05-14');
-  const [prodi, setProdi] = useState('S1 Teknik Telekomunikasi');
-  const [angkatan, setAngkatan] = useState('2022');
-  const [whatsappNumber, setWhatsappNumber] = useState('081288990011');
-  const [instagram, setInstagram] = useState('@adamarfa');
+  const [fullName, setFullName] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [prodi, setProdi] = useState('');
+  const [angkatan, setAngkatan] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [instagram, setInstagram] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -182,24 +182,29 @@ export default function ProfilSayaPage() {
       }
 
       const newUrl = uploadData.media.publicUrl;
-      setAvatarUrl(newUrl);
 
-      await fetch('/api/profile/biodata', {
+      const patchRes = await fetch('/api/profile/avatar', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          full_name: fullName.trim() || 'Adam Arfa Sidqi',
-          nickname: nickname.trim() || 'Adam',
-          birth_date: birthDate.trim() || '2003-05-14',
-          prodi: prodi.trim() || 'S1 Teknik Telekomunikasi',
-          angkatan: angkatan.trim() || '2022',
-          whatsapp_number: whatsappNumber.trim() || '081288990011',
-          instagram: instagram.trim() || '@adamarfa',
           avatar_url: newUrl,
         }),
       });
 
+      const patchData = (await patchRes.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+
+      if (!patchRes.ok) {
+        setFeedback({
+          type: 'error',
+          text: patchData?.message ?? 'Gagal menyimpan foto profil',
+        });
+        return;
+      }
+
+      setAvatarUrl(newUrl);
       setAvatarModalOpen(false);
       setSelectedAvatarFile(null);
       setFeedback({
@@ -212,7 +217,7 @@ export default function ProfilSayaPage() {
     }
   }
 
-  const displayNim = user?.nim ?? '1101210001';
+  const displayNim = user?.nim ?? '—';
   const displayJabatan = user?.jabatan.name ?? 'Koordinator Lab';
 
   return (

@@ -425,4 +425,108 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
     expect(summaryAfter.summary.total_income).toBe(500000);
     expect(summaryAfter.summary.total_expense).toBe(200000);
   });
+
+  it('Scenario 4: Regression BUG-002 (GET /api/finance/requests scoped to requester & resubmit forbids non-owner with 403)', async () => {
+    const app = createApp({ db, rateLimiter, mediaService });
+
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+    const bendaharaCookie = await loginCookie(app, '1101210088', 'Password123!');
+
+    // Bendahara records a direct Approved transaction
+    const directRes = await app.request('/api/finance/transactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: bendaharaCookie,
+      },
+      body: JSON.stringify({
+        type: 'IN',
+        category: 'Kas Asisten',
+        source_or_target: 'Catatan Langsung Bendahara',
+        amount: 300000,
+        status: 'Approved',
+      }),
+    });
+    expect(directRes.status).toBe(201);
+
+    // Koor (Adam) creates a finance request
+    const koorReqRes = await app.request('/api/finance/requests', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        category: 'Pengeluaran Lab',
+        source_or_target: 'Pengajuan Pribadi Koordinator',
+        amount: 120000,
+      }),
+    });
+    expect(koorReqRes.status).toBe(201);
+
+    // Dimas creates his own finance request
+    const dimasReqRes = await app.request('/api/finance/requests', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: dimasCookie,
+      },
+      body: JSON.stringify({
+        category: 'Pengeluaran Lab',
+        source_or_target: 'Pengajuan Pribadi Dimas',
+        amount: 90000,
+      }),
+    });
+    expect(dimasReqRes.status).toBe(201);
+    const dimasTxId = (
+      (await dimasReqRes.json()) as { transaction: { id: string } }
+    ).transaction.id;
+
+    // Dimas fetches GET /api/finance/requests -> MUST see ONLY Dimas's own request
+    const dimasListRes = await app.request('/api/finance/requests', {
+      headers: { Cookie: dimasCookie },
+    });
+    expect(dimasListRes.status).toBe(200);
+    const dimasList = (
+      (await dimasListRes.json()) as {
+        requests: Array<{ id: string; source_or_target: string }>;
+      }
+    ).requests;
+    expect(dimasList).toHaveLength(1);
+    expect(dimasList[0]?.id).toBe(dimasTxId);
+    expect(dimasList[0]?.source_or_target).toBe('Pengajuan Pribadi Dimas');
+
+    // Bendahara rejects Dimas's request
+    const rejectRes = await app.request(
+      `/api/finance/transactions/${dimasTxId}/reject`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: bendaharaCookie,
+        },
+        body: JSON.stringify({ rejection_note: 'Lampirkan nota asli' }),
+      }
+    );
+    expect(rejectRes.status).toBe(200);
+
+    // Koor (non-owner) attempts to resubmit Dimas's rejected request -> 403 Forbidden
+    const hijackedResubmit = await app.request(
+      `/api/finance/requests/${dimasTxId}/resubmit`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: koorCookie,
+        },
+        body: JSON.stringify({
+          category: 'Pengeluaran Lab',
+          source_or_target: 'Hijacked Nominal',
+          amount: 9999999,
+        }),
+      }
+    );
+    expect(hijackedResubmit.status).toBe(403);
+  });
 });

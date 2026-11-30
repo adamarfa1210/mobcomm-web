@@ -234,10 +234,14 @@ export function createFinanceRoutes(
     '/requests',
     requireJabatanPermission('kas.pengajuan', ['ALLOWED']),
     async (c) => {
+      const auth = c.get('auth');
       const statusFilter = (c.req.query('status') ?? '').trim();
       const enriched = await enrichTransactions();
 
       const filtered = enriched.filter((tx) => {
+        if (tx.requested_by !== auth.assistant.id) {
+          return false;
+        }
         if (statusFilter && statusFilter !== 'ALL' && tx.status !== statusFilter) {
           return false;
         }
@@ -338,6 +342,16 @@ export function createFinanceRoutes(
         return c.json(
           { error: 'NOT_FOUND', message: 'Transaksi tidak ditemukan' },
           404
+        );
+      }
+
+      if (found.requested_by !== auth.assistant.id) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Anda hanya dapat mengajukan ulang pengajuan milik Anda sendiri',
+          },
+          403
         );
       }
 

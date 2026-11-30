@@ -502,6 +502,43 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       }),
     });
     expect(profileRes.status).toBe(200);
+
+    // BUG-005 regression: PATCH /api/profile/avatar updates ONLY avatar_url without touching biodata
+    const avatarOnlyRes = await app.request('/api/profile/avatar', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        avatar_url: '/uploads/avatars/avatar-only-check.webp',
+      }),
+    });
+    expect(avatarOnlyRes.status).toBe(200);
+    const avatarOnlyJson = (await avatarOnlyRes.json()) as {
+      user: {
+        full_name: string;
+        nickname: string;
+        instagram: string;
+        avatar_url: string;
+      };
+    };
+    expect(avatarOnlyJson.user.avatar_url).toBe(
+      '/uploads/avatars/avatar-only-check.webp'
+    );
+    expect(avatarOnlyJson.user.full_name).toBe('Adam Arfa Sidqi');
+    expect(avatarOnlyJson.user.nickname).toBe('Adam');
+    expect(avatarOnlyJson.user.instagram).toBe('@adamarfa');
+
+    const badAvatarRes = await app.request('/api/profile/avatar', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({ avatar_url: '' }),
+    });
+    expect(badAvatarRes.status).toBe(400);
   });
 
   it('Scenario 6: Master Divisi CRUD (403, 409) & Assistant Division Assignment Rules (Import optional vs Kelola required for Kepala/Staff Divisi, null for Inti)', async () => {

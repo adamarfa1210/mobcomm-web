@@ -123,6 +123,16 @@ export function createProkersRoutes(
     };
   }
 
+  function isDivisionRestrictedOutOfScope(
+    access: Awaited<ReturnType<typeof resolveMemberAccess>>,
+    targetDivisionId: string
+  ): boolean {
+    return (
+      access.kanbanAccess === 'MANAGE_DIVISION_TASKS' &&
+      access.member?.proker_division_id !== targetDivisionId
+    );
+  }
+
   router.get('/', async (c) => {
     const statusFilter = (c.req.query('status') ?? '').trim().toUpperCase();
 
@@ -287,6 +297,17 @@ export function createProkersRoutes(
       );
     }
 
+    if (proker.status !== 'PERLU_DILENGKAPI') {
+      return c.json(
+        {
+          error: 'INVALID_STATE',
+          message:
+            'Setup awal proker hanya dapat dilakukan saat status PERLU_DILENGKAPI',
+        },
+        409
+      );
+    }
+
     const body = await c.req.json().catch(() => null);
     const parsed = SetupProkerInputSchema.safeParse(body);
 
@@ -302,72 +323,78 @@ export function createProkersRoutes(
       );
     }
 
-    const [updatedProker] = await db
-      .update(prokers)
-      .set({
-        name: parsed.data.name,
-        description: parsed.data.description ?? null,
-        cover_image_url: parsed.data.cover_image_url ?? null,
-        start_date: parsed.data.start_date,
-        end_date: parsed.data.end_date,
-        status: 'BERJALAN',
-      })
-      .where(eq(prokers.id, prokerId))
-      .returning();
+    const { updatedProker, insertedDivisions } = await db.transaction(
+      async (tx) => {
+        const [updated] = await tx
+          .update(prokers)
+          .set({
+            name: parsed.data.name,
+            description: parsed.data.description ?? null,
+            cover_image_url: parsed.data.cover_image_url ?? null,
+            start_date: parsed.data.start_date,
+            end_date: parsed.data.end_date,
+            status: 'BERJALAN',
+          })
+          .where(eq(prokers.id, prokerId))
+          .returning();
 
-    await db
-      .delete(prokerDivisions)
-      .where(eq(prokerDivisions.proker_id, prokerId));
+        await tx
+          .delete(prokerDivisions)
+          .where(eq(prokerDivisions.proker_id, prokerId));
 
-    const insertedDivisions = [];
-    for (const div of parsed.data.divisions) {
-      const [createdDiv] = await db
-        .insert(prokerDivisions)
-        .values({
-          proker_id: prokerId,
-          name: div.name,
-          color: div.color,
-        })
-        .returning();
-      if (createdDiv) {
-        insertedDivisions.push(createdDiv);
+        const divs = [];
+        for (const div of parsed.data.divisions) {
+          const [createdDiv] = await tx
+            .insert(prokerDivisions)
+            .values({
+              proker_id: prokerId,
+              name: div.name,
+              color: div.color,
+            })
+            .returning();
+          if (createdDiv) {
+            divs.push(createdDiv);
+          }
+        }
+
+        // Ensure lead assistant is Penanggung Jawab without division
+        await tx
+          .insert(prokerMembers)
+          .values({
+            proker_id: prokerId,
+            assistant_id: proker.lead_assistant_id,
+            proker_role: 'Penanggung Jawab',
+            proker_division_id: null,
+          })
+          .onConflictDoUpdate({
+            target: [prokerMembers.proker_id, prokerMembers.assistant_id],
+            set: {
+              proker_role: 'Penanggung Jawab',
+              proker_division_id: null,
+            },
+          });
+
+        // Add selected committee members by name only with initial status Belum Diatur (null role)
+        for (const memberAssistantId of parsed.data.member_assistant_ids) {
+          if (memberAssistantId === proker.lead_assistant_id) {
+            continue;
+          }
+          await tx
+            .insert(prokerMembers)
+            .values({
+              proker_id: prokerId,
+              assistant_id: memberAssistantId,
+              proker_role: null,
+              proker_division_id: null,
+            })
+            .onConflictDoNothing({
+              target: [prokerMembers.proker_id, prokerMembers.assistant_id],
+            });
+        }
+
+        return { updatedProker: updated, insertedDivisions: divs };
       }
-    }
-
-    // Ensure lead assistant is Penanggung Jawab without division
-    await db
-      .insert(prokerMembers)
-      .values({
-        proker_id: prokerId,
-        assistant_id: proker.lead_assistant_id,
-        proker_role: 'Penanggung Jawab',
-        proker_division_id: null,
-      })
-      .onConflictDoUpdate({
-        target: [prokerMembers.proker_id, prokerMembers.assistant_id],
-        set: {
-          proker_role: 'Penanggung Jawab',
-          proker_division_id: null,
-        },
-      });
-
-    // Add selected committee members by name only with initial status Belum Diatur (null role)
-    for (const memberAssistantId of parsed.data.member_assistant_ids) {
-      if (memberAssistantId === proker.lead_assistant_id) {
-        continue;
-      }
-      await db
-        .insert(prokerMembers)
-        .values({
-          proker_id: prokerId,
-          assistant_id: memberAssistantId,
-          proker_role: null,
-          proker_division_id: null,
-        })
-        .onConflictDoNothing({
-          target: [prokerMembers.proker_id, prokerMembers.assistant_id],
-        });
-    }
+    );
 
     await auditService.record({
       entity_type: 'proker',
@@ -899,8 +926,7 @@ export function createProkersRoutes(
     }
 
     if (
-      access.kanbanAccess === 'MANAGE_DIVISION_TASKS' &&
-      access.member?.proker_division_id !== parsed.data.target_division_id
+      isDivisionRestrictedOutOfScope(access, parsed.data.target_division_id)
     ) {
       return c.json(
         {
@@ -999,6 +1025,28 @@ export function createProkersRoutes(
       );
     }
 
+    const existingRows = await db
+      .select()
+      .from(prokerTasks)
+      .where(
+        and(eq(prokerTasks.id, taskId), eq(prokerTasks.proker_id, prokerId))
+      );
+    const existingTask = existingRows[0];
+
+    if (!existingTask) {
+      return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
+    }
+
+    if (isDivisionRestrictedOutOfScope(access, existingTask.target_division_id)) {
+      return c.json(
+        {
+          error: 'FORBIDDEN_DIVISION',
+          message: 'Kepala Divisi hanya dapat mengubah status task divisinya sendiri',
+        },
+        403
+      );
+    }
+
     const [updated] = await db
       .update(prokerTasks)
       .set({
@@ -1009,10 +1057,6 @@ export function createProkersRoutes(
         and(eq(prokerTasks.id, taskId), eq(prokerTasks.proker_id, prokerId))
       )
       .returning();
-
-    if (!updated) {
-      return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
-    }
 
     await auditService.record({
       entity_type: 'proker_task',
@@ -1182,15 +1226,36 @@ export function createProkersRoutes(
     }
 
     const reqRows = await db
-      .select()
+      .select({
+        statusReq: taskStatusRequests,
+        task: prokerTasks,
+      })
       .from(taskStatusRequests)
-      .where(eq(taskStatusRequests.id, requestId));
-    const statusReq = reqRows[0];
+      .innerJoin(prokerTasks, eq(taskStatusRequests.task_id, prokerTasks.id))
+      .where(
+        and(
+          eq(taskStatusRequests.id, requestId),
+          eq(prokerTasks.proker_id, prokerId)
+        )
+      );
+    const matched = reqRows[0];
 
-    if (!statusReq) {
+    if (!matched) {
       return c.json(
         { error: 'NOT_FOUND', message: 'Pengajuan progres tidak ditemukan' },
         404
+      );
+    }
+
+    const { statusReq, task: foundTask } = matched;
+
+    if (isDivisionRestrictedOutOfScope(access, foundTask.target_division_id)) {
+      return c.json(
+        {
+          error: 'FORBIDDEN_DIVISION',
+          message: 'Kepala Divisi hanya dapat menyetujui progres task divisinya sendiri',
+        },
+        403
       );
     }
 
@@ -1220,7 +1285,12 @@ export function createProkersRoutes(
         status: statusReq.target_status,
         updated_at: new Date(),
       })
-      .where(eq(prokerTasks.id, statusReq.task_id))
+      .where(
+        and(
+          eq(prokerTasks.id, statusReq.task_id),
+          eq(prokerTasks.proker_id, prokerId)
+        )
+      )
       .returning();
 
     await auditService.record({
@@ -1298,6 +1368,16 @@ export function createProkersRoutes(
       return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
     }
 
+    if (isDivisionRestrictedOutOfScope(access, existing[0].target_division_id)) {
+      return c.json(
+        {
+          error: 'FORBIDDEN_DIVISION',
+          message: 'Kepala Divisi hanya dapat menyembunyikan task divisinya sendiri',
+        },
+        403
+      );
+    }
+
     const body = (await c.req.json().catch(() => null)) as {
       is_hidden?: boolean;
     } | null;
@@ -1362,11 +1442,43 @@ export function createProkersRoutes(
       );
     }
 
+    const existing = await db
+      .select()
+      .from(prokerTasks)
+      .where(
+        and(eq(prokerTasks.id, taskId), eq(prokerTasks.proker_id, prokerId))
+      );
+
+    if (!existing[0]) {
+      return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
+    }
+
+    if (isDivisionRestrictedOutOfScope(access, existing[0].target_division_id)) {
+      return c.json(
+        {
+          error: 'FORBIDDEN_DIVISION',
+          message: 'Kepala Divisi hanya dapat menghapus task divisinya sendiri',
+        },
+        403
+      );
+    }
+
     await db
       .delete(prokerTasks)
       .where(
         and(eq(prokerTasks.id, taskId), eq(prokerTasks.proker_id, prokerId))
       );
+
+    await auditService.record({
+      entity_type: 'proker_task',
+      entity_id: taskId,
+      action: 'DELETE_PROKER_TASK',
+      performed_by: auth.assistant.nim,
+      details: {
+        proker_id: prokerId,
+        title: existing[0].title,
+      },
+    });
 
     return c.json({ status: 'deleted' }, 200);
   });

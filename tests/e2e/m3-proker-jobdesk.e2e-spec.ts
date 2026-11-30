@@ -490,4 +490,230 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
     );
     expect(pausedMutationRes.status).toBe(409);
   });
+
+  it('Scenario 4: Regression BUG-001 (cross-division & cross-proker IDOR) and BUG-003 (re-setup guard 409)', async () => {
+    const app = createApp({ db, rateLimiter });
+
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+    const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
+    const nabilaCookie = await loginCookie(app, '1101210088', 'Password123!');
+
+    const koorId = await getAssistantIdByNim('1101210001');
+    const dimasId = await getAssistantIdByNim('1101210105');
+    const nabilaId = await getAssistantIdByNim('1101210088');
+
+    // Create & setup Proker 1 (Lead: Dimas) with Divisi A & Divisi B
+    const slot1Res = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        name: 'Proker 1 Isolasi Divisi',
+        lead_assistant_id: dimasId,
+      }),
+    });
+    const proker1Id = (
+      (await slot1Res.json()) as { proker: { id: string } }
+    ).proker.id;
+
+    const setup1Res = await app.request(`/api/prokers/${proker1Id}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        name: 'Proker 1 Isolasi Divisi',
+        start_date: '2026-11-01',
+        end_date: '2026-12-30',
+        divisions: [
+          { name: 'Divisi A', color: '#2563EB' },
+          { name: 'Divisi B', color: '#15803D' },
+        ],
+        member_assistant_ids: [nabilaId, koorId],
+      }),
+    });
+    expect(setup1Res.status).toBe(200);
+    const divs1 = (
+      (await setup1Res.json()) as {
+        divisions: Array<{ id: string; name: string }>;
+      }
+    ).divisions;
+    const divAId = divs1[0]!.id;
+    const divBId = divs1[1]!.id;
+
+    // Assign Nabila as Kepala Divisi of Divisi A, Koor as Staff Divisi of Divisi B
+    await app.request(`/api/prokers/${proker1Id}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        assistant_id: nabilaId,
+        proker_role: 'Kepala Divisi',
+        proker_division_id: divAId,
+      }),
+    });
+    await app.request(`/api/prokers/${proker1Id}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        assistant_id: koorId,
+        proker_role: 'Staff Divisi',
+        proker_division_id: divBId,
+      }),
+    });
+
+    // Create task in Divisi B and submit progress request from Koor (Staff Divisi B)
+    const taskBRes = await app.request(`/api/prokers/${proker1Id}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        title: 'Task Rahasia Divisi B',
+        target_division_id: divBId,
+      }),
+    });
+    expect(taskBRes.status).toBe(201);
+    const taskBId = (
+      (await taskBRes.json()) as { task: { id: string } }
+    ).task.id;
+
+    const progBRes = await app.request(
+      `/api/prokers/${proker1Id}/tasks/${taskBId}/progress-requests`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+        body: JSON.stringify({
+          target_status: 'Done',
+          progress_description: 'Progress tugas Divisi B selesai',
+        }),
+      }
+    );
+    expect(progBRes.status).toBe(201);
+    const progBReqId = (
+      (await progBRes.json()) as { status_request: { id: string } }
+    ).status_request.id;
+
+    // BUG-003: Re-calling setup on BERJALAN proker must return 409 INVALID_STATE and keep tasks intact
+    const reSetupRes = await app.request(`/api/prokers/${proker1Id}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+      body: JSON.stringify({
+        name: 'Overwrite Proker',
+        start_date: '2026-11-01',
+        end_date: '2026-12-30',
+        divisions: [{ name: 'Divisi Baru', color: '#DC2626' }],
+        member_assistant_ids: [],
+      }),
+    });
+    expect(reSetupRes.status).toBe(409);
+
+    // BUG-001 (Cross-division): Nabila (Kepala Divisi A) cannot mutate/hide/delete/approve Divisi B task
+    const crossStatusRes = await app.request(
+      `/api/prokers/${proker1Id}/tasks/${taskBId}/status`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: nabilaCookie },
+        body: JSON.stringify({ status: 'Done' }),
+      }
+    );
+    expect(crossStatusRes.status).toBe(403);
+
+    const crossHideRes = await app.request(
+      `/api/prokers/${proker1Id}/tasks/${taskBId}/hide`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: nabilaCookie },
+        body: JSON.stringify({ is_hidden: true }),
+      }
+    );
+    expect(crossHideRes.status).toBe(403);
+
+    const crossDeleteRes = await app.request(
+      `/api/prokers/${proker1Id}/tasks/${taskBId}`,
+      {
+        method: 'DELETE',
+        headers: { Cookie: nabilaCookie },
+      }
+    );
+    expect(crossDeleteRes.status).toBe(403);
+
+    const crossApproveDivRes = await app.request(
+      `/api/prokers/${proker1Id}/progress-requests/${progBReqId}/approve`,
+      {
+        method: 'POST',
+        headers: { Cookie: nabilaCookie },
+      }
+    );
+    expect(crossApproveDivRes.status).toBe(403);
+
+    // Create Proker 2 (Lead: Koor) with a progress request
+    const slot2Res = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        name: 'Proker 2 Terpisah',
+        lead_assistant_id: koorId,
+      }),
+    });
+    const proker2Id = (
+      (await slot2Res.json()) as { proker: { id: string } }
+    ).proker.id;
+
+    const setup2Res = await app.request(`/api/prokers/${proker2Id}/setup`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        name: 'Proker 2 Terpisah',
+        start_date: '2026-11-01',
+        end_date: '2026-12-30',
+        divisions: [{ name: 'Divisi X', color: '#2563EB' }],
+        member_assistant_ids: [dimasId],
+      }),
+    });
+    const divXId = (
+      (await setup2Res.json()) as { divisions: Array<{ id: string }> }
+    ).divisions[0]!.id;
+
+    await app.request(`/api/prokers/${proker2Id}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        assistant_id: dimasId,
+        proker_role: 'Staff Divisi',
+        proker_division_id: divXId,
+      }),
+    });
+
+    const task2Res = await app.request(`/api/prokers/${proker2Id}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        title: 'Task Proker 2',
+        target_division_id: divXId,
+      }),
+    });
+    const task2Id = (
+      (await task2Res.json()) as { task: { id: string } }
+    ).task.id;
+
+    const prog2Res = await app.request(
+      `/api/prokers/${proker2Id}/tasks/${task2Id}/progress-requests`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: dimasCookie },
+        body: JSON.stringify({
+          target_status: 'Done',
+          progress_description: 'Progress task proker 2 selesai',
+        }),
+      }
+    );
+    const prog2ReqId = (
+      (await prog2Res.json()) as { status_request: { id: string } }
+    ).status_request.id;
+
+    // BUG-001 (Cross-proker): Approve requestId from Proker 2 under Proker 1 URL must return 404
+    const crossProkerApprove = await app.request(
+      `/api/prokers/${proker1Id}/progress-requests/${prog2ReqId}/approve`,
+      {
+        method: 'POST',
+        headers: { Cookie: dimasCookie },
+      }
+    );
+    expect(crossProkerApprove.status).toBe(404);
+  });
 });
