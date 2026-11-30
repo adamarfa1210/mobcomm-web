@@ -1,5 +1,6 @@
 'use client';
 
+import type { JabatanCategory } from '@mobcomm/shared';
 import {
   Download,
   Pencil,
@@ -23,6 +24,12 @@ import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 interface JabatanOption {
   id: string;
   name: string;
+  category: JabatanCategory;
+}
+
+interface DivisionOption {
+  id: string;
+  name: string;
 }
 
 interface AssistantItem {
@@ -39,6 +46,8 @@ interface AssistantItem {
   display_status: string;
   jabatan_id: string;
   jabatan: JabatanOption;
+  division_id: string | null;
+  division: DivisionOption | null;
 }
 
 const IMPORT_TABS: readonly UnderlineTabItem[] = [
@@ -55,6 +64,7 @@ export default function MasterAsistenPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [jabatanFilter, setJabatanFilter] = useState('ALL');
+  const [divisionFilter, setDivisionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [feedback, setFeedback] = useState<{
@@ -66,6 +76,7 @@ export default function MasterAsistenPage() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importTab, setImportTab] = useState<string>('upload');
   const [defaultJabatanId, setDefaultJabatanId] = useState<string>('');
+  const [defaultDivisionId, setDefaultDivisionId] = useState<string>('');
   const [pasteNimsText, setPasteNimsText] = useState('');
   const [uploadedNims, setUploadedNims] = useState<string[]>([]);
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
@@ -75,6 +86,7 @@ export default function MasterAsistenPage() {
   const [selectedAssistant, setSelectedAssistant] =
     useState<AssistantItem | null>(null);
   const [editJabatanId, setEditJabatanId] = useState<string>('');
+  const [editDivisionId, setEditDivisionId] = useState<string>('');
   const [editStatus, setEditStatus] = useState<string>('Aktif');
   const [manageSubmitting, setManageSubmitting] = useState(false);
 
@@ -93,10 +105,11 @@ export default function MasterAsistenPage() {
     const params = new URLSearchParams();
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (jabatanFilter !== 'ALL') params.set('jabatan_id', jabatanFilter);
+    if (divisionFilter !== 'ALL') params.set('division_id', divisionFilter);
     if (statusFilter !== 'ALL') params.set('status', statusFilter);
     const qs = params.toString();
     return qs ? `/api/assistants?${qs}` : '/api/assistants';
-  }, [debouncedSearch, jabatanFilter, statusFilter]);
+  }, [debouncedSearch, jabatanFilter, divisionFilter, statusFilter]);
 
   const {
     data: assistantsData,
@@ -116,6 +129,13 @@ export default function MasterAsistenPage() {
     }
   );
 
+  const { data: divisionsData } = useRealtimeQuery<{
+    divisions: DivisionOption[];
+  }>('/api/settings/divisions', {
+    topics: ['settings'],
+    staleTimeMs: 10000,
+  });
+
   const assistants = useMemo(
     () => assistantsData?.assistants ?? [],
     [assistantsData]
@@ -124,16 +144,30 @@ export default function MasterAsistenPage() {
     () => jabatanData?.jabatan ?? [],
     [jabatanData]
   );
+  const divisionList = useMemo(
+    () => divisionsData?.divisions ?? [],
+    [divisionsData]
+  );
+
+  const selectedDefaultJabatan = useMemo(
+    () => jabatanList.find((j) => j.id === defaultJabatanId) ?? null,
+    [jabatanList, defaultJabatanId]
+  );
+  const selectedEditJabatan = useMemo(
+    () => jabatanList.find((j) => j.id === editJabatanId) ?? null,
+    [jabatanList, editJabatanId]
+  );
 
   useEffect(() => {
     if (jabatanList[0] && !defaultJabatanId) {
-      setDefaultJabatanId(jabatanList[0].id);
+      const staffDefault = jabatanList.find((j) => j.category === 'STAFF_DIVISI');
+      setDefaultJabatanId((staffDefault ?? jabatanList[0]).id);
     }
   }, [jabatanList, defaultJabatanId]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, jabatanFilter, statusFilter]);
+  }, [debouncedSearch, jabatanFilter, divisionFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(assistants.length / PAGE_SIZE));
   const paginatedAssistants = useMemo(() => {
@@ -191,6 +225,10 @@ export default function MasterAsistenPage() {
 
     setImportSubmitting(true);
     try {
+      const importDivisionId =
+        selectedDefaultJabatan?.category === 'INTI'
+          ? null
+          : defaultDivisionId || null;
       const res = await fetch('/api/assistants/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -198,6 +236,7 @@ export default function MasterAsistenPage() {
         body: JSON.stringify({
           nims: nimsToImport,
           jabatan_id: defaultJabatanId,
+          division_id: importDivisionId,
         }),
       });
 
@@ -219,6 +258,7 @@ export default function MasterAsistenPage() {
         text: `Berhasil mengimport ${data.imported_count ?? 0} akun asisten baru.`,
       });
       setImportModalOpen(false);
+      setDefaultDivisionId('');
       setPasteNimsText('');
       setUploadedNims([]);
       setUploadedFileName('');
@@ -232,11 +272,22 @@ export default function MasterAsistenPage() {
   function openManageModal(item: AssistantItem) {
     setSelectedAssistant(item);
     setEditJabatanId(item.jabatan_id);
+    setEditDivisionId(item.division_id ?? '');
     setEditStatus(item.status);
   }
 
   async function handleSaveManage() {
     if (!selectedAssistant) return;
+    const requiresDivision =
+      selectedEditJabatan && selectedEditJabatan.category !== 'INTI';
+    if (requiresDivision && !editDivisionId) {
+      setFeedback({
+        type: 'error',
+        text: 'Divisi wajib dipilih untuk jabatan Kepala Divisi atau Staff Divisi.',
+      });
+      return;
+    }
+
     setManageSubmitting(true);
     setFeedback(null);
     try {
@@ -246,6 +297,7 @@ export default function MasterAsistenPage() {
         credentials: 'include',
         body: JSON.stringify({
           jabatan_id: editJabatanId,
+          division_id: requiresDivision ? editDivisionId : null,
           status: editStatus,
         }),
       });
@@ -298,6 +350,61 @@ export default function MasterAsistenPage() {
     } finally {
       setDeleteSubmitting(false);
     }
+  }
+
+  function renderDefaultImportFields(idPrefix: string) {
+    const showOptionalDivision =
+      selectedDefaultJabatan && selectedDefaultJabatan.category !== 'INTI';
+    return (
+      <>
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor={`${idPrefix}-jabatan`}
+            className="text-[13px] font-medium text-[#111827]"
+          >
+            Role Default Akun Baru *
+          </label>
+          <select
+            id={`${idPrefix}-jabatan`}
+            value={defaultJabatanId}
+            onChange={(e) => setDefaultJabatanId(e.target.value)}
+            className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+          >
+            {jabatanList.map((jab) => (
+              <option key={jab.id} value={jab.id}>
+                {jab.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {showOptionalDivision ? (
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor={`${idPrefix}-division`}
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Divisi Default (Opsional)
+            </label>
+            <select
+              id={`${idPrefix}-division`}
+              value={defaultDivisionId}
+              onChange={(e) => setDefaultDivisionId(e.target.value)}
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+            >
+              <option value="">
+                — Belum diatur (pilih nanti di Kelola Asisten) —
+              </option>
+              {divisionList.map((div) => (
+                <option key={div.id} value={div.id}>
+                  {div.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+      </>
+    );
   }
 
   return (
@@ -361,6 +468,21 @@ export default function MasterAsistenPage() {
         </select>
 
         <select
+          aria-label="Filter Divisi"
+          value={divisionFilter}
+          onChange={(e) => setDivisionFilter(e.target.value)}
+          className="h-9 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#111827] focus:border-[#2563EB] focus:outline-none"
+        >
+          <option value="ALL">Semua Divisi</option>
+          <option value="NONE">Inti / Tanpa Divisi</option>
+          {divisionList.map((div) => (
+            <option key={div.id} value={div.id}>
+              {div.name}
+            </option>
+          ))}
+        </select>
+
+        <select
           aria-label="Filter Status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -379,22 +501,23 @@ export default function MasterAsistenPage() {
           <table className="w-full border-collapse text-left text-[12.5px]">
             <thead>
               <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[12px] font-semibold text-[#4B5563]">
-                <th className="px-2.5 py-2.5">NIM</th>
-                <th className="px-2.5 py-2.5">Nama Lengkap</th>
-                <th className="px-2.5 py-2.5">Jabatan</th>
-                <th className="px-2.5 py-2.5">Prodi</th>
-                <th className="px-2.5 py-2.5">Angk.</th>
-                <th className="px-2.5 py-2.5">WA Aktif</th>
-                <th className="px-2.5 py-2.5">IG</th>
-                <th className="px-2.5 py-2.5">Status</th>
-                <th className="px-2.5 py-2.5 text-right">Aksi</th>
+                <th className="px-2 py-2.5">NIM</th>
+                <th className="px-2 py-2.5">Nama Lengkap</th>
+                <th className="px-2 py-2.5">Jabatan</th>
+                <th className="px-2 py-2.5">Divisi</th>
+                <th className="px-2 py-2.5">Prodi</th>
+                <th className="px-2 py-2.5">Angk.</th>
+                <th className="px-2 py-2.5">WA Aktif</th>
+                <th className="px-2 py-2.5">IG</th>
+                <th className="px-2 py-2.5">Status</th>
+                <th className="px-2 py-2.5 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAECF0]">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                   >
                     Memuat data asisten...
@@ -403,7 +526,7 @@ export default function MasterAsistenPage() {
               ) : paginatedAssistants.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                   >
                     Belum ada data asisten yang sesuai filter.
@@ -412,31 +535,34 @@ export default function MasterAsistenPage() {
               ) : (
                 paginatedAssistants.map((item) => (
                   <tr key={item.id} className="hover:bg-[#F8F9FA]">
-                    <td className="px-2.5 py-3 font-medium whitespace-nowrap text-[#4B5563]">
+                    <td className="px-2 py-3 font-medium whitespace-nowrap text-[#4B5563]">
                       {item.nim}
                     </td>
-                    <td className="max-w-[160px] truncate px-2.5 py-3 font-semibold text-[#111827]">
+                    <td className="max-w-[145px] truncate px-2 py-3 font-semibold text-[#111827]">
                       {item.full_name ?? '— (Belum diisi)'}
                     </td>
-                    <td className="max-w-[130px] truncate px-2.5 py-3 text-[#4B5563]">
+                    <td className="max-w-[120px] truncate px-2 py-3 text-[#4B5563]">
                       {item.jabatan.name}
+                    </td>
+                    <td className="max-w-[120px] truncate px-2 py-3 text-[#4B5563]">
+                      {item.division?.name ?? '—'}
                     </td>
                     <td
                       title={item.prodi ?? undefined}
-                      className="max-w-[135px] truncate px-2.5 py-3 text-[#4B5563]"
+                      className="max-w-[125px] truncate px-2 py-3 text-[#4B5563]"
                     >
                       {item.prodi ?? '—'}
                     </td>
-                    <td className="px-2.5 py-3 whitespace-nowrap text-[#4B5563]">
+                    <td className="px-2 py-3 whitespace-nowrap text-[#4B5563]">
                       {item.angkatan ?? '—'}
                     </td>
-                    <td className="px-2.5 py-3 whitespace-nowrap text-[#4B5563]">
+                    <td className="px-2 py-3 whitespace-nowrap text-[#4B5563]">
                       {item.whatsapp_number ?? '—'}
                     </td>
-                    <td className="max-w-[110px] truncate px-2.5 py-3 text-[#4B5563]">
+                    <td className="max-w-[100px] truncate px-2 py-3 text-[#4B5563]">
                       {item.instagram ?? '—'}
                     </td>
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    <td className="px-2 py-3 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                           item.display_status === 'Aktif'
@@ -555,26 +681,7 @@ export default function MasterAsistenPage() {
               </a>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="import-default-jabatan-upload"
-                className="text-[13px] font-medium text-[#111827]"
-              >
-                Role Default Akun Baru *
-              </label>
-              <select
-                id="import-default-jabatan-upload"
-                value={defaultJabatanId}
-                onChange={(e) => setDefaultJabatanId(e.target.value)}
-                className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
-              >
-                {jabatanList.map((jab) => (
-                  <option key={jab.id} value={jab.id}>
-                    {jab.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderDefaultImportFields('import-default-upload')}
           </div>
         ) : (
           <div className="flex flex-col gap-4">
@@ -595,26 +702,7 @@ export default function MasterAsistenPage() {
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="import-default-jabatan-paste"
-                className="text-[13px] font-medium text-[#111827]"
-              >
-                Role Default Akun Baru *
-              </label>
-              <select
-                id="import-default-jabatan-paste"
-                value={defaultJabatanId}
-                onChange={(e) => setDefaultJabatanId(e.target.value)}
-                className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
-              >
-                {jabatanList.map((jab) => (
-                  <option key={jab.id} value={jab.id}>
-                    {jab.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderDefaultImportFields('import-default-paste')}
           </div>
         )}
       </SoftModal>
@@ -675,7 +763,14 @@ export default function MasterAsistenPage() {
               <select
                 id="manage-jabatan"
                 value={editJabatanId}
-                onChange={(e) => setEditJabatanId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setEditJabatanId(nextId);
+                  const nextJab = jabatanList.find((j) => j.id === nextId);
+                  if (nextJab?.category === 'INTI') {
+                    setEditDivisionId('');
+                  }
+                }}
                 className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
               >
                 {jabatanList.map((jab) => (
@@ -685,6 +780,35 @@ export default function MasterAsistenPage() {
                 ))}
               </select>
             </div>
+
+            {selectedEditJabatan && selectedEditJabatan.category !== 'INTI' ? (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="manage-division"
+                  className="text-[13px] font-medium text-[#111827]"
+                >
+                  Divisi (Master Divisi) *
+                </label>
+                <select
+                  id="manage-division"
+                  value={editDivisionId}
+                  onChange={(e) => setEditDivisionId(e.target.value)}
+                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+                >
+                  <option value="">— Pilih Divisi —</option>
+                  {divisionList.map((div) => (
+                    <option key={div.id} value={div.id}>
+                      {div.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="rounded-[10px] border border-[#EAECF0] bg-[#F8F9FA] px-3 py-2 text-[12px] text-[#6B7280]">
+                Divisi: <span className="font-semibold text-[#111827]">—</span>{' '}
+                (Jabatan kategori Inti tidak terikat divisi)
+              </div>
+            )}
 
             <div className="flex flex-col gap-1.5">
               <label

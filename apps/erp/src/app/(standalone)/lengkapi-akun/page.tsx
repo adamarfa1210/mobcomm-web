@@ -63,7 +63,7 @@ export default function LengkapiAkunPage() {
   }, [user]);
 
   const displayNim = user?.nim ?? '1101210112';
-  const displayJabatan = user?.jabatan.name ?? 'Asisten Divisi';
+  const displayJabatan = user?.jabatan.name ?? 'Staff Divisi';
 
   function handleNextFromDataDiri(e: FormEvent) {
     e.preventDefault();

@@ -61,6 +61,7 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
         jabatan_permissions,
         proker_role_permissions,
         jabatan_positions,
+        lab_divisions,
         audit_logs
       RESTART IDENTITY CASCADE;
     `);
@@ -334,7 +335,7 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       },
       body: JSON.stringify({
         nims: ['1101250001'],
-        jabatan_id: jabatanMap.get('Asisten Divisi'),
+        jabatan_id: jabatanMap.get('Staff Divisi'),
       }),
     });
     expect(forbiddenImport.status).toBe(403);
@@ -395,7 +396,7 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       },
       body: JSON.stringify({
         nims: ['1101250001'],
-        jabatan_id: jabatanMap.get('Asisten Divisi'),
+        jabatan_id: jabatanMap.get('Staff Divisi'),
       }),
     });
     expect(allowedImport.status).toBe(201);
@@ -501,5 +502,201 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       }),
     });
     expect(profileRes.status).toBe(200);
+  });
+
+  it('Scenario 6: Master Divisi CRUD (403, 409) & Assistant Division Assignment Rules (Import optional vs Kelola required for Kepala/Staff Divisi, null for Inti)', async () => {
+    const app = createApp({ db, rateLimiter, mediaService });
+
+    const koorLogin = await loginAs(app, '1101210001', 'Password123!');
+    const koorCookie = `mobcomm_session=${extractCookieToken(koorLogin.headers.get('set-cookie'))}`;
+
+    const dimasLogin = await loginAs(app, '1101210105', 'Password123!');
+    const dimasCookie = `mobcomm_session=${extractCookieToken(dimasLogin.headers.get('set-cookie'))}`;
+
+    // Verify 3 default divisions seeded
+    const listDivRes = await app.request('/api/settings/divisions', {
+      headers: { Cookie: koorCookie },
+    });
+    expect(listDivRes.status).toBe(200);
+    const listDivJson = (await listDivRes.json()) as {
+      divisions: Array<{ id: string; name: string }>;
+    };
+    const divNames = listDivJson.divisions.map((d) => d.name);
+    expect(divNames).toContain('Riset & Teknologi');
+    expect(divNames).toContain('Praktikum');
+    expect(divNames).toContain('Media & Publikasi');
+
+    // Non-CRUD jabatan (Kepala Divisi) cannot create division -> 403
+    const forbiddenCreateDiv = await app.request('/api/settings/divisions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: dimasCookie,
+      },
+      body: JSON.stringify({ name: 'Divisi Hardware' }),
+    });
+    expect(forbiddenCreateDiv.status).toBe(403);
+
+    // Create new division -> 201
+    const createDivRes = await app.request('/api/settings/divisions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        name: 'Divisi Hardware',
+        description: 'Pengelolaan perangkat keras dan SDR',
+      }),
+    });
+    expect(createDivRes.status).toBe(201);
+    const createdDiv = (
+      (await createDivRes.json()) as { division: { id: string; name: string } }
+    ).division;
+
+    // Duplicate division name -> 409
+    const dupDivRes = await app.request('/api/settings/divisions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({ name: 'Divisi Hardware' }),
+    });
+    expect(dupDivRes.status).toBe(409);
+
+    // Update division name -> 200
+    const updateDivRes = await app.request(
+      `/api/settings/divisions/${createdDiv.id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: koorCookie,
+        },
+        body: JSON.stringify({
+          name: 'Hardware & SDR',
+          description: 'Updated',
+        }),
+      }
+    );
+    expect(updateDivRes.status).toBe(200);
+
+    // Bulk import Staff Divisi without division_id -> 201 (optional on import)
+    const staffJabatanId = jabatanMap.get('Staff Divisi')!;
+    const kadivJabatanId = jabatanMap.get('Kepala Divisi')!;
+    const bendaharaJabatanId = jabatanMap.get('Bendahara Lab')!;
+
+    const importStaffRes = await app.request('/api/assistants/import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        nims: ['1101250099'],
+        jabatan_id: staffJabatanId,
+      }),
+    });
+    expect(importStaffRes.status).toBe(201);
+    const importStaffJson = (await importStaffRes.json()) as {
+      imported: Array<{ id: string; division_id: string | null }>;
+    };
+    const newAssistantId = importStaffJson.imported[0]!.id;
+    expect(importStaffJson.imported[0]!.division_id).toBeNull();
+
+    // Kelola Asisten assigning Kepala Divisi / Staff Divisi without division_id -> 400 DIVISION_REQUIRED
+    const missingDivRes = await app.request(
+      `/api/assistants/${newAssistantId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: koorCookie,
+        },
+        body: JSON.stringify({
+          jabatan_id: kadivJabatanId,
+          status: 'Aktif',
+        }),
+      }
+    );
+    expect(missingDivRes.status).toBe(400);
+
+    // Assign Staff Divisi with Hardware & SDR division -> 200
+    const assignDivRes = await app.request(
+      `/api/assistants/${newAssistantId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: koorCookie,
+        },
+        body: JSON.stringify({
+          jabatan_id: staffJabatanId,
+          division_id: createdDiv.id,
+          status: 'Aktif',
+        }),
+      }
+    );
+    expect(assignDivRes.status).toBe(200);
+
+    // Filter assistants by division_id -> returns the assistant with division.name
+    const filterRes = await app.request(
+      `/api/assistants?division_id=${createdDiv.id}`,
+      {
+        headers: { Cookie: koorCookie },
+      }
+    );
+    expect(filterRes.status).toBe(200);
+    const filterJson = (await filterRes.json()) as {
+      assistants: Array<{
+        id: string;
+        division: { id: string; name: string } | null;
+      }>;
+    };
+    expect(filterJson.assistants).toHaveLength(1);
+    expect(filterJson.assistants[0]!.division?.name).toBe('Hardware & SDR');
+
+    // Deleting division while in use -> 409 DIVISION_IN_USE
+    const deleteInUseRes = await app.request(
+      `/api/settings/divisions/${createdDiv.id}`,
+      {
+        method: 'DELETE',
+        headers: { Cookie: koorCookie },
+      }
+    );
+    expect(deleteInUseRes.status).toBe(409);
+
+    // Moving assistant to INTI jabatan clears division_id to null -> 200
+    const moveIntiRes = await app.request(
+      `/api/assistants/${newAssistantId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: koorCookie,
+        },
+        body: JSON.stringify({
+          jabatan_id: bendaharaJabatanId,
+          division_id: createdDiv.id,
+          status: 'Aktif',
+        }),
+      }
+    );
+    expect(moveIntiRes.status).toBe(200);
+    const moveIntiJson = (await moveIntiRes.json()) as {
+      assistant: { division_id: string | null };
+    };
+    expect(moveIntiJson.assistant.division_id).toBeNull();
+
+    // Now unused division can be deleted -> 200
+    const deleteDivOk = await app.request(
+      `/api/settings/divisions/${createdDiv.id}`,
+      {
+        method: 'DELETE',
+        headers: { Cookie: koorCookie },
+      }
+    );
+    expect(deleteDivOk.status).toBe(200);
   });
 });

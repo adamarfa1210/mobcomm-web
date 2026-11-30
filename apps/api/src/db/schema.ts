@@ -26,11 +26,21 @@ export const jabatanPositions = pgTable('jabatan_positions', {
   id: uuid('id').defaultRandom().primaryKey(),
   name: text('name').notNull().unique(),
   description: text('description'),
+  category: text('category').default('INTI').notNull(),
   is_system: boolean('is_system').default(false).notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export type JabatanPositionRow = typeof jabatanPositions.$inferSelect;
+
+export const labDivisions = pgTable('lab_divisions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull().unique(),
+  description: text('description'),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type LabDivisionRow = typeof labDivisions.$inferSelect;
 
 export const jabatanPermissions = pgTable(
   'jabatan_permissions',
@@ -81,6 +91,9 @@ export const assistants = pgTable('assistants', {
   jabatan_id: uuid('jabatan_id')
     .notNull()
     .references(() => jabatanPositions.id, { onDelete: 'restrict' }),
+  division_id: uuid('division_id').references(() => labDivisions.id, {
+    onDelete: 'restrict',
+  }),
   prodi: text('prodi'),
   angkatan: text('angkatan'),
   whatsapp_number: text('whatsapp_number'),

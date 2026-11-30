@@ -48,3 +48,4 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `R5` | Kolom 07–09: Kalender Lab (`11`, `15U–W`), Berita Internal (`12`, `15X`) & Kelola Berita (`13`, `15Y–Z`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
 | `R6` | Kolom 11–13: Reset Password (`04`, `15AA/AB`), Profil Saya (`03-A/B`, `15AC`) & Settings RBAC (`07-A..F`) | [r-figcraft-parity.md](./plan/r-figcraft-parity.md) | `done` | `yes` |
 | `R7` | Realtime SSE Event Bus (`/api/events`), Client SWR Cache, SSR Hydration & Smooth Navigation (`ADR-016`) | [r2-realtime-performance.md](./plan/r2-realtime-performance.md) | `done` | `yes` |
+| `R8` | Production Deploy, Auth Redirect, Portal Modal, `Admin` & Master Divisi Kepengurusan (`ADR-017`, `ADR-018`) | [r3-divisi-rbac-deploy.md](./plan/r3-divisi-rbac-deploy.md) | `done` | `yes` |

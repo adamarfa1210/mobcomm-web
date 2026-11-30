@@ -367,7 +367,11 @@ export function revalidateAllActiveQueries(): void {
 
 export const ROUTE_PREFETCH_MAP: Record<string, readonly string[]> = {
   '/': ['/api/dashboard?range=MONTH'],
-  '/asisten': ['/api/assistants', '/api/settings/jabatan'],
+  '/asisten': [
+    '/api/assistants',
+    '/api/settings/jabatan',
+    '/api/settings/divisions',
+  ],
   '/proker': ['/api/prokers', '/api/assistants'],
   '/keuangan': ['/api/finance/summary', '/api/finance/transactions'],
   '/keuangan/pengajuan': ['/api/finance/requests'],

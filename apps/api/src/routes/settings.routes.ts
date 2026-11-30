@@ -1,6 +1,8 @@
 import {
+  CreateDivisionInputSchema,
   CreateJabatanInputSchema,
   JABATAN_RULE_KEYS,
+  UpdateDivisionInputSchema,
   UpdateJabatanInputSchema,
   UpdateJabatanPermissionInputSchema,
   UpdateProkerRolePermissionInputSchema,
@@ -12,6 +14,7 @@ import {
   assistants,
   jabatanPermissions,
   jabatanPositions,
+  labDivisions,
   prokerRolePermissions,
 } from '../db/schema.js';
 import {
@@ -91,6 +94,7 @@ export function createSettingsRoutes(
         .values({
           name: parsed.data.name,
           description: parsed.data.description ?? null,
+          category: parsed.data.category ?? 'INTI',
           is_system: false,
         })
         .returning();
@@ -127,7 +131,7 @@ export function createSettingsRoutes(
         entity_id: created.id,
         action: 'CREATE_JABATAN',
         performed_by: auth.assistant.nim,
-        details: { name: created.name },
+        details: { name: created.name, category: created.category },
       });
 
       return c.json({ jabatan: { ...created, assistant_count: 0 } }, 201);
@@ -186,6 +190,7 @@ export function createSettingsRoutes(
         .set({
           name: parsed.data.name,
           description: parsed.data.description ?? null,
+          category: parsed.data.category ?? existing[0].category,
         })
         .where(eq(jabatanPositions.id, jabatanId))
         .returning();
@@ -252,35 +257,250 @@ export function createSettingsRoutes(
     }
   );
 
-  router.get(
-    '/rbac',
-    requireJabatanPermission('settings.access', ['ALLOWED']),
-    async (c) => {
-    const positions = await db
+  router.get('/divisions', async (c) => {
+    const divisions = await db
       .select()
-      .from(jabatanPositions)
-      .orderBy(asc(jabatanPositions.created_at));
-    const jabatanPerms = await db.select().from(jabatanPermissions);
-    const prokerPerms = await db.select().from(prokerRolePermissions);
+      .from(labDivisions)
+      .orderBy(asc(labDivisions.created_at));
 
     const allAssistants = await db.select().from(assistants);
     const countMap = new Map<string, number>();
     for (const a of allAssistants) {
-      countMap.set(a.jabatan_id, (countMap.get(a.jabatan_id) ?? 0) + 1);
+      if (a.division_id) {
+        countMap.set(a.division_id, (countMap.get(a.division_id) ?? 0) + 1);
+      }
     }
 
     return c.json(
       {
-        jabatan_positions: positions.map((pos) => ({
-          ...pos,
-          assistant_count: countMap.get(pos.id) ?? 0,
+        divisions: divisions.map((div) => ({
+          ...div,
+          assistant_count: countMap.get(div.id) ?? 0,
         })),
-        jabatan_permissions: jabatanPerms,
-        proker_role_permissions: prokerPerms,
       },
       200
     );
   });
+
+  router.post(
+    '/divisions',
+    requireJabatanPermission('master.jabatan', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = CreateDivisionInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Nama divisi tidak valid',
+          },
+          400
+        );
+      }
+
+      const existing = await db
+        .select()
+        .from(labDivisions)
+        .where(eq(labDivisions.name, parsed.data.name));
+
+      if (existing[0]) {
+        return c.json(
+          {
+            error: 'DUPLICATE_DIVISION',
+            message: 'Nama divisi sudah terdaftar',
+          },
+          409
+        );
+      }
+
+      const [created] = await db
+        .insert(labDivisions)
+        .values({
+          name: parsed.data.name,
+          description: parsed.data.description ?? null,
+        })
+        .returning();
+
+      if (!created) {
+        return c.json(
+          { error: 'INTERNAL_ERROR', message: 'Gagal membuat divisi' },
+          500
+        );
+      }
+
+      await auditService.record({
+        entity_type: 'lab_division',
+        entity_id: created.id,
+        action: 'CREATE_DIVISION',
+        performed_by: auth.assistant.nim,
+        details: { name: created.name },
+      });
+
+      return c.json({ division: { ...created, assistant_count: 0 } }, 201);
+    }
+  );
+
+  router.patch(
+    '/divisions/:id',
+    requireJabatanPermission('master.jabatan', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const divisionId = c.req.param('id');
+      const body = await c.req.json().catch(() => null);
+      const parsed = UpdateDivisionInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Nama divisi tidak valid',
+          },
+          400
+        );
+      }
+
+      const existing = await db
+        .select()
+        .from(labDivisions)
+        .where(eq(labDivisions.id, divisionId));
+
+      if (!existing[0]) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Divisi tidak ditemukan' },
+          404
+        );
+      }
+
+      const dupCheck = await db
+        .select()
+        .from(labDivisions)
+        .where(eq(labDivisions.name, parsed.data.name));
+
+      if (dupCheck[0] && dupCheck[0].id !== divisionId) {
+        return c.json(
+          {
+            error: 'DUPLICATE_DIVISION',
+            message: 'Nama divisi sudah digunakan',
+          },
+          409
+        );
+      }
+
+      const [updated] = await db
+        .update(labDivisions)
+        .set({
+          name: parsed.data.name,
+          description: parsed.data.description ?? null,
+        })
+        .where(eq(labDivisions.id, divisionId))
+        .returning();
+
+      await auditService.record({
+        entity_type: 'lab_division',
+        entity_id: divisionId,
+        action: 'UPDATE_DIVISION',
+        performed_by: auth.assistant.nim,
+        details: { name: parsed.data.name },
+      });
+
+      return c.json({ division: updated }, 200);
+    }
+  );
+
+  router.delete(
+    '/divisions/:id',
+    requireJabatanPermission('master.jabatan', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const divisionId = c.req.param('id');
+
+      const existing = await db
+        .select()
+        .from(labDivisions)
+        .where(eq(labDivisions.id, divisionId));
+
+      if (!existing[0]) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Divisi tidak ditemukan' },
+          404
+        );
+      }
+
+      const usedByAssistants = await db
+        .select()
+        .from(assistants)
+        .where(eq(assistants.division_id, divisionId));
+
+      if (usedByAssistants.length > 0) {
+        return c.json(
+          {
+            error: 'DIVISION_IN_USE',
+            message: `Divisi sedang digunakan oleh ${usedByAssistants.length} asisten. Pindahkan divisi asisten terlebih dahulu sebelum menghapus.`,
+          },
+          409
+        );
+      }
+
+      await db.delete(labDivisions).where(eq(labDivisions.id, divisionId));
+
+      await auditService.record({
+        entity_type: 'lab_division',
+        entity_id: divisionId,
+        action: 'DELETE_DIVISION',
+        performed_by: auth.assistant.nim,
+        details: { deleted_name: existing[0].name },
+      });
+
+      return c.json({ status: 'deleted' }, 200);
+    }
+  );
+
+  router.get(
+    '/rbac',
+    requireJabatanPermission('settings.access', ['ALLOWED']),
+    async (c) => {
+      const positions = await db
+        .select()
+        .from(jabatanPositions)
+        .orderBy(asc(jabatanPositions.created_at));
+      const divisions = await db
+        .select()
+        .from(labDivisions)
+        .orderBy(asc(labDivisions.created_at));
+      const jabatanPerms = await db.select().from(jabatanPermissions);
+      const prokerPerms = await db.select().from(prokerRolePermissions);
+
+      const allAssistants = await db.select().from(assistants);
+      const countMap = new Map<string, number>();
+      const divCountMap = new Map<string, number>();
+      for (const a of allAssistants) {
+        countMap.set(a.jabatan_id, (countMap.get(a.jabatan_id) ?? 0) + 1);
+        if (a.division_id) {
+          divCountMap.set(a.division_id, (divCountMap.get(a.division_id) ?? 0) + 1);
+        }
+      }
+
+      return c.json(
+        {
+          jabatan_positions: positions.map((pos) => ({
+            ...pos,
+            assistant_count: countMap.get(pos.id) ?? 0,
+          })),
+          lab_divisions: divisions.map((div) => ({
+            ...div,
+            assistant_count: divCountMap.get(div.id) ?? 0,
+          })),
+          jabatan_permissions: jabatanPerms,
+          proker_role_permissions: prokerPerms,
+        },
+        200
+      );
+    }
+  );
 
   router.put(
     '/rbac/jabatan',

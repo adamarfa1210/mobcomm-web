@@ -27,12 +27,12 @@ Client (Browser)                     AI Agents (Claude / Codex / Antigravity)
 | **Runtime** | Node.js 22 LTS + TypeScript (Strict) | Bahasa tunggal untuk API, Frontend ERP, dan E2E test |
 | **Monorepo** | NPM Workspaces (`apps/api`, `apps/erp`, `packages/shared`) | Kontrak tipe, Zod schema & helper terbagi |
 | **Backend Framework** | Hono (`@hono/node-server`) | Lightweight, fast REST API |
-| **Database & ORM** | PostgreSQL 16 + Drizzle ORM (`drizzle-kit`) | ACID transactions, type-safe SQL, clean migrations |
-| **Auth & Security** | `bcryptjs` + `HttpOnly` Cookie + DB `sessions` + Rate Limiter | NIM login, `/lengkapi-akun` lock, session revocation, Dynamic RBAC Jabatan/Proker |
+| **Database & ORM** | PostgreSQL 16 + Drizzle ORM (`drizzle-kit`) | ACID transactions, type-safe SQL, clean migrations (termasuk `jabatan_positions.category` & `lab_divisions`) |
+| **Auth & Security** | `bcryptjs` + `HttpOnly` Cookie + DB `sessions` + Rate Limiter | NIM login, `/lengkapi-akun` lock, session revocation, Dynamic RBAC Jabatan (`settings.access`)/Proker |
 | **Validation** | Zod (`@hono/zod-validator`) | Request & payload validation |
 | **Media Processing** | Sharp + Local Disk `/uploads` (`StorageAdapter`) | Konversi `.webp` otomatis (nota kas, foto profil, cover proker/berita, banner CMS 16:9) |
-| **Frontend Framework** | Next.js 15 (App Router + Turbopack) + Tailwind CSS v4 | ERP Portal UI Kit V2 dengan SSR hydration (`fetchServerJson`) & animasi transisi `.page-enter` |
+| **Frontend Framework** | Next.js 15 (App Router + Turbopack) + Tailwind CSS v4 | ERP Portal UI Kit V2 dengan SSR hydration (`fetchServerJson`), portal `SoftModal` & animasi transisi `.page-enter` |
 | **Realtime & State** | SSE (`/api/events`) + `useRealtimeQuery` SWR Cache + `BroadcastChannel` | Deduplikasi request in-flight, `keepPreviousData`, hover/idle prefetching, & sinkronisasi lintas-tab `<650ms` |
 | **UI & Charts** | `GroupedBarChart` (SVG) + Kalender Bulanan Custom + `lucide-react` | Grafik Arus Kas, Kalender Lab & Proker, Kanban 3-kolom, ikon vektor `1.5px–1.8px` |
 | **Testing (VibeCode Gate)** | Vitest + Fetch/Hono Test Client (Real PostgreSQL) | Mandatory `tests/e2e/mX-*.e2e-spec.ts` per milestone |
-| **VPS Infra** | Docker Compose / PM2 + Caddy | PostgreSQL, reverse proxy, & auto-HTTPS |
+| **VPS Infra** | Docker Compose (`postgres:16-alpine`, `api`, `erp`, `nginx:1.27-alpine`, `cloudflared`) | Reverse proxy Nginx (`:80`, SSE unbuffered `/api/events`), static `/uploads`, & Cloudflare Tunnel |

@@ -118,3 +118,23 @@
   2. **Streaming Proxy Next.js (`/api/events`):** Route handler App Router dengan `runtime = 'nodejs'` dan `force-dynamic` meneruskan stream SSE dari API backend secara langsung tanpa buffering (`X-Accel-Buffering: no`, `Cache-Control: no-cache, no-transform`).
   3. **Client SWR Cache & Request Deduplication:** `apps/erp/src/lib/realtime-cache.ts` mengelola cache berbasis `useSyncExternalStore`, deduplikasi request in-flight (menghapus ganda StrictMode), `keepPreviousData` (mencegah flash skeleton saat filter/tab berubah), sinkronisasi lintas-tab via `BroadcastChannel`, serta prefetch data otomatis saat hover/fokus link navigasi dan idle warm-up.
   4. **SSR Initial Hydration & Smooth Transitions:** `RootLayout` dan Dashboard Utama (`/`) melakukan SSR initial fetch (`fetchServerJson`) agar render frame-0 langsung menampilkan data nyata tanpa skeleton awal, disertai animasi transisi GPU `.page-enter` (`140ms`) dan indikator progres navigasi atas.
+
+## ADR-017: Production Docker Compose + Nginx + Cloudflare Tunnel, Mandatory Login Guard, Portal Modal & `settings.access` RBAC
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Decision:**
+  1. **Production Deployment Stack (`Dockerfile`, `docker-compose.prod.yml`, `nginx/default.conf`):** Aplikasi ERP Mobcomm di-deploy ke VM Ubuntu 22.04 menggunakan Docker Compose (`postgres:16-alpine`, `@mobcomm/api` pada `:4000`, `@mobcomm/erp` pada `:3000`, `nginx:1.27-alpine` pada `:80` dengan SSE unbuffered `/api/events`, dan profile `tunnel` untuk `cloudflare/cloudflared`).
+  2. **Mandatory Portal Login Redirect:** `apps/erp/src/app/(portal)/layout.tsx` memeriksa session `/api/auth/me` di sisi server dan langsung me-redirect ke `/login` jika unauthenticated (atau `/lengkapi-akun` jika onboarding), didukung guard client-side di `AuthProvider`.
+  3. **Portal `SoftModal` & `.page-enter` Transform Fix:** `SoftModal` dirender melalui `createPortal(..., document.body)` dengan scroll lock, dan `.page-enter` memakai `animation-fill-mode: backwards` dengan keyframe akhir `transform: none` agar `position: fixed` tidak terkurung di container `overflow-hidden`.
+  4. **Jabatan `Admin` & Kontrol Visibilitas `settings.access`:** Menambahkan jabatan sistem `Admin` dengan akses penuh serta rule key `settings.access` (`ALLOWED` | `HIDDEN`) yang mengatur tampil/tidaknya tombol `Settings & RBAC` di sidebar dan akses halaman `/settings` maupun `GET /api/settings/rbac`.
+
+## ADR-018: Master Divisi Kepengurusan (`lab_divisions`) & Kategori Jabatan (`INTI` / `KEPALA_DIVISI` / `STAFF_DIVISI`)
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Decision:**
+  1. **Kategori Master Jabatan (`jabatan_positions.category`):** Setiap jabatan pada kepengurusan lab memiliki kategori terstruktur (`INTI`, `KEPALA_DIVISI`, atau `STAFF_DIVISI`). Jabatan spesifik yang ada (`Admin`, `Koordinator Lab`, `Wakil Koordinator`, `Sekretaris Lab`, `Bendahara Lab`) berkategori `INTI`; `Kepala Divisi` berkategori `KEPALA_DIVISI`; dan `Asisten Divisi` diubah namanya menjadi **`Staff Divisi`** berkategori `STAFF_DIVISI`.
+  2. **Master Divisi Kepengurusan (`lab_divisions`):** Disediakan tabel master `lab_divisions` terpisah dari `proker_divisions` (dengan seed awal `Riset & Teknologi`, `Praktikum`, `Media & Publikasi`) yang dapat ditambah, diubah, dan dihapus melalui `/settings` (`Master → Master Divisi`, dilindungi izin `master.jabatan = CRUD` dan `409 DIVISION_IN_USE` bila masih dipakai asisten).
+  3. **Relasi & Validasi Divisi pada Data Master Asisten (`/asisten`):**
+     - Tabel `assistants` memiliki kolom opsional `division_id` (`REFERENCES lab_divisions(id) ON DELETE RESTRICT`) dan kolom `Divisi` ditampilkan tepat setelah `Jabatan` di `/asisten` (lengkap dengan filter `Semua Divisi`).
+     - Pada **Import NIM (`POST /api/assistants/import`)**, `division_id` bersifat **opsional** (otomatis `null` jika jabatan berkategori `INTI`).
+     - Pada **Kelola Asisten (`PATCH /api/assistants/:id`)**, `division_id` **wajib dipilih** (`400 DIVISION_REQUIRED`) jika jabatan berkategori `KEPALA_DIVISI` atau `STAFF_DIVISI`, dan otomatis dikosongkan (`null`, tampil `—`) apabila jabatan berkategori `INTI`.

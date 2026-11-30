@@ -83,7 +83,41 @@ export async function applySchemaMigrations(
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       name TEXT NOT NULL UNIQUE,
       description TEXT,
+      category TEXT NOT NULL DEFAULT 'INTI',
       is_system BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE jabatan_positions
+    ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'INTI';
+  `);
+
+  await dbInstance.execute(sql`
+    UPDATE jabatan_positions
+    SET name = 'Staff Divisi'
+    WHERE name = 'Asisten Divisi'
+      AND NOT EXISTS (SELECT 1 FROM jabatan_positions WHERE name = 'Staff Divisi');
+  `);
+
+  await dbInstance.execute(sql`
+    UPDATE jabatan_positions
+    SET category = 'KEPALA_DIVISI'
+    WHERE name = 'Kepala Divisi';
+  `);
+
+  await dbInstance.execute(sql`
+    UPDATE jabatan_positions
+    SET category = 'STAFF_DIVISI'
+    WHERE name = 'Staff Divisi';
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS lab_divisions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name TEXT NOT NULL UNIQUE,
+      description TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
@@ -118,6 +152,7 @@ export async function applySchemaMigrations(
       birth_date TEXT,
       avatar_url TEXT,
       jabatan_id UUID NOT NULL REFERENCES jabatan_positions(id) ON DELETE RESTRICT,
+      division_id UUID REFERENCES lab_divisions(id) ON DELETE RESTRICT,
       prodi TEXT,
       angkatan TEXT,
       whatsapp_number TEXT,
@@ -127,6 +162,11 @@ export async function applySchemaMigrations(
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE assistants
+    ADD COLUMN IF NOT EXISTS division_id UUID REFERENCES lab_divisions(id) ON DELETE RESTRICT;
   `);
 
   await dbInstance.execute(sql`
@@ -294,9 +334,33 @@ export async function applySchemaMigrations(
   `);
 }
 
+export interface DefaultDivisionSeedItem {
+  name: string;
+  description: string;
+}
+
+export const DEFAULT_DIVISION_SEED: readonly DefaultDivisionSeedItem[] = [
+  {
+    name: 'Riset & Teknologi',
+    description:
+      'Pengembangan riset 5G/6G, OpenRAN, SDR, dan inovasi teknologi laboratorium',
+  },
+  {
+    name: 'Praktikum',
+    description:
+      'Pengelolaan modul, jadwal, dan pelaksanaan praktikum sistem komunikasi',
+  },
+  {
+    name: 'Media & Publikasi',
+    description:
+      'Desain visual, dokumentasi kegiatan, media sosial, dan publikasi laboratorium',
+  },
+];
+
 export interface DefaultJabatanSeedItem {
   name: string;
   description: string;
+  category: 'INTI' | 'KEPALA_DIVISI' | 'STAFF_DIVISI';
   is_system: boolean;
   permissions: Record<string, string>;
 }
@@ -305,6 +369,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
     name: 'Admin',
     description: 'Administrator sistem dengan akses penuh pengaturan RBAC, master data, dan integrasi',
+    category: 'INTI',
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
@@ -323,6 +388,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
     name: 'Koordinator Lab',
     description: 'Pimpinan tertinggi kepengurusan laboratorium dengan akses penuh sistem',
+    category: 'INTI',
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
@@ -341,6 +407,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
     name: 'Wakil Koordinator',
     description: 'Wakil pimpinan laboratorium dan pengawas operasional proker',
+    category: 'INTI',
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
@@ -359,6 +426,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
     name: 'Sekretaris Lab',
     description: 'Pengelola administrasi data asisten, agenda kalender, dan publikasi',
+    category: 'INTI',
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
@@ -377,6 +445,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
     name: 'Bendahara Lab',
     description: 'Pengelola kas asisten, transaksi keuangan, dan persetujuan pengajuan kas',
+    category: 'INTI',
     is_system: true,
     permissions: {
       'master.asisten': 'VIEW_ONLY',
@@ -395,6 +464,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
     name: 'Kepala Divisi',
     description: 'Koordinator divisi riset/praktikum dan penyedia program kerja divisi',
+    category: 'KEPALA_DIVISI',
     is_system: false,
     permissions: {
       'master.asisten': 'VIEW_ONLY',
@@ -411,8 +481,9 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     },
   },
   {
-    name: 'Asisten Divisi',
-    description: 'Anggota aktif kepengurusan dan pelaksana kegiatan laboratorium',
+    name: 'Staff Divisi',
+    description: 'Anggota aktif kepengurusan dan pelaksana kegiatan divisi laboratorium',
+    category: 'STAFF_DIVISI',
     is_system: false,
     permissions: {
       'master.asisten': 'HIDDEN',
@@ -480,6 +551,32 @@ export const DEFAULT_PROKER_ROLE_PERMISSIONS: ReadonlyArray<{
 export async function seedDefaultRbacAndUsers(
   dbInstance: AppDatabase = getDb()
 ): Promise<Map<string, string>> {
+  const divisionMap = new Map<string, string>();
+  for (const divItem of DEFAULT_DIVISION_SEED) {
+    const existingDiv = await dbInstance
+      .select()
+      .from(schema.labDivisions)
+      .where(eq(schema.labDivisions.name, divItem.name));
+
+    let divisionId: string;
+    if (existingDiv[0]) {
+      divisionId = existingDiv[0].id;
+    } else {
+      const [insertedDiv] = await dbInstance
+        .insert(schema.labDivisions)
+        .values({
+          name: divItem.name,
+          description: divItem.description,
+        })
+        .returning();
+      if (!insertedDiv) {
+        throw new Error(`Failed to seed division: ${divItem.name}`);
+      }
+      divisionId = insertedDiv.id;
+    }
+    divisionMap.set(divItem.name, divisionId);
+  }
+
   const jabatanMap = new Map<string, string>();
 
   for (const item of DEFAULT_JABATAN_SEED) {
@@ -491,12 +588,19 @@ export async function seedDefaultRbacAndUsers(
     let jabatanId: string;
     if (existing[0]) {
       jabatanId = existing[0].id;
+      if (existing[0].category !== item.category) {
+        await dbInstance
+          .update(schema.jabatanPositions)
+          .set({ category: item.category })
+          .where(eq(schema.jabatanPositions.id, jabatanId));
+      }
     } else {
       const [inserted] = await dbInstance
         .insert(schema.jabatanPositions)
         .values({
           name: item.name,
           description: item.description,
+          category: item.category,
           is_system: item.is_system,
         })
         .returning();
@@ -542,9 +646,11 @@ export async function seedDefaultRbacAndUsers(
   const koorId = jabatanMap.get('Koordinator Lab');
   const bendaharaId = jabatanMap.get('Bendahara Lab');
   const kadivId = jabatanMap.get('Kepala Divisi');
-  const asistenId = jabatanMap.get('Asisten Divisi');
+  const staffId = jabatanMap.get('Staff Divisi');
+  const risetId = divisionMap.get('Riset & Teknologi') ?? null;
+  const praktikumId = divisionMap.get('Praktikum') ?? null;
 
-  if (koorId && bendaharaId && kadivId && asistenId) {
+  if (koorId && bendaharaId && kadivId && staffId) {
     const defaultPasswordHash = await bcrypt.hash('Password123!', 10);
     const onboardingHash = await bcrypt.hash('1101210112', 10);
 
@@ -556,6 +662,7 @@ export async function seedDefaultRbacAndUsers(
         nickname: 'Adam',
         birth_date: '2003-05-14',
         jabatan_id: koorId,
+        division_id: null,
         prodi: 'S1 Teknik Telekomunikasi',
         angkatan: '2022',
         whatsapp_number: '081288990011',
@@ -570,6 +677,7 @@ export async function seedDefaultRbacAndUsers(
         nickname: 'Nabila',
         birth_date: '2003-08-21',
         jabatan_id: bendaharaId,
+        division_id: null,
         prodi: 'S1 Teknik Telekomunikasi',
         angkatan: '2022',
         whatsapp_number: '081344556677',
@@ -584,6 +692,7 @@ export async function seedDefaultRbacAndUsers(
         nickname: 'Dimas',
         birth_date: '2004-01-19',
         jabatan_id: kadivId,
+        division_id: risetId,
         prodi: 'S1 Informatika',
         angkatan: '2023',
         whatsapp_number: '082199887766',
@@ -597,7 +706,8 @@ export async function seedDefaultRbacAndUsers(
         full_name: null,
         nickname: null,
         birth_date: null,
-        jabatan_id: asistenId,
+        jabatan_id: staffId,
+        division_id: praktikumId,
         prodi: null,
         angkatan: null,
         whatsapp_number: null,
@@ -612,6 +722,19 @@ export async function seedDefaultRbacAndUsers(
         .insert(schema.assistants)
         .values(user)
         .onConflictDoNothing({ target: schema.assistants.nim });
+
+      if (user.division_id) {
+        const existingUser = await dbInstance
+          .select()
+          .from(schema.assistants)
+          .where(eq(schema.assistants.nim, user.nim));
+        if (existingUser[0] && existingUser[0].division_id === null) {
+          await dbInstance
+            .update(schema.assistants)
+            .set({ division_id: user.division_id })
+            .where(eq(schema.assistants.id, existingUser[0].id));
+        }
+      }
     }
   }
 

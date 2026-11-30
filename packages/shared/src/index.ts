@@ -98,6 +98,15 @@ export const PROKER_ACCESS_LEVELS = [
 export const ProkerAccessLevelSchema = z.enum(PROKER_ACCESS_LEVELS);
 export type ProkerAccessLevel = z.infer<typeof ProkerAccessLevelSchema>;
 
+export const JABATAN_CATEGORIES = [
+  'INTI',
+  'KEPALA_DIVISI',
+  'STAFF_DIVISI',
+] as const;
+
+export const JabatanCategorySchema = z.enum(JABATAN_CATEGORIES);
+export type JabatanCategory = z.infer<typeof JabatanCategorySchema>;
+
 export const ASSISTANT_STATUSES = ['Aktif', 'Non-Aktif', 'Alumni'] as const;
 export const AssistantStatusSchema = z.enum(ASSISTANT_STATUSES);
 export type AssistantStatus = z.infer<typeof AssistantStatusSchema>;
@@ -137,18 +146,32 @@ export const CompleteOnboardingInputSchema = z
   });
 export type CompleteOnboardingInput = z.infer<typeof CompleteOnboardingInputSchema>;
 
-// Master Jabatan & RBAC DTOs
+// Master Jabatan, Master Divisi & RBAC DTOs
 export const CreateJabatanInputSchema = z.object({
   name: z.string().trim().min(2, 'Nama jabatan wajib diisi'),
   description: z.string().trim().optional().nullable(),
+  category: JabatanCategorySchema.default('INTI'),
 });
 export type CreateJabatanInput = z.infer<typeof CreateJabatanInputSchema>;
 
 export const UpdateJabatanInputSchema = z.object({
   name: z.string().trim().min(2, 'Nama jabatan wajib diisi'),
   description: z.string().trim().optional().nullable(),
+  category: JabatanCategorySchema.optional(),
 });
 export type UpdateJabatanInput = z.infer<typeof UpdateJabatanInputSchema>;
+
+export const CreateDivisionInputSchema = z.object({
+  name: z.string().trim().min(2, 'Nama divisi wajib diisi'),
+  description: z.string().trim().optional().nullable(),
+});
+export type CreateDivisionInput = z.infer<typeof CreateDivisionInputSchema>;
+
+export const UpdateDivisionInputSchema = z.object({
+  name: z.string().trim().min(2, 'Nama divisi wajib diisi'),
+  description: z.string().trim().optional().nullable(),
+});
+export type UpdateDivisionInput = z.infer<typeof UpdateDivisionInputSchema>;
 
 export const UpdateJabatanPermissionInputSchema = z.object({
   jabatan_id: z.string().uuid(),
@@ -172,11 +195,13 @@ export type UpdateProkerRolePermissionInput = z.infer<
 export const BulkImportNimInputSchema = z.object({
   nims: z.array(z.string().trim().min(4)).min(1, 'Daftar NIM tidak boleh kosong'),
   jabatan_id: z.string().uuid('Jabatan default wajib dipilih'),
+  division_id: z.string().uuid('Divisi tidak valid').optional().nullable(),
 });
 export type BulkImportNimInput = z.infer<typeof BulkImportNimInputSchema>;
 
 export const UpdateAssistantManagementInputSchema = z.object({
   jabatan_id: z.string().uuid('Jabatan wajib dipilih'),
+  division_id: z.string().uuid('Divisi tidak valid').optional().nullable(),
   status: AssistantStatusSchema,
 });
 export type UpdateAssistantManagementInput = z.infer<

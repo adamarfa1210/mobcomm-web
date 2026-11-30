@@ -2,6 +2,7 @@
 
 import type {
   JabatanAccessLevel,
+  JabatanCategory,
   JabatanRuleKey,
   ProkerAccessLevel,
   ProkerRole,
@@ -13,6 +14,7 @@ import {
   ChevronDown,
   ChevronRight,
   KeyRound,
+  Layers,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -25,9 +27,29 @@ interface JabatanPosition {
   id: string;
   name: string;
   description: string | null;
+  category: JabatanCategory;
   is_system: boolean;
   assistant_count: number;
 }
+
+interface LabDivision {
+  id: string;
+  name: string;
+  description: string | null;
+  assistant_count: number;
+}
+
+const JABATAN_CATEGORY_LABELS: Record<JabatanCategory, string> = {
+  INTI: 'Inti',
+  KEPALA_DIVISI: 'Kepala Divisi',
+  STAFF_DIVISI: 'Staff Divisi',
+};
+
+const JABATAN_CATEGORY_BADGES: Record<JabatanCategory, string> = {
+  INTI: 'bg-[#EFF6FF] text-[#2563EB]',
+  KEPALA_DIVISI: 'bg-[#ECFDF5] text-[#15803D]',
+  STAFF_DIVISI: 'bg-[#F3F4F6] text-[#4B5563]',
+};
 
 interface JabatanPermissionItem {
   id: string;
@@ -46,6 +68,7 @@ interface ProkerRolePermissionItem {
 type SettingsSectionId =
   | 'master-asisten'
   | 'master-jabatan'
+  | 'master-divisi'
   | 'proker-manager'
   | 'proker-role'
   | 'kas-asisten'
@@ -129,12 +152,28 @@ export default function SettingsRbacPage() {
     useState<JabatanPosition | null>(null);
   const [jabatanName, setJabatanName] = useState('');
   const [jabatanDesc, setJabatanDesc] = useState('');
+  const [jabatanCategory, setJabatanCategory] =
+    useState<JabatanCategory>('INTI');
   const [jabatanSubmitting, setJabatanSubmitting] = useState(false);
 
   // 15AE Modal Konfirmasi Hapus Jabatan
   const [deletingJabatan, setDeletingJabatan] =
     useState<JabatanPosition | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+
+  // Master Divisi Modals
+  const [divisionModalOpen, setDivisionModalOpen] = useState(false);
+  const [editingDivision, setEditingDivision] = useState<LabDivision | null>(
+    null
+  );
+  const [divisionName, setDivisionName] = useState('');
+  const [divisionDesc, setDivisionDesc] = useState('');
+  const [divisionSubmitting, setDivisionSubmitting] = useState(false);
+  const [deletingDivision, setDeletingDivision] = useState<LabDivision | null>(
+    null
+  );
+  const [deleteDivisionSubmitting, setDeleteDivisionSubmitting] =
+    useState(false);
 
   // Google Calendar Config Modal
   const [calConfigModalOpen, setCalConfigModalOpen] = useState(false);
@@ -153,6 +192,7 @@ export default function SettingsRbacPage() {
     refresh: refreshRbac,
   } = useRealtimeQuery<{
     jabatan_positions: JabatanPosition[];
+    lab_divisions: LabDivision[];
     jabatan_permissions: JabatanPermissionItem[];
     proker_role_permissions: ProkerRolePermissionItem[];
   }>(canAccessSettings ? '/api/settings/rbac' : null, {
@@ -174,6 +214,10 @@ export default function SettingsRbacPage() {
   const loading = rbacLoading || calLoading;
   const jabatanPositions = useMemo(
     () => rbacData?.jabatan_positions ?? [],
+    [rbacData]
+  );
+  const labDivisions = useMemo(
+    () => rbacData?.lab_divisions ?? [],
     [rbacData]
   );
   const jabatanPermissions = useMemo(
@@ -289,6 +333,7 @@ export default function SettingsRbacPage() {
     setEditingJabatan(null);
     setJabatanName('');
     setJabatanDesc('');
+    setJabatanCategory('INTI');
     setJabatanModalOpen(true);
   }
 
@@ -296,6 +341,7 @@ export default function SettingsRbacPage() {
     setEditingJabatan(jab);
     setJabatanName(jab.name);
     setJabatanDesc(jab.description ?? '');
+    setJabatanCategory(jab.category ?? 'INTI');
     setJabatanModalOpen(true);
   }
 
@@ -323,6 +369,7 @@ export default function SettingsRbacPage() {
         body: JSON.stringify({
           name: jabatanName.trim(),
           description: jabatanDesc.trim() || null,
+          category: jabatanCategory,
         }),
       });
 
@@ -374,6 +421,98 @@ export default function SettingsRbacPage() {
       await loadRbac();
     } finally {
       setDeleteSubmitting(false);
+    }
+  }
+
+  function openCreateDivision() {
+    setEditingDivision(null);
+    setDivisionName('');
+    setDivisionDesc('');
+    setDivisionModalOpen(true);
+  }
+
+  function openEditDivision(div: LabDivision) {
+    setEditingDivision(div);
+    setDivisionName(div.name);
+    setDivisionDesc(div.description ?? '');
+    setDivisionModalOpen(true);
+  }
+
+  async function handleSaveDivision() {
+    if (divisionName.trim().length < 2) {
+      setFeedback({
+        type: 'error',
+        text: 'Nama divisi minimal 2 karakter',
+      });
+      return;
+    }
+
+    setDivisionSubmitting(true);
+    setFeedback(null);
+    try {
+      const url = editingDivision
+        ? `/api/settings/divisions/${editingDivision.id}`
+        : '/api/settings/divisions';
+      const method = editingDivision ? 'PATCH' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: divisionName.trim(),
+          description: divisionDesc.trim() || null,
+        }),
+      });
+
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data.message ?? 'Gagal menyimpan Master Divisi',
+        });
+        return;
+      }
+
+      setDivisionModalOpen(false);
+      setFeedback({
+        type: 'success',
+        text: editingDivision
+          ? 'Master Divisi berhasil diperbarui.'
+          : 'Master Divisi baru berhasil ditambahkan.',
+      });
+      await loadRbac();
+    } finally {
+      setDivisionSubmitting(false);
+    }
+  }
+
+  async function handleConfirmDeleteDivision() {
+    if (!deletingDivision) return;
+    setDeleteDivisionSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/settings/divisions/${deletingDivision.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data.message ?? 'Gagal menghapus divisi',
+        });
+        setDeletingDivision(null);
+        return;
+      }
+      setDeletingDivision(null);
+      setFeedback({
+        type: 'success',
+        text: `Divisi ${deletingDivision.name} berhasil dihapus.`,
+      });
+      await loadRbac();
+    } finally {
+      setDeleteDivisionSubmitting(false);
     }
   }
 
@@ -568,6 +707,11 @@ export default function SettingsRbacPage() {
                 'Master Jabatan',
                 'master.jabatan'
               )}
+              {renderSidebarLink(
+                'master-divisi',
+                'Master Divisi',
+                'master.divisi'
+              )}
             </div>
           </div>
 
@@ -681,9 +825,18 @@ export default function SettingsRbacPage() {
                       key={jab.id}
                       className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
                     >
-                      <span className="font-medium text-[#111827]">
-                        {jab.name}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#111827]">
+                          {jab.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            JABATAN_CATEGORY_BADGES[jab.category ?? 'INTI']
+                          }`}
+                        >
+                          {JABATAN_CATEGORY_LABELS[jab.category ?? 'INTI']}
+                        </span>
+                      </div>
                       <div className="flex items-center gap-2 text-[12px] text-[#6B7280]">
                         <span>{jab.assistant_count} Asisten</span>
                         <span>·</span>
@@ -713,6 +866,76 @@ export default function SettingsRbacPage() {
                 title: 'Hak Akses Kelola Master Jabatan (CRUD)',
                 options: STANDARD_MODULE_OPTIONS,
               })}
+            </div>
+          ) : null}
+
+          {/* 07-B2: Master Divisi */}
+          {!loading && activeSection === 'master-divisi' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Master Divisi — Daftar Divisi Kepengurusan
+              </h2>
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-bold text-[#111827]">
+                    Daftar Master Divisi Kepengurusan
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={openCreateDivision}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Tambah Divisi</span>
+                  </button>
+                </div>
+
+                {labDivisions.length === 0 ? (
+                  <p className="py-6 text-center text-[13px] text-[#6B7280]">
+                    Belum ada divisi kepengurusan yang terdaftar.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#EAECF0]">
+                    {labDivisions.map((div) => (
+                      <div
+                        key={div.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-[#111827]">
+                            {div.name}
+                          </div>
+                          {div.description ? (
+                            <div className="truncate text-[11px] text-[#6B7280]">
+                              {div.description}
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-2 text-[12px] text-[#6B7280]">
+                          <span>{div.assistant_count} Asisten</span>
+                          <span>·</span>
+                          <button
+                            type="button"
+                            onClick={() => openEditDivision(div)}
+                            className="font-medium text-[#374151] hover:text-[#111827] hover:underline"
+                          >
+                            Edit
+                          </button>
+                          <span>·</span>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingDivision(div)}
+                            className="font-medium text-[#DC2626] hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ) : null}
 
@@ -1062,6 +1285,31 @@ export default function SettingsRbacPage() {
 
           <div className="flex flex-col gap-1.5">
             <label
+              htmlFor="jabatan-category-select"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Kategori Jabatan *
+            </label>
+            <select
+              id="jabatan-category-select"
+              value={jabatanCategory}
+              onChange={(e) =>
+                setJabatanCategory(e.target.value as JabatanCategory)
+              }
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+            >
+              <option value="INTI">Inti (Tanpa Divisi)</option>
+              <option value="KEPALA_DIVISI">
+                Kepala Divisi (Wajib Pilih Divisi)
+              </option>
+              <option value="STAFF_DIVISI">
+                Staff Divisi (Wajib Pilih Divisi)
+              </option>
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
               htmlFor="jabatan-desc-input"
               className="text-[13px] font-medium text-[#111827]"
             >
@@ -1113,6 +1361,109 @@ export default function SettingsRbacPage() {
             {deletingJabatan?.name}
           </span>{' '}
           akan dihapus permanen. Jabatan yang masih terhubung dengan asisten
+          aktif tidak dapat dihapus sebelum asisten dipindahkan.
+        </p>
+      </SoftModal>
+
+      {/* Modal Tambah / Edit Divisi */}
+      <SoftModal
+        open={divisionModalOpen}
+        title={editingDivision ? 'Edit Divisi' : 'Tambah Divisi Baru'}
+        subtitle="Master Divisi Kepengurusan Lab"
+        icon={<Layers className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="blue"
+        onClose={() => setDivisionModalOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDivisionModalOpen(false)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={divisionSubmitting}
+              onClick={() => void handleSaveDivision()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+            >
+              {divisionSubmitting ? 'Menyimpan...' : 'Simpan Divisi'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="division-name-input"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Nama Divisi *
+            </label>
+            <input
+              id="division-name-input"
+              type="text"
+              value={divisionName}
+              onChange={(e) => setDivisionName(e.target.value)}
+              placeholder="Contoh: Divisi Humas & Kemitraan"
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="division-desc-input"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Deskripsi Singkat
+            </label>
+            <textarea
+              id="division-desc-input"
+              rows={3}
+              value={divisionDesc}
+              onChange={(e) => setDivisionDesc(e.target.value)}
+              placeholder="Deskripsi ruang lingkup divisi..."
+              className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
+            />
+          </div>
+        </div>
+      </SoftModal>
+
+      {/* Modal Konfirmasi Hapus Divisi */}
+      <SoftModal
+        open={Boolean(deletingDivision)}
+        title="Yakin hapus divisi ini?"
+        subtitle={deletingDivision?.name}
+        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="red"
+        onClose={() => setDeletingDivision(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeletingDivision(null)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleteDivisionSubmitting}
+              onClick={() => void handleConfirmDeleteDivision()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
+            >
+              {deleteDivisionSubmitting ? 'Menghapus...' : 'Hapus Divisi'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[#4B5563]">
+          Divisi{' '}
+          <span className="font-semibold text-[#111827]">
+            {deletingDivision?.name}
+          </span>{' '}
+          akan dihapus permanen. Divisi yang masih terhubung dengan asisten
           aktif tidak dapat dihapus sebelum asisten dipindahkan.
         </p>
       </SoftModal>

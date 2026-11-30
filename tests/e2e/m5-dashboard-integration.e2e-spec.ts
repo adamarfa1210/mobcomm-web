@@ -62,6 +62,7 @@ describe('M5 — Dashboard Utama & Final Integration E2E (Real PostgreSQL)', () 
         jabatan_permissions,
         proker_role_permissions,
         jabatan_positions,
+        lab_divisions,
         audit_logs
       RESTART IDENTITY CASCADE;
     `);

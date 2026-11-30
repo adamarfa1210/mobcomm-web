@@ -9,6 +9,7 @@ import type { AppDatabase } from '../db/index.js';
 import {
   assistants,
   jabatanPositions,
+  labDivisions,
   sessions,
 } from '../db/schema.js';
 import {
@@ -32,22 +33,25 @@ export function createAssistantsRoutes(
     async (c) => {
       const search = (c.req.query('search') ?? '').trim().toLowerCase();
       const jabatanId = (c.req.query('jabatan_id') ?? '').trim();
+      const divisionId = (c.req.query('division_id') ?? '').trim();
       const statusFilter = (c.req.query('status') ?? '').trim();
 
       const rows = await db
         .select({
           assistant: assistants,
           jabatan: jabatanPositions,
+          division: labDivisions,
         })
         .from(assistants)
         .innerJoin(
           jabatanPositions,
           eq(assistants.jabatan_id, jabatanPositions.id)
         )
+        .leftJoin(labDivisions, eq(assistants.division_id, labDivisions.id))
         .orderBy(asc(assistants.nim));
 
       const filtered = rows
-        .map(({ assistant, jabatan }) => ({
+        .map(({ assistant, jabatan, division }) => ({
           id: assistant.id,
           nim: assistant.nim,
           full_name: assistant.full_name,
@@ -67,12 +71,27 @@ export function createAssistantsRoutes(
           jabatan: {
             id: jabatan.id,
             name: jabatan.name,
+            category: jabatan.category,
           },
+          division_id: division?.id ?? null,
+          division: division
+            ? {
+                id: division.id,
+                name: division.name,
+              }
+            : null,
           created_at: assistant.created_at,
         }))
         .filter((item) => {
           if (jabatanId && jabatanId !== 'ALL' && item.jabatan_id !== jabatanId) {
             return false;
+          }
+          if (divisionId && divisionId !== 'ALL') {
+            if (divisionId === 'NONE') {
+              if (item.division_id !== null) return false;
+            } else if (item.division_id !== divisionId) {
+              return false;
+            }
           }
           if (statusFilter && statusFilter !== 'ALL') {
             if (statusFilter === 'Onboarding') {
@@ -87,6 +106,7 @@ export function createAssistantsRoutes(
               item.full_name ?? '',
               item.prodi ?? '',
               item.jabatan.name,
+              item.division?.name ?? '',
             ]
               .join(' ')
               .toLowerCase();
@@ -138,7 +158,8 @@ export function createAssistantsRoutes(
         .from(jabatanPositions)
         .where(eq(jabatanPositions.id, parsed.data.jabatan_id));
 
-      if (!jabatanRows[0]) {
+      const jabatanRow = jabatanRows[0];
+      if (!jabatanRow) {
         return c.json(
           {
             error: 'INVALID_JABATAN',
@@ -146,6 +167,24 @@ export function createAssistantsRoutes(
           },
           400
         );
+      }
+
+      let resolvedDivisionId: string | null = null;
+      if (jabatanRow.category !== 'INTI' && parsed.data.division_id) {
+        const divisionRows = await db
+          .select()
+          .from(labDivisions)
+          .where(eq(labDivisions.id, parsed.data.division_id));
+        if (!divisionRows[0]) {
+          return c.json(
+            {
+              error: 'INVALID_DIVISION',
+              message: 'Divisi default tidak ditemukan',
+            },
+            400
+          );
+        }
+        resolvedDivisionId = divisionRows[0].id;
       }
 
       const uniqueNims = Array.from(
@@ -169,7 +208,12 @@ export function createAssistantsRoutes(
       const existingRows = await db.select().from(assistants);
       const existingNimSet = new Set(existingRows.map((r) => r.nim));
 
-      const imported: Array<{ id: string; nim: string; jabatan_id: string }> = [];
+      const imported: Array<{
+        id: string;
+        nim: string;
+        jabatan_id: string;
+        division_id: string | null;
+      }> = [];
       const skippedNims: string[] = [];
 
       for (const nim of uniqueNims) {
@@ -185,6 +229,7 @@ export function createAssistantsRoutes(
             nim,
             password_hash: passwordHash,
             jabatan_id: parsed.data.jabatan_id,
+            division_id: resolvedDivisionId,
             status: 'Aktif',
             profile_completed: false,
           })
@@ -195,6 +240,7 @@ export function createAssistantsRoutes(
             id: created.id,
             nim: created.nim,
             jabatan_id: created.jabatan_id,
+            division_id: created.division_id ?? null,
           });
         }
       }
@@ -206,6 +252,7 @@ export function createAssistantsRoutes(
         performed_by: auth.assistant.nim,
         details: {
           jabatan_id: parsed.data.jabatan_id,
+          division_id: resolvedDivisionId,
           imported_count: imported.length,
           skipped_count: skippedNims.length,
         },
@@ -259,17 +306,44 @@ export function createAssistantsRoutes(
         .from(jabatanPositions)
         .where(eq(jabatanPositions.id, parsed.data.jabatan_id));
 
-      if (!jabatanRow[0]) {
+      const targetJabatan = jabatanRow[0];
+      if (!targetJabatan) {
         return c.json(
           { error: 'INVALID_JABATAN', message: 'Jabatan tidak ditemukan' },
           400
         );
       }
 
+      let resolvedDivisionId: string | null = null;
+      if (targetJabatan.category !== 'INTI') {
+        if (!parsed.data.division_id) {
+          return c.json(
+            {
+              error: 'DIVISION_REQUIRED',
+              message:
+                'Divisi wajib dipilih untuk jabatan Kepala Divisi atau Staff Divisi',
+            },
+            400
+          );
+        }
+        const divisionRows = await db
+          .select()
+          .from(labDivisions)
+          .where(eq(labDivisions.id, parsed.data.division_id));
+        if (!divisionRows[0]) {
+          return c.json(
+            { error: 'INVALID_DIVISION', message: 'Divisi tidak ditemukan' },
+            400
+          );
+        }
+        resolvedDivisionId = divisionRows[0].id;
+      }
+
       const [updated] = await db
         .update(assistants)
         .set({
           jabatan_id: parsed.data.jabatan_id,
+          division_id: resolvedDivisionId,
           status: parsed.data.status,
           updated_at: new Date(),
         })
@@ -290,6 +364,7 @@ export function createAssistantsRoutes(
         performed_by: auth.assistant.nim,
         details: {
           jabatan_id: parsed.data.jabatan_id,
+          division_id: resolvedDivisionId,
           status: parsed.data.status,
         },
       });
