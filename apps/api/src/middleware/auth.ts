@@ -88,7 +88,7 @@ export async function resolveAuthenticatedUser(
 
   for (const row of permRows) {
     permissions[row.rule_key] = row.access_level;
-    if (row.access_level === 'HIDDEN') {
+    if (row.access_level === 'HIDDEN' || row.access_level === 'DENIED') {
       hiddenMenus.push(row.rule_key);
     }
   }

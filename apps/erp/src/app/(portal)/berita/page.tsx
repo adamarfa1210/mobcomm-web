@@ -50,8 +50,7 @@ function formatDateShort(dateStr: string): string {
 
 export default function BeritaInternalPage() {
   const { permissions } = useAuth();
-  const canManageNews =
-    (permissions['berita.kelola'] ?? 'CRUD') !== 'HIDDEN';
+  const canManageNews = permissions['berita.kelola'] === 'CRUD';
 
   const [activeFilter, setActiveFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');

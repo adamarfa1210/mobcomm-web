@@ -98,7 +98,7 @@ function formatReadableDate(dateStr: string): string {
 
 export default function KalenderLabPage() {
   const { permissions } = useAuth();
-  const canCrud = (permissions['kalender.lab'] ?? 'CRUD') === 'CRUD';
+  const canCrud = permissions['kalender.lab'] === 'CRUD';
 
   const [viewYear, setViewYear] = useState(2026);
   const [viewMonth, setViewMonth] = useState(11); // December 2026

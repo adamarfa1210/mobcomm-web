@@ -1,7 +1,11 @@
 import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import { requireAuth, type AuthenticatedContext } from '../middleware/auth.js';
-import { MediaStorageService } from '../services/storage.service.js';
+import {
+  ALLOWED_MEDIA_FOLDERS,
+  MAX_MEDIA_UPLOAD_BYTES,
+  MediaStorageService,
+} from '../services/storage.service.js';
 
 export function createMediaRoutes(
   db: AppDatabase,
@@ -20,6 +24,15 @@ export function createMediaRoutes(
       const formData = await c.req.formData().catch(() => null);
       const file = formData?.get('file');
       if (file instanceof File) {
+        if (file.size > MAX_MEDIA_UPLOAD_BYTES) {
+          return c.json(
+            {
+              error: 'PAYLOAD_TOO_LARGE',
+              message: 'Ukuran file maksimal 5 MB',
+            },
+            413
+          );
+        }
         const arrayBuf = await file.arrayBuffer();
         buffer = Buffer.from(arrayBuf);
       }
@@ -40,14 +53,33 @@ export function createMediaRoutes(
 
       if (body?.dataBase64) {
         const cleaned = body.dataBase64.replace(/^data:image\/\w+;base64,/, '');
+        if (cleaned.length > Math.ceil((MAX_MEDIA_UPLOAD_BYTES * 4) / 3) + 16) {
+          return c.json(
+            {
+              error: 'PAYLOAD_TOO_LARGE',
+              message: 'Ukuran file maksimal 5 MB',
+            },
+            413
+          );
+        }
         buffer = Buffer.from(cleaned, 'base64');
       }
       if (body?.folder) {
-        folder = body.folder;
+        folder = body.folder.trim();
       }
       if (body?.aspectRatio16x9) {
         aspectRatio16x9 = Boolean(body.aspectRatio16x9);
       }
+    }
+
+    if (!ALLOWED_MEDIA_FOLDERS.has(folder as never)) {
+      return c.json(
+        {
+          error: 'INVALID_FOLDER',
+          message: 'Folder media tidak diizinkan',
+        },
+        400
+      );
     }
 
     if (!buffer || buffer.byteLength === 0) {
@@ -57,6 +89,16 @@ export function createMediaRoutes(
           message: 'File gambar tidak ditemukan atau kosong',
         },
         400
+      );
+    }
+
+    if (buffer.byteLength > MAX_MEDIA_UPLOAD_BYTES) {
+      return c.json(
+        {
+          error: 'PAYLOAD_TOO_LARGE',
+          message: 'Ukuran file maksimal 5 MB',
+        },
+        413
       );
     }
 

@@ -99,15 +99,22 @@ export default function DetailProkerPanitiaPage() {
     };
     divisions: ProkerDivision[];
     members: ProkerMemberItem[];
+    current_member_access?: {
+      can_manage_panitia?: boolean;
+    };
   }>(`/api/prokers/${prokerId}`, {
     topics: ['prokers'],
     staleTimeMs: 4000,
   });
 
+  const canManagePanitia = Boolean(
+    prokerData?.current_member_access?.can_manage_panitia
+  );
+
   const { data: assistantsData } = useRealtimeQuery<{
     assistants: AssistantOption[];
-  }>('/api/assistants', {
-    topics: ['assistants'],
+  }>(canManagePanitia ? '/api/prokers/candidates' : null, {
+    topics: ['assistants', 'prokers'],
     staleTimeMs: 10000,
   });
 

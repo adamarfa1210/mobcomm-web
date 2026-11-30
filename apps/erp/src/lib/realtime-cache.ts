@@ -372,7 +372,7 @@ export const ROUTE_PREFETCH_MAP: Record<string, readonly string[]> = {
     '/api/settings/jabatan',
     '/api/settings/divisions',
   ],
-  '/proker': ['/api/prokers', '/api/assistants'],
+  '/proker': ['/api/prokers'],
   '/keuangan': ['/api/finance/summary', '/api/finance/transactions'],
   '/keuangan/pengajuan': ['/api/finance/requests'],
   '/kalender': ['/api/calendar'],

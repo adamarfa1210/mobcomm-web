@@ -716,4 +716,100 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
     );
     expect(crossProkerApprove.status).toBe(404);
   });
+
+  it('Scenario 5: Regression BUG-010 (Staff Divisi appointed Ketua Pelaksana loads /api/prokers/candidates while /api/assistants stays 403)', async () => {
+    const app = createApp({ db, rateLimiter });
+    const koorCookie = await loginCookie(app, '1101210001', 'Password123!');
+
+    // Lookup Staff Divisi jabatan ID via /api/settings/jabatan
+    const jabRes = await app.request('/api/settings/jabatan', {
+      headers: { Cookie: koorCookie },
+    });
+    expect(jabRes.status).toBe(200);
+    const jabJson = (await jabRes.json()) as {
+      jabatan: Array<{ id: string; name: string }>;
+    };
+    const staffJabId = jabJson.jabatan.find((j) => j.name === 'Staff Divisi')?.id;
+    expect(staffJabId).toBeDefined();
+
+    // Import 2 Staff Divisi assistants & complete their onboarding
+    const importRes = await app.request('/api/assistants/import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        nims: ['1101250081', '1101250082'],
+        jabatan_id: staffJabId,
+      }),
+    });
+    expect(importRes.status).toBe(201);
+    const imported = (
+      (await importRes.json()) as { imported: Array<{ id: string; nim: string }> }
+    ).imported;
+    const leadStaffId = imported[0]!.id;
+
+    for (const nim of ['1101250081', '1101250082']) {
+      const firstLogin = await loginCookie(app, nim, nim);
+      const onboardRes = await app.request('/api/auth/complete-onboarding', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: firstLogin,
+        },
+        body: JSON.stringify({
+          full_name: `Asisten ${nim}`,
+          nickname: `Nick${nim.slice(-2)}`,
+          prodi: 'S1 Teknik Telekomunikasi',
+          angkatan: '2025',
+          birth_date: '2005-05-05',
+          whatsapp_number: '08123450000',
+          instagram: `@ig${nim.slice(-2)}`,
+          new_password: 'Password123!',
+          confirm_password: 'Password123!',
+        }),
+      });
+      expect(onboardRes.status).toBe(200);
+    }
+
+    const leadStaffCookie = await loginCookie(app, '1101250081', 'Password123!');
+    const otherStaffCookie = await loginCookie(app, '1101250082', 'Password123!');
+
+    // Other Staff Divisi without proker lead/manager role cannot call /api/prokers/candidates -> 403
+    const otherDenied = await app.request('/api/prokers/candidates', {
+      headers: { Cookie: otherStaffCookie },
+    });
+    expect(otherDenied.status).toBe(403);
+
+    // Koor creates slot appointing Staff Divisi 1101250081 as Ketua Pelaksana
+    const slotRes = await app.request('/api/prokers/slots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        name: 'Proker Ketua Staff Divisi',
+        lead_assistant_id: leadStaffId,
+      }),
+    });
+    expect(slotRes.status).toBe(201);
+
+    // Master Asisten stays 403 for Staff Divisi
+    const masterDenied = await app.request('/api/assistants', {
+      headers: { Cookie: leadStaffCookie },
+    });
+    expect(masterDenied.status).toBe(403);
+
+    // /api/prokers/candidates returns 200 with minimal non-sensitive fields only
+    const candidatesRes = await app.request('/api/prokers/candidates', {
+      headers: { Cookie: leadStaffCookie },
+    });
+    expect(candidatesRes.status).toBe(200);
+    const candidatesJson = (await candidatesRes.json()) as {
+      assistants: Array<Record<string, unknown>>;
+    };
+    expect(candidatesJson.assistants.length).toBeGreaterThanOrEqual(4);
+    expect(candidatesJson.assistants[0]).not.toHaveProperty('password_hash');
+    expect(candidatesJson.assistants[0]).not.toHaveProperty('whatsapp_number');
+    expect(candidatesJson.assistants[0]).not.toHaveProperty('birth_date');
+  });
 });

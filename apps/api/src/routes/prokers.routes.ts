@@ -15,6 +15,8 @@ import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import {
   assistants,
+  jabatanPositions,
+  labDivisions,
   prokerDivisions,
   prokerMembers,
   prokerRolePermissions,
@@ -411,6 +413,86 @@ export function createProkersRoutes(
       {
         proker: updatedProker,
         divisions: insertedDivisions,
+      },
+      200
+    );
+  });
+
+  // Least-privilege assistant directory for Proker Manager & Panitia management (BUG-010)
+  router.get('/candidates', async (c) => {
+    const auth = c.get('auth');
+    const masterAsistenLevel = auth.permissions['master.asisten'];
+    const canViaJabatan =
+      auth.permissions['proker.manager'] === 'ALLOWED' ||
+      masterAsistenLevel === 'CRUD' ||
+      masterAsistenLevel === 'VIEW_ONLY';
+
+    let allowed = canViaJabatan;
+    if (!allowed) {
+      const leadMatch = await db
+        .select({ id: prokers.id })
+        .from(prokers)
+        .where(eq(prokers.lead_assistant_id, auth.assistant.id));
+      if (leadMatch.length > 0) {
+        allowed = true;
+      }
+    }
+
+    if (!allowed) {
+      const memberRows = await db
+        .select({ proker_role: prokerMembers.proker_role })
+        .from(prokerMembers)
+        .where(eq(prokerMembers.assistant_id, auth.assistant.id));
+      allowed = memberRows.some(
+        (m) =>
+          m.proker_role === 'Penanggung Jawab' || m.proker_role === 'Inti'
+      );
+    }
+
+    if (!allowed) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message:
+            'Tidak memiliki izin melihat daftar kandidat panitia program kerja',
+        },
+        403
+      );
+    }
+
+    const rows = await db
+      .select({
+        id: assistants.id,
+        nim: assistants.nim,
+        full_name: assistants.full_name,
+        jabatan_id: jabatanPositions.id,
+        jabatan_name: jabatanPositions.name,
+        division_id: labDivisions.id,
+        division_name: labDivisions.name,
+      })
+      .from(assistants)
+      .innerJoin(
+        jabatanPositions,
+        eq(assistants.jabatan_id, jabatanPositions.id)
+      )
+      .leftJoin(labDivisions, eq(assistants.division_id, labDivisions.id))
+      .where(eq(assistants.status, 'Aktif'))
+      .orderBy(asc(assistants.nim));
+
+    return c.json(
+      {
+        assistants: rows.map((r) => ({
+          id: r.id,
+          nim: r.nim,
+          full_name: r.full_name,
+          jabatan: {
+            id: r.jabatan_id,
+            name: r.jabatan_name,
+          },
+          division: r.division_id
+            ? { id: r.division_id, name: r.division_name ?? '' }
+            : null,
+        })),
       },
       200
     );

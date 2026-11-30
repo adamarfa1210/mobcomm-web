@@ -83,7 +83,7 @@ const DIVISION_COLOR_SWATCHES = [
 
 export default function DaftarProkerPage() {
   const { user, permissions } = useAuth();
-  const isManager = (permissions['proker.manager'] ?? 'ALLOWED') === 'ALLOWED';
+  const isManager = permissions['proker.manager'] === 'ALLOWED';
 
   const [activeFilter, setActiveFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,15 +132,24 @@ export default function DaftarProkerPage() {
     staleTimeMs: 4000,
   });
 
+  const loading = prokersLoading;
+  const prokers = useMemo(() => prokersData?.prokers ?? [], [prokersData]);
+  const canLoadCandidates = useMemo(
+    () =>
+      isManager ||
+      permissions['master.asisten'] === 'CRUD' ||
+      permissions['master.asisten'] === 'VIEW_ONLY' ||
+      prokers.some((p) => p.lead_assistant_id === user?.id),
+    [isManager, permissions, prokers, user?.id]
+  );
+
   const { data: assistantsData } = useRealtimeQuery<{
     assistants: AssistantOption[];
-  }>('/api/assistants', {
-    topics: ['assistants'],
+  }>(canLoadCandidates ? '/api/prokers/candidates' : null, {
+    topics: ['assistants', 'prokers'],
     staleTimeMs: 10000,
   });
 
-  const loading = prokersLoading;
-  const prokers = useMemo(() => prokersData?.prokers ?? [], [prokersData]);
   const assistants = useMemo(
     () => assistantsData?.assistants ?? [],
     [assistantsData]

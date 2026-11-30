@@ -319,6 +319,10 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     expect(dimasMe.hidden_menus).toContain('kas.asisten');
     expect(dimasMe.hidden_menus).toContain('master.jabatan');
     expect(dimasMe.hidden_menus).toContain('settings.access');
+    // BUG-008: DENIED menus must also be included in hidden_menus (Kepala Divisi has reset_pw.acc, cms.manage, settings.integrasi = DENIED)
+    expect(dimasMe.hidden_menus).toContain('reset_pw.acc');
+    expect(dimasMe.hidden_menus).toContain('cms.manage');
+    expect(dimasMe.hidden_menus).toContain('settings.integrasi');
 
     // Dimas cannot access /api/settings/rbac while settings.access is HIDDEN -> 403
     const forbiddenRbacRes = await app.request('/api/settings/rbac', {
@@ -539,6 +543,40 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       body: JSON.stringify({ avatar_url: '' }),
     });
     expect(badAvatarRes.status).toBe(400);
+
+    // BUG-006: HTTPS forwarded proto emits Secure cookie flag
+    const httpsLogin = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-proto': 'https',
+      },
+      body: JSON.stringify({ nim: '1101210001', password: 'Password123!' }),
+    });
+    expect(httpsLogin.status).toBe(200);
+    expect(httpsLogin.headers.get('set-cookie')).toMatch(/;\s*Secure\b/i);
+
+    // BUG-007: Reject disallowed upload folder (400) & oversized base64 >5MB (413)
+    const badFolderRes = await app.request('/api/media/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        dataBase64: sampleAvatar.toString('base64'),
+        folder: '../evil-dir',
+      }),
+    });
+    expect(badFolderRes.status).toBe(400);
+
+    const oversizedBase64 = 'A'.repeat(7_000_000);
+    const oversizedRes = await app.request('/api/media/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: koorCookie },
+      body: JSON.stringify({
+        dataBase64: oversizedBase64,
+        folder: 'avatars',
+      }),
+    });
+    expect(oversizedRes.status).toBe(413);
   });
 
   it('Scenario 6: Master Divisi CRUD (403, 409) & Assistant Division Assignment Rules (Import optional vs Kelola required for Kepala/Staff Divisi, null for Inti)', async () => {

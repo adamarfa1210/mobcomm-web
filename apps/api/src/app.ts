@@ -33,6 +33,26 @@ export interface CreateAppOptions {
 
 const MUTATION_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
+function buildAllowedCorsOrigins(): Set<string> {
+  const origins = new Set<string>([
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+  ]);
+  const rawList = [
+    process.env.CORS_ALLOWED_ORIGINS,
+    process.env.PUBLIC_APP_URL,
+  ]
+    .filter(Boolean)
+    .join(',');
+  for (const item of rawList.split(',')) {
+    const trimmed = item.trim();
+    if (trimmed) {
+      origins.add(trimmed);
+    }
+  }
+  return origins;
+}
+
 export function createApp(options: CreateAppOptions = {}): Hono {
   const app = new Hono();
   const dbInstance = options.db ?? getDb();
@@ -41,11 +61,37 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   const calendarService =
     options.calendarService ?? new GoogleCalendarService(dbInstance);
   const realtimeBus = options.realtimeBus ?? new RealtimeEventBus();
+  const allowedOrigins = buildAllowedCorsOrigins();
+
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  });
 
   app.use(
     '*',
     cors({
-      origin: (origin) => origin || 'http://localhost:3000',
+      origin: (origin, c) => {
+        if (!origin) return null;
+        if (allowedOrigins.has(origin)) return origin;
+        const requestHost = (
+          c.req.header('x-forwarded-host') || c.req.header('host')
+        )
+          ?.split(',')[0]
+          ?.trim();
+        if (requestHost) {
+          try {
+            if (new URL(origin).host === requestHost) {
+              return origin;
+            }
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      },
       credentials: true,
     })
   );
@@ -67,6 +113,19 @@ export function createApp(options: CreateAppOptions = {}): Hono {
         });
       }
     }
+  });
+
+  app.get('/uploads/*', async (c) => {
+    const relativePath = c.req.path.replace(/^\/uploads\//, '');
+    const buffer = await mediaService.readStoredWebp(relativePath);
+    if (!buffer) {
+      return c.json({ error: 'NOT_FOUND', message: 'Media tidak ditemukan' }, 404);
+    }
+    return c.body(new Uint8Array(buffer), 200, {
+      'Content-Type': 'image/webp',
+      'Cache-Control': 'public, max-age=604800',
+      'X-Content-Type-Options': 'nosniff',
+    });
   });
 
   app.get('/health', async (c) => {

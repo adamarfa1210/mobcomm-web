@@ -5,7 +5,7 @@ import {
 } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
 import { and, eq } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import crypto from 'node:crypto';
 import type { AppDatabase } from '../db/index.js';
@@ -27,6 +27,17 @@ import {
   SlidingWindowRateLimiter,
 } from '../middleware/rate-limit.js';
 import { AuditLogService } from '../services/audit.service.js';
+
+function shouldUseSecureCookie(c: Context): boolean {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+  const forwardedProto = c.req
+    .header('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  return forwardedProto === 'https' || c.req.url.startsWith('https://');
+}
 
 export function createAuthRoutes(
   db: AppDatabase,
@@ -122,6 +133,7 @@ export function createAuthRoutes(
       httpOnly: true,
       path: '/',
       sameSite: 'Lax',
+      secure: shouldUseSecureCookie(c),
       maxAge: 7 * 24 * 60 * 60,
     });
 
@@ -134,7 +146,7 @@ export function createAuthRoutes(
     const hiddenMenus: string[] = [];
     for (const row of permRows) {
       permissions[row.rule_key] = row.access_level;
-      if (row.access_level === 'HIDDEN') {
+      if (row.access_level === 'HIDDEN' || row.access_level === 'DENIED') {
         hiddenMenus.push(row.rule_key);
       }
     }
@@ -182,7 +194,11 @@ export function createAuthRoutes(
       .set({ revoked_at: new Date() })
       .where(eq(sessions.id, auth.session.id));
 
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+    deleteCookie(c, SESSION_COOKIE_NAME, {
+      path: '/',
+      secure: shouldUseSecureCookie(c),
+      sameSite: 'Lax',
+    });
 
     await auditService.record({
       entity_type: 'auth',

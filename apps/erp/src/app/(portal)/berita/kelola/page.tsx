@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useAuth } from '@/components/providers/auth-provider';
 import { Dropzone } from '@/components/ui/dropzone';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
@@ -49,6 +50,8 @@ function getAudiencePill(audience: NewsTargetAudience): string {
 const PAGE_SIZE = 8;
 
 export default function KelolaBeritaPage() {
+  const { user, permissions, loading: authLoading } = useAuth();
+  const canManageNews = permissions['berita.kelola'] === 'CRUD';
   const [currentPage, setCurrentPage] = useState(1);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -81,7 +84,7 @@ export default function KelolaBeritaPage() {
     isLoading: loading,
     refresh: loadArticles,
   } = useRealtimeQuery<{ articles: NewsArticleItem[] }>(
-    '/api/news?filter=ALL',
+    canManageNews ? '/api/news?filter=ALL' : null,
     {
       topics: ['news'],
       staleTimeMs: 5000,
@@ -251,6 +254,20 @@ export default function KelolaBeritaPage() {
     } finally {
       setDeleting(false);
     }
+  }
+
+  if (!authLoading && user && !canManageNews) {
+    return (
+      <div className="rounded-xl border border-[#FEE2E2] bg-[#FEF2F2] p-6">
+        <h1 className="text-[16px] font-bold text-[#991B1B]">
+          Akses Kelola Berita Ditolak
+        </h1>
+        <p className="mt-1.5 text-[13px] text-[#7F1D1D]">
+          Jabatan Anda ({user.jabatan.name}) tidak memiliki izin untuk mengelola
+          artikel berita internal.
+        </p>
+      </div>
+    );
   }
 
   return (

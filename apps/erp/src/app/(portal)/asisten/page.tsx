@@ -59,7 +59,7 @@ const PAGE_SIZE = 8;
 
 export default function MasterAsistenPage() {
   const { permissions } = useAuth();
-  const canCrud = (permissions['master.asisten'] ?? 'CRUD') === 'CRUD';
+  const canCrud = permissions['master.asisten'] === 'CRUD';
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -588,14 +588,18 @@ export default function MasterAsistenPage() {
                       </span>
                     </td>
                     <td className="px-2.5 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openManageModal(item)}
-                        aria-label={`Kelola asisten ${item.nim}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827]"
-                      >
-                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
+                      {canCrud ? (
+                        <button
+                          type="button"
+                          onClick={() => openManageModal(item)}
+                          aria-label={`Kelola asisten ${item.nim}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#4B5563] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                      ) : (
+                        <span className="text-[12px] text-[#9CA3AF]">—</span>
+                      )}
                     </td>
                   </tr>
                 ))

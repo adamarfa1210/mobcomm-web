@@ -13,6 +13,7 @@ import {
   type AppDatabase,
 } from '../../apps/api/src/db/index.js';
 import { AuditLogService } from '../../apps/api/src/services/audit.service.js';
+import { SlidingWindowRateLimiter } from '../../apps/api/src/middleware/rate-limit.js';
 import {
   LocalDiskStorageAdapter,
   MediaStorageService,
@@ -143,5 +144,61 @@ describe('M0 — Bootstrap, DB, Storage & Health E2E (Real PostgreSQL)', () => {
     await expect(
       mediaService.storeAsWebp(Buffer.from('not-an-image'))
     ).rejects.toThrow();
+
+    // BUG-007: Sibling-prefix traversal & disallowed folder checks
+    await expect(
+      adapter.save(`..${path.sep}${path.basename(tempUploadDir)}-evil${path.sep}pwn.webp`, Buffer.from('x'))
+    ).rejects.toThrow(/traversal/i);
+    await expect(adapter.read('../secret.webp')).rejects.toThrow(/traversal/i);
+
+    await expect(
+      mediaService.storeAsWebp(Buffer.from('fake'), { folder: '../evil' })
+    ).rejects.toThrow(/tidak diizinkan/i);
+  });
+
+  it('BUG-006 & BUG-007 security hardening: CORS allowlist, bounded rate-limiter, and safe /uploads/* route', async () => {
+    const adapter = new LocalDiskStorageAdapter(tempUploadDir);
+    const mediaService = new MediaStorageService(adapter);
+    const app = createApp({ db, mediaService });
+
+    // CORS rejects unknown attacker origin and permits allowlisted localhost:3000
+    const evilCors = await app.request('/health', {
+      method: 'GET',
+      headers: { Origin: 'https://evil.example', Host: 'app.mobcomm.local' },
+    });
+    expect(evilCors.headers.get('access-control-allow-origin')).toBeNull();
+    expect(evilCors.headers.get('x-content-type-options')).toBe('nosniff');
+
+    const okCors = await app.request('/health', {
+      method: 'GET',
+      headers: { Origin: 'http://localhost:3000', Host: 'localhost:4000' },
+    });
+    expect(okCors.headers.get('access-control-allow-origin')).toBe(
+      'http://localhost:3000'
+    );
+
+    // Rate limiter caps stored bucket count
+    const limiter = new SlidingWindowRateLimiter(2, 60_000, 3);
+    limiter.consume('ip-1');
+    limiter.consume('ip-2');
+    limiter.consume('ip-3');
+    limiter.consume('ip-4');
+    expect(limiter.consume('ip-1').remaining).toBe(1); // evicted ip-1 when cap reached
+
+    // Valid WebP stored & readable via GET /uploads/<folder>/<uuid>.webp; traversal returns 404
+    const samplePng = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    })
+      .png()
+      .toBuffer();
+    const stored = await mediaService.storeAsWebp(samplePng, { folder: 'avatars' });
+
+    const mediaRes = await app.request(stored.publicUrl, { method: 'GET' });
+    expect(mediaRes.status).toBe(200);
+    expect(mediaRes.headers.get('content-type')).toBe('image/webp');
+    expect(mediaRes.headers.get('x-content-type-options')).toBe('nosniff');
+
+    const traversalRes = await app.request('/uploads/../secret.webp', { method: 'GET' });
+    expect(traversalRes.status).toBe(404);
   });
 });

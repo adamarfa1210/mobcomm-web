@@ -9,10 +9,28 @@ export class SlidingWindowRateLimiter {
   private readonly buckets = new Map<string, RateLimitBucket>();
   private readonly maxAttempts: number;
   private readonly windowMs: number;
+  private readonly maxBuckets: number;
 
-  constructor(maxAttempts = 5, windowMs = 60_000) {
+  constructor(maxAttempts = 5, windowMs = 60_000, maxBuckets = 10_000) {
     this.maxAttempts = maxAttempts;
     this.windowMs = windowMs;
+    this.maxBuckets = maxBuckets;
+  }
+
+  private evictIfNeeded(now: number): void {
+    if (this.buckets.size < this.maxBuckets) {
+      return;
+    }
+    for (const [k, bucket] of this.buckets.entries()) {
+      if (bucket.resetAt <= now) {
+        this.buckets.delete(k);
+      }
+    }
+    while (this.buckets.size >= this.maxBuckets) {
+      const oldestKey = this.buckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.buckets.delete(oldestKey);
+    }
   }
 
   consume(key: string): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
@@ -20,6 +38,9 @@ export class SlidingWindowRateLimiter {
     const existing = this.buckets.get(key);
 
     if (!existing || existing.resetAt <= now) {
+      if (!existing) {
+        this.evictIfNeeded(now);
+      }
       this.buckets.set(key, {
         count: 1,
         resetAt: now + this.windowMs,

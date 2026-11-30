@@ -39,7 +39,8 @@ function formatDateSub(dateStr: string): string {
 const PAGE_SIZE = 6;
 
 export default function ResetPasswordPage() {
-  const { refreshAuth } = useAuth();
+  const { user, permissions, loading: authLoading, refreshAuth } = useAuth();
+  const canAccess = permissions['reset_pw.acc'] === 'ALLOWED';
   const [activeFilter, setActiveFilter] = useState<string>('PENDING');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -64,7 +65,7 @@ export default function ResetPasswordPage() {
     isLoading: loading,
     refresh: refreshRequests,
   } = useRealtimeQuery<{ requests: ResetPasswordItem[] }>(
-    '/api/reset-password?status=ALL',
+    canAccess ? '/api/reset-password?status=ALL' : null,
     {
       topics: ['reset-password'],
       staleTimeMs: 4000,
@@ -188,6 +189,20 @@ export default function ResetPasswordPage() {
     } finally {
       setRejectSubmitting(false);
     }
+  }
+
+  if (!authLoading && user && !canAccess) {
+    return (
+      <div className="rounded-xl border border-[#FEE2E2] bg-[#FEF2F2] p-6">
+        <h1 className="text-[16px] font-bold text-[#991B1B]">
+          Akses Persetujuan Reset Password Ditolak
+        </h1>
+        <p className="mt-1.5 text-[13px] text-[#7F1D1D]">
+          Jabatan Anda ({user.jabatan.name}) tidak memiliki izin untuk mengakses
+          halaman Persetujuan Reset Password.
+        </p>
+      </div>
+    );
   }
 
   return (

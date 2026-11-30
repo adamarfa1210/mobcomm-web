@@ -105,7 +105,7 @@ function formatRupiah(amount: number): string {
 
 export default function KasAsistenPage() {
   const { permissions } = useAuth();
-  const canCrud = (permissions['kas.asisten'] ?? 'CRUD') === 'CRUD';
+  const canCrud = permissions['kas.asisten'] === 'CRUD';
 
   const [activeTab, setActiveTab] = useState<string>('ringkasan');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
