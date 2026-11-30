@@ -1,4 +1,5 @@
 import {
+  CreateMcpTokenInputSchema,
   UpdateMyPasswordInputSchema,
   UpdateMyProfileBiodataInputSchema,
 } from '@mobcomm/shared';
@@ -8,14 +9,21 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppDatabase } from '../db/index.js';
 import { assistants } from '../db/schema.js';
-import { requireAuth, type AuthenticatedContext } from '../middleware/auth.js';
+import {
+  requireAuth,
+  requireJabatanPermission,
+  type AuthenticatedContext,
+} from '../middleware/auth.js';
+import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
+import { McpTokenService } from '../services/mcp-token.service.js';
 
 export function createProfileRoutes(
   db: AppDatabase
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
+  const mcpTokenService = new McpTokenService(db);
 
   router.use('*', requireAuth(db));
 
@@ -209,6 +217,83 @@ export function createProfileRoutes(
 
     return c.json({ status: 'ok' }, 200);
   });
+
+  router.get(
+    '/mcp-tokens',
+    requireJabatanPermission('mcp.access', ['ALLOWED']),
+    async (c) => {
+      const auth = c.get('auth');
+      const tokens = await mcpTokenService.listForAssistant(auth.assistant.id);
+      return c.json({ tokens }, 200);
+    }
+  );
+
+  router.post(
+    '/mcp-tokens',
+    requireJabatanPermission('mcp.access', ['ALLOWED']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = CreateMcpTokenInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Nama label token tidak valid',
+          },
+          400
+        );
+      }
+
+      const result = await mcpTokenService.createForAssistant(
+        auth.assistant.id,
+        auth.assistant.nim,
+        parsed.data.name
+      );
+      return c.json(result, 201);
+    }
+  );
+
+  router.delete(
+    '/mcp-tokens/:id',
+    requireUuidParam('id'),
+    requireJabatanPermission('mcp.access', ['ALLOWED']),
+    async (c) => {
+      const auth = c.get('auth');
+      const tokenId = c.req.param('id');
+      const outcome = await mcpTokenService.revokeForAssistant(
+        tokenId,
+        auth.assistant.id,
+        auth.assistant.nim
+      );
+
+      if (outcome === 'not_found') {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Token MCP tidak ditemukan' },
+          404
+        );
+      }
+      if (outcome === 'forbidden') {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Anda tidak berhak mencabut token milik asisten lain',
+          },
+          403
+        );
+      }
+      if (outcome === 'already_revoked') {
+        return c.json(
+          { error: 'ALREADY_REVOKED', message: 'Token MCP sudah dicabut' },
+          409
+        );
+      }
+
+      return c.json({ status: 'revoked' }, 200);
+    }
+  );
 
   return router;
 }

@@ -346,6 +346,27 @@ export async function applySchemaMigrations(
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS agent_tokens (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      token_prefix TEXT NOT NULL,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      last_used_at TIMESTAMPTZ,
+      revoked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT id, 'mcp.access', 'ALLOWED'
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
 }
 
 export interface DefaultDivisionSeedItem {
@@ -397,6 +418,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'CRUD',
       'settings.integrasi': 'ALLOWED',
       'settings.access': 'ALLOWED',
+      'mcp.access': 'ALLOWED',
     },
   },
   {
@@ -416,6 +438,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'CRUD',
       'settings.integrasi': 'ALLOWED',
       'settings.access': 'ALLOWED',
+      'mcp.access': 'ALLOWED',
     },
   },
   {
@@ -435,6 +458,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'CRUD',
       'settings.integrasi': 'ALLOWED',
       'settings.access': 'HIDDEN',
+      'mcp.access': 'ALLOWED',
     },
   },
   {
@@ -454,6 +478,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'CRUD',
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
+      'mcp.access': 'ALLOWED',
     },
   },
   {
@@ -473,6 +498,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'DENIED',
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
+      'mcp.access': 'ALLOWED',
     },
   },
   {
@@ -492,6 +518,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'DENIED',
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
+      'mcp.access': 'ALLOWED',
     },
   },
   {
@@ -511,6 +538,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'cms.manage': 'DENIED',
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
+      'mcp.access': 'ALLOWED',
     },
   },
 ];

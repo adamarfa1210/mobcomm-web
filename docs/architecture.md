@@ -5,16 +5,16 @@
 
 ## 1. System Topology
 ```text
-Client (Browser)                     AI Agents (Claude / Codex / Antigravity)
+Client (Browser)                     AI Agents (Gemini / ChatGPT / Claude / Codex / Antigravity)
    │                                    │
-   ▼                                    ▼ (Streamable HTTP /mcp + Bearer Token — M6 Deferred)
+   ▼                                    ▼ (Streamable HTTP /mcp + Per-Account Bearer Token)
 [ Caddy / Nginx (HTTPS Reverse Proxy) ]
    ├── erp.mobcomm...   ──▶ [ Next.js ERP Portal (:3000) ]
    │                          ├── (standalone) /login, /lengkapi-akun, /coming-soon (Tanpa Sidebar/Navbar)
    │                          ├── (portal)     /, /asisten, /proker/*, /keuangan/*, /kalender, /berita/*, /profil, /settings
    │                          └── /api/events  (Streaming SSE Proxy tanpa buffering -> Hono /api/events)
    ├── mobcomm...       ──▶ [ Next.js Web Profile (:3001) ] (Fase 2)
-   ├── api.mobcomm...   ──▶ [ Hono Backend API (:4000) + RealtimeEventBus SSE ]
+   ├── api.mobcomm...   ──▶ [ Hono Backend API (:4000) + MCP Server (/mcp) + RealtimeEventBus SSE ]
    └── /uploads/*       ──▶ [ Local Disk / StorageAdapter ]
                                     │
                                     ▼
@@ -25,7 +25,7 @@ Client (Browser)                     AI Agents (Claude / Codex / Antigravity)
 | Layer | Technology | Role |
 | :--- | :--- | :--- |
 | **Runtime** | Node.js 22 LTS + TypeScript (Strict) | Bahasa tunggal untuk API, Frontend ERP, dan E2E test |
-| **Monorepo** | NPM Workspaces (`apps/api`, `apps/erp`, `packages/shared`) | Kontrak tipe, Zod schema & helper terbagi |
+| **Monorepo** | NPM Workspaces (`apps/api`, `apps/erp`, `apps/mcp`, `packages/shared`) | Kontrak tipe, Zod schema, stdio MCP wrapper & helper terbagi |
 | **Backend Framework** | Hono (`@hono/node-server`) | Lightweight, fast REST API |
 | **Database & ORM** | PostgreSQL 16 + Drizzle ORM (`drizzle-kit`) | ACID transactions, type-safe SQL, clean migrations (termasuk `jabatan_positions.category` & `lab_divisions`) |
 | **Auth & Security** | `bcryptjs` + `HttpOnly` Cookie + DB `sessions` + Rate Limiter | NIM login, `/lengkapi-akun` lock, session revocation, Dynamic RBAC Jabatan (`settings.access`)/Proker |

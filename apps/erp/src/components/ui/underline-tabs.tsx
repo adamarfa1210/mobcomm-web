@@ -19,7 +19,7 @@ export function UnderlineTabs({
   onTabHover,
 }: UnderlineTabsProps) {
   return (
-    <div className="overflow-x-auto overflow-y-hidden border-b border-[#E5E7EB]">
+    <div className="overflow-x-auto overflow-y-hidden border-b border-[#E5E7EB] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <nav className="flex items-center gap-5 sm:gap-6" aria-label="Tabs">
         {tabs.map((tab) => {
           const isActive = tab.id === activeTab;

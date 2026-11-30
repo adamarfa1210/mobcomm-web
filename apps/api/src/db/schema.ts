@@ -336,3 +336,19 @@ export const calendarEvents = pgTable('calendar_events', {
 });
 
 export type CalendarEventRow = typeof calendarEvents.$inferSelect;
+
+export const agentTokens = pgTable('agent_tokens', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  assistant_id: uuid('assistant_id')
+    .notNull()
+    .references(() => assistants.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  token_hash: text('token_hash').notNull().unique(),
+  token_prefix: text('token_prefix').notNull(),
+  is_active: boolean('is_active').default(true).notNull(),
+  last_used_at: timestamp('last_used_at', { withTimezone: true }),
+  revoked_at: timestamp('revoked_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type AgentTokenRow = typeof agentTokens.$inferSelect;

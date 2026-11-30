@@ -1,20 +1,25 @@
 'use client';
 
+import type { McpTokenDto } from '@mobcomm/shared';
 import {
   AtSign,
+  Bot,
   Briefcase,
   Calendar,
   Camera,
   Check,
   CheckCircle2,
+  Copy,
   GraduationCap,
   Hash,
   KeyRound,
   Phone,
+  Plus,
   ShieldCheck,
+  Trash2,
   User,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { getInitials } from '@/components/ui/avatar-stack';
 import { Dropzone } from '@/components/ui/dropzone';
@@ -23,14 +28,31 @@ import {
   UnderlineTabs,
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
-const PROFILE_TABS: readonly UnderlineTabItem[] = [
+const BASE_PROFILE_TABS: readonly UnderlineTabItem[] = [
   { id: 'biodata', label: 'Biodata Asisten' },
   { id: 'keamanan', label: 'Keamanan & Password' },
 ];
 
+function formatDateTime(value: string | Date | null): string {
+  if (!value) return 'Belum pernah dipakai';
+  return new Date(value).toLocaleString('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
 export default function ProfilSayaPage() {
-  const { user, refreshAuth } = useAuth();
+  const { user, permissions, refreshAuth } = useAuth();
+  const canUseMcp = permissions['mcp.access'] === 'ALLOWED';
+  const profileTabs = useMemo<readonly UnderlineTabItem[]>(
+    () =>
+      canUseMcp
+        ? [...BASE_PROFILE_TABS, { id: 'mcp', label: 'Koneksi MCP' }]
+        : BASE_PROFILE_TABS,
+    [canUseMcp]
+  );
   const [activeTab, setActiveTab] = useState<string>('biodata');
 
   const [fullName, setFullName] = useState('');
@@ -57,6 +79,43 @@ export default function ProfilSayaPage() {
     text: string;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Koneksi AI (MCP) state
+  const [mcpEndpointUrl, setMcpEndpointUrl] = useState('/mcp');
+  const [createMcpModalOpen, setCreateMcpModalOpen] = useState(false);
+  const [mcpTokenLabel, setMcpTokenLabel] = useState('');
+  const [creatingMcpToken, setCreatingMcpToken] = useState(false);
+  const [revealedRawToken, setRevealedRawToken] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'url' | 'token' | null>(null);
+  const [revokingMcpToken, setRevokingMcpToken] = useState<McpTokenDto | null>(
+    null
+  );
+  const [revokingMcpSubmitting, setRevokingMcpSubmitting] = useState(false);
+
+  const {
+    data: mcpTokensData,
+    isLoading: mcpTokensLoading,
+    refresh: refreshMcpTokens,
+  } = useRealtimeQuery<{ tokens: McpTokenDto[] }>(
+    canUseMcp && activeTab === 'mcp' ? '/api/profile/mcp-tokens' : null,
+    {
+      topics: ['profile', 'settings'],
+      staleTimeMs: 4000,
+    }
+  );
+  const mcpTokens = mcpTokensData?.tokens ?? [];
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setMcpEndpointUrl(`${window.location.origin}/mcp`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'mcp' && !canUseMcp) {
+      setActiveTab('biodata');
+    }
+  }, [activeTab, canUseMcp]);
 
   useEffect(() => {
     if (user) {
@@ -217,6 +276,85 @@ export default function ProfilSayaPage() {
     }
   }
 
+  async function handleCopyText(text: string, key: 'url' | 'token') {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: 'Gagal menyalin ke clipboard browser.',
+      });
+    }
+  }
+
+  async function handleCreateMcpToken(e: FormEvent) {
+    e.preventDefault();
+    if (!mcpTokenLabel.trim()) return;
+    setCreatingMcpToken(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/profile/mcp-tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name: mcpTokenLabel.trim() }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        raw_token?: string;
+        message?: string;
+      } | null;
+      if (!res.ok || !data?.raw_token) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal membuat token MCP pribadi',
+        });
+        return;
+      }
+      setRevealedRawToken(data.raw_token);
+      setMcpTokenLabel('');
+      invalidateTopics(['profile', 'settings']);
+      await refreshMcpTokens();
+    } finally {
+      setCreatingMcpToken(false);
+    }
+  }
+
+  async function handleRevokeMcpToken() {
+    if (!revokingMcpToken) return;
+    setRevokingMcpSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/profile/mcp-tokens/${revokingMcpToken.id}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        }
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal mencabut token MCP',
+        });
+        return;
+      }
+      setRevokingMcpToken(null);
+      setFeedback({
+        type: 'success',
+        text: 'Token MCP berhasil dicabut dan langsung tidak berlaku.',
+      });
+      invalidateTopics(['profile', 'settings']);
+      await refreshMcpTokens();
+    } finally {
+      setRevokingMcpSubmitting(false);
+    }
+  }
+
   const displayNim = user?.nim ?? '—';
   const displayJabatan = user?.jabatan.name ?? 'Koordinator Lab';
 
@@ -237,11 +375,24 @@ export default function ProfilSayaPage() {
             <Check className="h-3.5 w-3.5" strokeWidth={2} />
             <span>{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
           </button>
+        ) : activeTab === 'mcp' && canUseMcp ? (
+          <button
+            type="button"
+            onClick={() => {
+              setMcpTokenLabel('');
+              setRevealedRawToken(null);
+              setCreateMcpModalOpen(true);
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E242B] px-4 text-[13px] font-semibold text-white hover:bg-[#111827]"
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+            <span>Buat Token MCP</span>
+          </button>
         ) : null}
       </div>
 
       <UnderlineTabs
-        tabs={PROFILE_TABS}
+        tabs={profileTabs}
         activeTab={activeTab}
         onTabChange={setActiveTab}
       />
@@ -544,7 +695,7 @@ export default function ProfilSayaPage() {
             </div>
           </form>
         </div>
-      ) : (
+      ) : activeTab === 'keamanan' ? (
         /* 03-B Tab Keamanan & Password */
         <form
           onSubmit={handleUpdatePassword}
@@ -626,7 +777,244 @@ export default function ProfilSayaPage() {
             </button>
           </div>
         </form>
-      )}
+      ) : activeTab === 'mcp' && canUseMcp ? (
+        /* Tab Koneksi AI (MCP) Per-Akun */
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-bold text-[#111827]">
+                  Endpoint Remote MCP Connector
+                </h2>
+                <p className="mt-1 text-[12px] text-[#6B7280]">
+                  Hubungkan Gemini, ChatGPT (GPT), Claude, Codex, atau
+                  Antigravity ke akun ERP Anda ({displayJabatan}). Hak akses
+                  data mengikuti izin jabatan &amp; kepanitiaan proker Anda.
+                </p>
+              </div>
+              <span className="rounded-full bg-[#EFF6FF] px-3 py-1 text-[11px] font-semibold text-[#2563EB]">
+                Read + Create Draft/Request
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2">
+              <code className="min-w-0 flex-1 truncate text-[12px] font-medium text-[#111827]">
+                {mcpEndpointUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyText(mcpEndpointUrl, 'url')}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#D1D5DB] bg-white px-2.5 text-[11px] font-semibold text-[#374151] hover:bg-[#F3F4F6]"
+              >
+                <Copy className="h-3 w-3" />
+                <span>{copiedKey === 'url' ? 'Tersalin' : 'Salin URL'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-[14px] font-bold text-[#111827]">
+                Token MCP Pribadi Saya
+              </h3>
+              <span className="text-[12px] text-[#6B7280]">
+                {mcpTokens.filter((t) => t.is_active).length} token aktif
+              </span>
+            </div>
+
+            {mcpTokensLoading ? (
+              <div className="py-8 text-center text-[13px] text-[#6B7280]">
+                Memuat daftar token MCP...
+              </div>
+            ) : mcpTokens.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#D1D5DB] bg-[#F8F9FA] px-4 py-8 text-center">
+                <Bot className="mx-auto h-6 w-6 text-[#9CA3AF]" strokeWidth={1.6} />
+                <div className="mt-2 text-[13px] font-semibold text-[#111827]">
+                  Belum ada token MCP pribadi
+                </div>
+                <p className="mt-1 text-[12px] text-[#6B7280]">
+                  Klik &ldquo;Buat Token MCP&rdquo; di kanan atas untuk membuat
+                  Bearer Token klien AI Anda.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EAECF0] rounded-lg border border-[#EAECF0]">
+                {mcpTokens.map((tok) => (
+                  <div
+                    key={tok.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-semibold text-[#111827]">
+                          {tok.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            tok.is_active
+                              ? 'bg-[#ECFDF5] text-[#15803D]'
+                              : 'bg-[#F3F4F6] text-[#6B7280]'
+                          }`}
+                        >
+                          {tok.is_active ? 'Aktif' : 'Dicabut'}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#6B7280]">
+                        Prefix: <code>{tok.token_prefix}...</code> · Terakhir
+                        dipakai: {formatDateTime(tok.last_used_at)}
+                      </div>
+                    </div>
+
+                    {tok.is_active ? (
+                      <button
+                        type="button"
+                        onClick={() => setRevokingMcpToken(tok)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 text-[12px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Revoke</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-[#9CA3AF]">
+                        Dicabut {formatDateTime(tok.revoked_at)}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Modal Buat Token MCP Pribadi */}
+      <SoftModal
+        open={createMcpModalOpen}
+        title={revealedRawToken ? 'Token MCP Berhasil Dibuat' : 'Buat Token MCP Pribadi'}
+        subtitle="Bearer Token Koneksi AI Pribadi"
+        icon={<Bot className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="blue"
+        onClose={() => {
+          setCreateMcpModalOpen(false);
+          setRevealedRawToken(null);
+        }}
+        footer={
+          revealedRawToken ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateMcpModalOpen(false);
+                setRevealedRawToken(null);
+              }}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827]"
+            >
+              Selesai
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setCreateMcpModalOpen(false)}
+                className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="create-mcp-token-form"
+                disabled={creatingMcpToken || mcpTokenLabel.trim().length < 2}
+                className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+              >
+                {creatingMcpToken ? 'Membuat...' : 'Generate Token'}
+              </button>
+            </>
+          )
+        }
+      >
+        {revealedRawToken ? (
+          <div className="space-y-3">
+            <div className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[12px] text-[#92400E]">
+              Simpan token ini sekarang. Demi keamanan, token lengkap hanya
+              ditampilkan satu kali dan tidak bisa dilihat kembali setelah modal
+              ini ditutup.
+            </div>
+            <div className="flex items-center gap-2 rounded-lg border border-[#D1D5DB] bg-[#F8F9FA] px-3 py-2.5">
+              <code className="min-w-0 flex-1 break-all text-[12px] font-semibold text-[#111827]">
+                {revealedRawToken}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyText(revealedRawToken, 'token')}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-[#1E242B] px-3 text-[12px] font-semibold text-white hover:bg-[#111827]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>{copiedKey === 'token' ? 'Tersalin' : 'Salin'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            id="create-mcp-token-form"
+            onSubmit={handleCreateMcpToken}
+            className="space-y-3"
+          >
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="mcp-token-label"
+                className="text-[13px] font-medium text-[#111827]"
+              >
+                Label Klien / Perangkat *
+              </label>
+              <input
+                id="mcp-token-label"
+                type="text"
+                required
+                minLength={2}
+                maxLength={60}
+                value={mcpTokenLabel}
+                onChange={(e) => setMcpTokenLabel(e.target.value)}
+                placeholder="Contoh: Gemini Personal / Claude Desktop"
+                className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+              />
+            </div>
+          </form>
+        )}
+      </SoftModal>
+
+      {/* Modal Konfirmasi Revoke Token Pribadi */}
+      <SoftModal
+        open={Boolean(revokingMcpToken)}
+        title="Cabut Token MCP Pribadi?"
+        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="red"
+        onClose={() => setRevokingMcpToken(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setRevokingMcpToken(null)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={revokingMcpSubmitting}
+              onClick={() => void handleRevokeMcpToken()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#DC2626] px-5 text-[13px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+            >
+              {revokingMcpSubmitting ? 'Mencabut...' : 'Ya, Revoke Token'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[#4B5563]">
+          Token <strong>{revokingMcpToken?.name}</strong> (
+          <code>{revokingMcpToken?.token_prefix}...</code>) akan langsung
+          dinonaktifkan dan klien AI tidak lagi dapat mengakses ERP menggunakan
+          token ini.
+        </p>
+      </SoftModal>
 
       {/* 15AC Modal Ubah Foto Profil */}
       <SoftModal

@@ -27,8 +27,8 @@
 
 ## ADR-006: Official MCP Server for AI Agents
 - **Date:** 2026-11-28
-- **Status:** Accepted
-- **Decision:** Expose an official **Model Context Protocol (MCP)** server supporting Remote Streamable HTTP (`/mcp`) and `stdio`, authenticated via Admin-managed scoped `agent_tokens` with RBAC enforcement and full `audit_logs`.
+- **Status:** Accepted *(Refined by `ADR-019`)*
+- **Decision:** Expose an official **Model Context Protocol (MCP)** server supporting Remote Streamable HTTP (`/mcp`) and `stdio`, authenticated via scoped Bearer tokens with RBAC enforcement and full `audit_logs`.
 
 ## ADR-007: Dynamic Settings & Modular Sub-Feature RBAC
 - **Date:** 2026-11-28
@@ -138,3 +138,12 @@
      - Tabel `assistants` memiliki kolom opsional `division_id` (`REFERENCES lab_divisions(id) ON DELETE RESTRICT`) dan kolom `Divisi` ditampilkan tepat setelah `Jabatan` di `/asisten` (lengkap dengan filter `Semua Divisi`).
      - Pada **Import NIM (`POST /api/assistants/import`)**, `division_id` bersifat **opsional** (otomatis `null` jika jabatan berkategori `INTI`).
      - Pada **Kelola Asisten (`PATCH /api/assistants/:id`)**, `division_id` **wajib dipilih** (`400 DIVISION_REQUIRED`) jika jabatan berkategori `KEPALA_DIVISI` atau `STAFF_DIVISI`, dan otomatis dikosongkan (`null`, tampil `—`) apabila jabatan berkategori `INTI`.
+
+## ADR-019: Per-Account Bearer Token MCP (`/profil`), Admin RBAC Gate (`mcp.access`) & Safe Read+Create Scope
+- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Decision:**
+  1. **Autentikasi Per-Akun di `/profil`:** Konektor AI pribadi (**Gemini, ChatGPT/GPT, Claude, Codex, Antigravity**) terhubung ke satu endpoint bersama `/mcp` menggunakan **Bearer Token per akun** (`agent_tokens.assistant_id` FK → `assistants.id`). Pembuatan dan pencabutan token pribadi dilakukan oleh masing-masing asisten di halaman **Profil Saya (`/profil`)** pada tab underline ke-3 **`Koneksi AI (MCP)`** (bukan di `/settings`).
+  2. **Kontrol Admin & RBAC `mcp.access` di `/settings`:** Menambahkan rule key **`mcp.access`** (`ALLOWED` | `DENIED`, default `ALLOWED` untuk semua jabatan kecuali dibatasi Admin) pada `jabatan_permissions`. Di `/settings` (`07-F2`), jabatan berizin `settings.integrasi = ALLOWED` mengatur aturan `mcp.access` per Jabatan serta memantau dan dapat memaksa revoke (`15AF`) token milik asisten mana pun, tanpa form generate token di `/settings`.
+  3. **Evaluasi RBAC Real-Time 2-Lapisan:** Setiap request `/mcp` mengevaluasi secara real-time ke PostgreSQL bahwa asisten berstatus `Aktif`, `profile_completed === true`, `mcp.access === 'ALLOWED'`, serta mematuhi `jabatan_permissions` dan `proker_members`/`proker_role_permissions` terkini.
+  4. **Batasan Operasi Aman (`Read + Create Draft/Request`):** Seluruh aktivitas normal (9 Read tools + 5 Create tools: `create_proker_task`, `submit_task_progress`, `create_finance_request`, `create_calendar_event`, `create_news_draft`) diperbolehkan untuk semua jabatan kecuali yang dibatasi lewat RBAC `/settings`. Tidak ada tool destruktif (`Delete`) maupun `ACC/Approve/Reject` yang diekspos di MCP; setiap mutasi mengisi `created_by`/`requested_by` dari `assistant_id` token, mencatat `audit_logs`, dan memublikasikan topik ke `RealtimeEventBus` (`ADR-016`).

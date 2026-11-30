@@ -18,8 +18,8 @@ Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp
 | `09 · Kelola Berita` | `13`, `15Y-A/B`, `15Z` | `e2e-designed` | Daftar prioritas + modal Tulis/Edit 2 tab & Konfirmasi Hapus (`ADR-013`) |
 | `10 · Profile CMS` | `14`, `15F-Crop` | `deferred (/coming-soon)` | Diarahkan ke `/coming-soon` atas arahan user karena web profil publik belum tersedia (`ADR-015`); backend `/api/cms` tetap utuh |
 | `11 · Reset Password` | `04`, `15AA`, `15AB` | `e2e-designed` | Kolom `Jabatan` + filter teks underline + modal ACC & Tolak (`ADR-013`) |
-| `12 · Profil Saya` | `03-A`, `03-B`, `15AC` | `e2e-designed` | 2 tab teks underline (`Biodata` & `Keamanan`) + modal Ubah Foto (`ADR-013`) |
-| `13 · Settings & RBAC` | `07-A`–`07-F`, `15F-MCP`, `15AD`, `15AE`, `15AF` | `finalized (ADR-013, ADR-017, ADR-018)` | Sidebar internal tanpa navbar, *accordion* aturan → Jabatan/Role → Dropdown, `Akses Settings Sidebar` (`settings.access`), Master Jabatan (kategori), & Master Divisi CRUD |
+| `12 · Profil Saya` | `03-A`, `03-B`, `15AC` + Tab `Koneksi MCP` (`M6c`) | `finalized (ADR-013, ADR-019)` | 2 tab teks underline (`Biodata` & `Keamanan`), modal Ubah Foto (`ADR-013`), & tab ke-3 `Koneksi MCP` untuk token MCP pribadi (`ADR-019`) |
+| `13 · Settings & RBAC` | `07-A`–`07-F`, `15AD`, `15AE`, `15AF` | `finalized (ADR-013, ADR-017, ADR-018, ADR-019)` | Sidebar internal tanpa navbar, *accordion* aturan → Jabatan/Role → Dropdown, `Akses Settings Sidebar` (`settings.access`), `Akses MCP` (`mcp.access`) + monitoring/revoke token (`15AF`), Master Jabatan (kategori), & Master Divisi CRUD |
 | `14 · Fallback / Coming Soon` | `16` (`/coming-soon`) | `finalized` | Halaman utilitas standalone tanpa sidebar & navbar untuk fitur belum dibuat/ditunda (`ADR-014`) |
 
 Panduan lengkap token, aset logo transparan, dan peta koordinat 14 kolom Figcraft tersedia di [docs/ui-wireframe-guide.md](./ui-wireframe-guide.md).
@@ -35,7 +35,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M3` | Proker & Jobdesk Management (Jira-Style) | [m3-proker-jobdesk.md](./plan/m3-proker-jobdesk.md) | `done` | `yes` |
 | `M4` | Google Calendar, Berita & Profile CMS | [m4-calendar-berita-cms.md](./plan/m4-calendar-berita-cms.md) | `done` | `yes` |
 | `M5` | Dashboard Utama & Final Integration | [m5-dashboard-integration.md](./plan/m5-dashboard-integration.md) | `done` | `yes` |
-| `M6` | Official MCP Server & AI Connector (`/mcp`) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `deferred` | `no` |
+| `M6` | Official MCP Server & AI Connector (`/mcp`) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `done` | `yes` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

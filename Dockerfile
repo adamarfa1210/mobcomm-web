@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/package.json
 COPY apps/api/package.json apps/api/package.json
 COPY apps/erp/package.json apps/erp/package.json
+COPY apps/mcp/package.json apps/mcp/package.json
 RUN npm ci
 
 FROM deps AS shared-build

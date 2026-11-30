@@ -66,8 +66,14 @@ export function resolveTopicsForPath(path: string): RealtimeTopic[] {
   if (path.startsWith('/api/news')) {
     return ['news', 'dashboard'];
   }
+  if (path.startsWith('/api/settings/mcp-tokens')) {
+    return ['settings', 'profile', 'auth', 'assistants'];
+  }
   if (path.startsWith('/api/settings')) {
     return ['settings', 'auth', 'assistants'];
+  }
+  if (path.startsWith('/api/profile/mcp-tokens')) {
+    return ['profile', 'settings', 'auth', 'assistants'];
   }
   if (path.startsWith('/api/profile')) {
     return ['profile', 'auth', 'assistants'];

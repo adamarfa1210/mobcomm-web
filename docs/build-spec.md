@@ -9,7 +9,7 @@
 Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/settings` (menggunakan **Sidebar Internal tanpa navbar** dengan aturan *accordion* **Klik Aturan → Jabatan/Role → Dropdown Hak Akses**):
 1. **Akses Berbasis `Jabatan` Kepengurusan (Master Jabatan CRUD & Kategori):**
    - Jabatan struktural dibagi menjadi 3 kategori (`jabatan_positions.category`): `INTI`, `KEPALA_DIVISI`, dan `STAFF_DIVISI` (jabatan bawaan `Asisten Divisi` diperbarui menjadi `Staff Divisi`, serta tersedia jabatan `Admin` per `ADR-017` & `ADR-018`).
-   - Mengatur hak akses **Master Asisten**, **Master Jabatan**, **Program Kerja: Manager (Penyedia Slot Proker)**, **Kas Asisten**, **Kalender**, **Berita**, **Akses Settings Sidebar (`settings.access`)** (mengontrol jabatan mana saja yang menampilkan tombol `Settings & RBAC` di sidebar serta dapat mengakses `/settings` & `GET /api/settings/rbac`), serta **Integrasi (Reset PW, CMS, Calendar API, MCP Token)**. Untuk modul rahasia/sensitif (mis. Kas Asisten, Master), tersedia opsi `Tidak Diizinkan (Sembunyikan dari Sidebar)`.
+   - Mengatur hak akses **Master Asisten**, **Master Jabatan**, **Program Kerja: Manager (Penyedia Slot Proker)**, **Kas Asisten**, **Kalender**, **Berita**, **Akses Settings Sidebar (`settings.access`)** (mengontrol jabatan mana saja yang menampilkan tombol `Settings & RBAC` di sidebar serta dapat mengakses `/settings` & `GET /api/settings/rbac`), **Akses MCP (`mcp.access`)** (mengontrol jabatan mana saja yang boleh membuat token MCP pribadi di `/profil`), serta **Integrasi (Reset PW, CMS, Calendar API, Monitoring/Revoke Token MCP)**. Untuk modul rahasia/sensitif (mis. Kas Asisten, Master), tersedia opsi `Tidak Diizinkan (Sembunyikan dari Sidebar)`.
 2. **Master Divisi Kepengurusan (`lab_divisions`):**
    - Dikelola oleh Admin melalui subfeature **`Master Divisi`** di `/settings` (CRUD + guard `409 DIVISION_IN_USE` bila divisi masih digunakan oleh asisten).
    - Seed divisi awal: `Riset & Teknologi`, `Praktikum`, `Media & Publikasi`.
@@ -69,11 +69,16 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
 - **Berita (`/berita` & `/berita/kelola`):** Artikel berita dengan target `INTERNAL` | `PUBLIC` | `BOTH`, filter teks underline (`Semua | Featured | Internal | Publik`), modal baca artikel (`15X`), serta editor `/berita/kelola` (`13` + modal 2-tab `15Y-A/B` Konten & Publikasi/Prioritas + `15Z` Konfirmasi Hapus).
 - **Profile CMS (`/cms` — *Deferred*):** Editor konten Web Profil Publik Lab + *Image Cropper* `.webp` 16:9 (`15F-Crop`) + webhook revalidasi ke frontend profil. *(Catatan status V1: rute frontend `/cms` saat ini diarahkan ke `/coming-soon` sesuai `ADR-015`, sementara endpoint backend `/api/cms` tetap tersedia.)*
 
-### §2.6 Official MCP Server & AI Connector (`/mcp` — *Deferred*)
-- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` agar AI Agent (**Claude Cowork, Codex, Antigravity**, dll.) dapat terhubung langsung untuk *assisting*. *(Catatan status: implementasi `M6` MCP Connector ditunda hingga pasca-V1 sesuai `ADR-015`; panel UI token MCP tetap tersedia di `/settings`.)*
-- **Transport:** Mendukung **Remote Streamable HTTP (`/mcp`)** di server VPS dan **Local `stdio`** wrapper.
-- **Keamanan & Audit:** Autentikasi menggunakan **Scoped Agent Token** (dikelola melalui `/settings` modal `15F-MCP` & `15AF`, disimpan ter-hash di tabel `agent_tokens`, terikat Jabatan/scope izin modul) dan setiap eksekusi tool otomatis tercatat di `audit_logs`.
-- **Tools Utama:** `get_dashboard_summary`, `list_assistants`, `list_prokers`, `get_proker_tasks`, `create_proker_task`, `submit_task_progress`, `list_finance_summary`, `list_finance_transactions`, `create_finance_request`, `list_calendar_events`, `create_calendar_event`, `list_news`, `create_news_draft`.
+### §2.6 Official MCP Server & AI Connector (`/mcp` — `M6`)
+- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` sebagai *Custom Connector* agar asisten dapat terhubung lewat **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity** sesuai hak akses akun ERP masing-masing (`ADR-019`).
+- **Transport:** Mendukung **Remote Streamable HTTP (`/mcp`)** di server VPS (melalui proxy Nginx `/mcp` tanpa buffering) dan **Local `stdio`** wrapper (`apps/mcp`).
+- **Keamanan, Token Per-Akun & Audit:**
+  - Autentikasi menggunakan **Bearer Token per akun** (`agent_tokens.assistant_id`, disimpan sebagai SHA-256 hash).
+  - Asisten dengan jabatan berizin `mcp.access = ALLOWED` membuat dan mencabut token pribadinya di **Profil Saya (`/profil`)** tab `Koneksi AI (MCP)`; Admin mengatur aturan `mcp.access` serta memantau/memaksa revoke token lintas asisten di `/settings` (`07-F2` & `15AF`).
+  - Setiap request tool dievaluasi *real-time* terhadap `assistants.status === 'Aktif'`, `jabatan_permissions`, dan `proker_role_permissions`, mencatat `audit_logs`, dan memublikasikan topik invalidasi ke `RealtimeEventBus`.
+- **Scope Tools (`Read + Create Draft/Request` — tanpa Delete & ACC/Approve):**
+  - **Read:** `get_dashboard_summary`, `list_assistants`, `list_lab_divisions`, `list_prokers`, `get_proker_tasks`, `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
+  - **Create (mengikuti RBAC `/settings`):** `create_proker_task`, `submit_task_progress`, `create_finance_request`, `create_calendar_event`, `create_news_draft`.
 
 ### §2.7 Halaman Fallback Fitur Dalam Pengembangan (`/coming-soon`)
 - Rute *standalone* **tanpa Sidebar dan tanpa Navbar** (`(standalone)` route group, sesuai Wireframe Kolom `14` / Frame `16`) menampilkan pesan *"Fitur Masih Dalam Pengembangan"* beserta tombol `Kembali` dan `← Kembali ke Dashboard`.

@@ -57,6 +57,7 @@ export const JABATAN_RULE_KEYS = [
   'cms.manage',
   'settings.integrasi',
   'settings.access',
+  'mcp.access',
 ] as const;
 
 export const JabatanRuleKeySchema = z.enum(JABATAN_RULE_KEYS);
@@ -636,5 +637,48 @@ export const ERP_SIDEBAR_ITEMS: readonly ErpNavItem[] = [
 export function resolveNavHref(item: Pick<ErpNavItem, 'href' | 'deferred'>): string {
   return item.deferred ? '/coming-soon' : item.href;
 }
+
+// ============================================================================
+// M6 — Official MCP Server & Per-Account Bearer Token Contracts (ADR-019)
+// ============================================================================
+
+export const McpTokenDtoSchema = z.object({
+  id: z.string().uuid(),
+  assistant_id: z.string().uuid(),
+  name: z.string().min(1),
+  token_prefix: z.string().min(1),
+  is_active: z.boolean(),
+  last_used_at: z.union([z.string(), z.date()]).nullable(),
+  revoked_at: z.union([z.string(), z.date()]).nullable(),
+  created_at: z.union([z.string(), z.date()]),
+});
+export type McpTokenDto = z.infer<typeof McpTokenDtoSchema>;
+
+export const AdminMcpTokenDtoSchema = McpTokenDtoSchema.extend({
+  assistant: z.object({
+    id: z.string().uuid(),
+    nim: z.string(),
+    full_name: z.string().nullable(),
+    nickname: z.string().nullable(),
+    status: z.string(),
+    jabatan_name: z.string().nullable(),
+  }),
+});
+export type AdminMcpTokenDto = z.infer<typeof AdminMcpTokenDtoSchema>;
+
+export const CreateMcpTokenInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nama label token minimal 2 karakter')
+    .max(60, 'Nama label token maksimal 60 karakter'),
+});
+export type CreateMcpTokenInput = z.infer<typeof CreateMcpTokenInputSchema>;
+
+export const CreateMcpTokenResponseSchema = z.object({
+  token: McpTokenDtoSchema,
+  raw_token: z.string().min(16),
+});
+export type CreateMcpTokenResponse = z.infer<typeof CreateMcpTokenResponseSchema>;
 
 export * from './xlsx-nim.js';

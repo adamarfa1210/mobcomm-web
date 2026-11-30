@@ -9,6 +9,7 @@ import { createCmsRoutes } from './routes/cms.routes.js';
 import { createDashboardRoutes } from './routes/dashboard.routes.js';
 import { createEventsRoutes } from './routes/events.routes.js';
 import { createFinanceRoutes } from './routes/finance.routes.js';
+import { createMcpRoutes } from './routes/mcp.routes.js';
 import { createMediaRoutes } from './routes/media.routes.js';
 import { createNewsRoutes } from './routes/news.routes.js';
 import { createProfileRoutes } from './routes/profile.routes.js';
@@ -26,6 +27,7 @@ import { MediaStorageService } from './services/storage.service.js';
 export interface CreateAppOptions {
   db?: AppDatabase;
   rateLimiter?: SlidingWindowRateLimiter;
+  mcpRateLimiter?: SlidingWindowRateLimiter;
   mediaService?: MediaStorageService;
   calendarService?: GoogleCalendarService;
   realtimeBus?: RealtimeEventBus;
@@ -57,6 +59,8 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   const app = new Hono();
   const dbInstance = options.db ?? getDb();
   const rateLimiter = options.rateLimiter ?? new SlidingWindowRateLimiter(5, 60_000);
+  const mcpRateLimiter =
+    options.mcpRateLimiter ?? new SlidingWindowRateLimiter(120, 60_000);
   const mediaService = options.mediaService ?? new MediaStorageService();
   const calendarService =
     options.calendarService ?? new GoogleCalendarService(dbInstance);
@@ -150,6 +154,14 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   app.route('/api/cms', createCmsRoutes(dbInstance));
   app.route('/api/public', createPublicRoutes(dbInstance));
   app.route('/api/dashboard', createDashboardRoutes(dbInstance, calendarService));
+  app.route(
+    '/mcp',
+    createMcpRoutes(dbInstance, {
+      calendarService,
+      realtimeBus,
+      rateLimiter: mcpRateLimiter,
+    })
+  );
 
   return app;
 }

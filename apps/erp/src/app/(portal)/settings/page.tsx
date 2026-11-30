@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  AdminMcpTokenDto,
   JabatanAccessLevel,
   JabatanCategory,
   JabatanRuleKey,
@@ -13,7 +14,6 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
-  KeyRound,
   Layers,
   Plus,
   Trash2,
@@ -138,6 +138,7 @@ function getSelectSemanticTextClass(value: string): string {
 export default function SettingsRbacPage() {
   const { user, permissions, loading: authLoading, refreshAuth } = useAuth();
   const canAccessSettings = permissions['settings.access'] === 'ALLOWED';
+  const canManageIntegrasi = permissions['settings.integrasi'] === 'ALLOWED';
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>('master-asisten');
   const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
@@ -181,10 +182,10 @@ export default function SettingsRbacPage() {
   const [calEmailInput, setCalEmailInput] = useState('');
   const [calSaving, setCalSaving] = useState(false);
 
-  // 15F-MCP & 15AF Modal Token MCP preview
-  const [mcpModalOpen, setMcpModalOpen] = useState(false);
-  const [mcpTokenName, setMcpTokenName] = useState('');
-  const [revokeMcpModalOpen, setRevokeMcpModalOpen] = useState(false);
+  // 15AF Monitoring & Force Revoke Token MCP
+  const [revokingMcpToken, setRevokingMcpToken] =
+    useState<AdminMcpTokenDto | null>(null);
+  const [revokingMcpSubmitting, setRevokingMcpSubmitting] = useState(false);
 
   const {
     data: rbacData,
@@ -210,6 +211,57 @@ export default function SettingsRbacPage() {
     topics: ['settings', 'calendar'],
     staleTimeMs: 4000,
   });
+
+  const {
+    data: mcpTokensData,
+    isLoading: mcpTokensLoading,
+    refresh: refreshMcpTokens,
+  } = useRealtimeQuery<{ tokens: AdminMcpTokenDto[] }>(
+    canAccessSettings &&
+      canManageIntegrasi &&
+      activeSection === 'google-calendar-mcp'
+      ? '/api/settings/mcp-tokens'
+      : null,
+    {
+      topics: ['settings', 'profile'],
+      staleTimeMs: 4000,
+    }
+  );
+  const adminMcpTokens = mcpTokensData?.tokens ?? [];
+
+  async function handleAdminRevokeMcpToken() {
+    if (!revokingMcpToken) return;
+    setRevokingMcpSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/settings/mcp-tokens/${revokingMcpToken.id}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        }
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal mencabut token MCP',
+        });
+        return;
+      }
+      setRevokingMcpToken(null);
+      setFeedback({
+        type: 'success',
+        text: 'Token MCP asisten berhasil dicabut.',
+      });
+      invalidateTopics(['settings', 'profile']);
+      await refreshMcpTokens();
+    } finally {
+      setRevokingMcpSubmitting(false);
+    }
+  }
 
   const loading = rbacLoading || calLoading;
   const jabatanPositions = useMemo(
@@ -1202,36 +1254,111 @@ export default function SettingsRbacPage() {
                 </button>
               </div>
 
-              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px] font-bold text-[#111827]">
-                      Agent MCP Server Tokens (/mcp)
-                    </span>
-                    <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                      Dijadwalkan pada M6
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setMcpModalOpen(true)}
-                    className="inline-flex h-8 items-center rounded-lg bg-[#1E242B] px-3 text-[12px] font-semibold text-white hover:bg-[#111827]"
-                  >
-                    + Buat Token MCP
-                  </button>
-                </div>
-                <p className="mt-2 text-[12px] text-[#6B7280]">
-                  Endpoint `/mcp` (Streamable HTTP &amp; stdio) akan diaktifkan
-                  pada Milestone M6 setelah seluruh modul V1 teruji penuh.
-                </p>
-              </div>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'mcp.access',
+                title:
+                  'Hak Akses Buat Token MCP Pribadi di /profil (mcp.access)',
+                options: ALLOW_DENY_OPTIONS,
+                defaultFallback: 'ALLOWED',
+              })}
 
               {renderJabatanRuleAccordion({
                 ruleKey: 'settings.integrasi',
                 title:
-                  'Hak Akses Kelola Token MCP, Google Calendar & Integrasi Sistem',
+                  'Hak Akses Kelola Google Calendar, Monitoring Token MCP & Integrasi Sistem',
                 options: ALLOW_DENY_OPTIONS,
               })}
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-bold text-[#111827]">
+                      Monitoring Token MCP Asisten (/mcp)
+                    </div>
+                    <p className="mt-0.5 text-[12px] text-[#6B7280]">
+                      Pembuatan token dilakukan oleh masing-masing asisten di
+                      halaman <strong>Profil Saya</strong> sesuai izin{' '}
+                      <code>mcp.access</code>. Admin dapat memantau dan memaksa
+                      revoke token dari sini.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2563EB]">
+                    {adminMcpTokens.filter((t) => t.is_active).length} aktif
+                  </span>
+                </div>
+
+                {!canManageIntegrasi ? (
+                  <p className="mt-3 text-[12px] text-[#B45309]">
+                    Jabatan Anda tidak memiliki izin{' '}
+                    <code>settings.integrasi = ALLOWED</code> untuk memantau
+                    atau mencabut token asisten lain.
+                  </p>
+                ) : mcpTokensLoading ? (
+                  <div className="py-6 text-center text-[12px] text-[#6B7280]">
+                    Memuat daftar token MCP asisten...
+                  </div>
+                ) : adminMcpTokens.length === 0 ? (
+                  <div className="mt-3 rounded-lg border border-dashed border-[#D1D5DB] bg-[#F8F9FA] px-4 py-6 text-center text-[12px] text-[#6B7280]">
+                    Belum ada asisten yang membuat token MCP pribadi.
+                  </div>
+                ) : (
+                  <div className="mt-3 divide-y divide-[#EAECF0] rounded-lg border border-[#EAECF0]">
+                    {adminMcpTokens.map((tok) => (
+                      <div
+                        key={tok.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold text-[#111827]">
+                              {tok.name}
+                            </span>
+                            <span className="text-[12px] text-[#4B5563]">
+                              — {tok.assistant.full_name || tok.assistant.nim} (
+                              {tok.assistant.nim})
+                            </span>
+                            {tok.assistant.jabatan_name ? (
+                              <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                                {tok.assistant.jabatan_name}
+                              </span>
+                            ) : null}
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                tok.is_active
+                                  ? 'bg-[#ECFDF5] text-[#15803D]'
+                                  : 'bg-[#F3F4F6] text-[#6B7280]'
+                              }`}
+                            >
+                              {tok.is_active ? 'Aktif' : 'Dicabut'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#6B7280]">
+                            Prefix: <code>{tok.token_prefix}...</code> ·
+                            Terakhir dipakai:{' '}
+                            {tok.last_used_at
+                              ? new Date(tok.last_used_at).toLocaleString(
+                                  'id-ID',
+                                  { dateStyle: 'medium', timeStyle: 'short' }
+                                )
+                              : 'Belum pernah'}
+                          </div>
+                        </div>
+
+                        {tok.is_active ? (
+                          <button
+                            type="button"
+                            onClick={() => setRevokingMcpToken(tok)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 text-[12px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Paksa Revoke</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ) : null}
         </div>
@@ -1530,69 +1657,42 @@ export default function SettingsRbacPage() {
         </div>
       </SoftModal>
 
-      {/* 15F-MCP Modal Buat Token MCP (Preview / Deferred M6) */}
+      {/* 15AF Modal Konfirmasi Paksa Revoke Token MCP */}
       <SoftModal
-        open={mcpModalOpen}
-        title="Buat Token MCP Agent"
-        subtitle="Bearer Token Autentikasi /mcp (Aktif Penuh pada M6)"
-        icon={<KeyRound className="h-4 w-4" strokeWidth={1.75} />}
-        iconTone="blue"
-        onClose={() => setMcpModalOpen(false)}
+        open={Boolean(revokingMcpToken)}
+        title="Yakin revoke token MCP ini?"
+        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="red"
+        onClose={() => setRevokingMcpToken(null)}
         footer={
           <>
             <button
               type="button"
-              onClick={() => setMcpModalOpen(false)}
+              onClick={() => setRevokingMcpToken(null)}
               className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
             >
-              Tutup
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={revokingMcpSubmitting}
+              onClick={() => void handleAdminRevokeMcpToken()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#DC2626] px-5 text-[13px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+            >
+              {revokingMcpSubmitting ? 'Mencabut...' : 'Ya, Paksa Revoke'}
             </button>
           </>
         }
       >
-        <div className="space-y-3 text-[13px]">
-          <div className="rounded-lg bg-[#FEF3C7] px-3 py-2 text-[12px] text-[#B45309]">
-            Pembuatan token aktif penuh dijadwalkan pada Milestone M6 setelah
-            pengujian V1 selesai.
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="mcp-token-name"
-              className="text-[13px] font-medium text-[#111827]"
-            >
-              Label Integrasi Agent
-            </label>
-            <input
-              id="mcp-token-name"
-              type="text"
-              value={mcpTokenName}
-              onChange={(e) => setMcpTokenName(e.target.value)}
-              placeholder="Contoh: Antigravity Workspace"
-              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
-            />
-          </div>
-        </div>
-      </SoftModal>
-
-      {/* 15AF Modal Konfirmasi Revoke Token MCP */}
-      <SoftModal
-        open={revokeMcpModalOpen}
-        title="Yakin revoke token MCP ini?"
-        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
-        iconTone="red"
-        onClose={() => setRevokeMcpModalOpen(false)}
-        footer={
-          <button
-            type="button"
-            onClick={() => setRevokeMcpModalOpen(false)}
-            className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
-          >
-            Tutup
-          </button>
-        }
-      >
         <p className="text-[13px] leading-relaxed text-[#4B5563]">
-          Manajemen token aktif akan tersedia pada Milestone M6.
+          Token <strong>{revokingMcpToken?.name}</strong> milik{' '}
+          <strong>
+            {revokingMcpToken?.assistant.full_name ||
+              revokingMcpToken?.assistant.nim}
+          </strong>{' '}
+          (<code>{revokingMcpToken?.token_prefix}...</code>) akan langsung
+          dinonaktifkan dan tidak bisa dipakai lagi untuk mengakses{' '}
+          <code>/mcp</code>.
         </p>
       </SoftModal>
     </div>

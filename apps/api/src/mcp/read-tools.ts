@@ -1,0 +1,623 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { asc, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  assistants,
+  financeTransactions,
+  jabatanPositions,
+  labDivisions,
+  newsArticles,
+  passwordResetRequests,
+  prokerDivisions,
+  prokerMembers,
+  prokers,
+  prokerTasks,
+  taskStatusRequests,
+} from '../db/schema.js';
+import {
+  hasJabatanAccess,
+  mcpToolError,
+  mcpToolSuccess,
+  resolveProkerActorAccess,
+  type McpActorContext,
+} from './context.js';
+import type { McpServerDeps } from './server.js';
+
+export function registerMcpReadTools(
+  server: McpServer,
+  actor: McpActorContext,
+  deps: McpServerDeps
+): void {
+  const { db, calendarService } = deps;
+
+  server.registerTool(
+    'get_dashboard_summary',
+    {
+      description:
+        'Mengembalikan ringkasan dashboard ERP (KPI asisten, proker berjalan non-paused, agenda kalender, berita terbaru, dan ringkasan kas bila jabatan memiliki izin kas.asisten).',
+      inputSchema: {
+        range: z.enum(['ALL', 'MONTH', 'SEMESTER']).optional(),
+      },
+    },
+    async ({ range: rawRange }) => {
+      const range = rawRange ?? 'ALL';
+      const canViewFinance = hasJabatanAccess(actor, 'kas.asisten', [
+        'CRUD',
+        'VIEW_ONLY',
+      ]);
+      const canViewResetPw = hasJabatanAccess(actor, 'reset_pw.acc', [
+        'ALLOWED',
+      ]);
+
+      const [
+        allAssistants,
+        allJabatan,
+        allFinance,
+        allResetRequests,
+        allProkers,
+        allDivisions,
+        allTasks,
+        allTaskRequests,
+        allNews,
+        calendarData,
+      ] = await Promise.all([
+        db.select().from(assistants),
+        db.select().from(jabatanPositions),
+        db.select().from(financeTransactions),
+        db.select().from(passwordResetRequests),
+        db.select().from(prokers).orderBy(desc(prokers.created_at)),
+        db.select().from(prokerDivisions),
+        db.select().from(prokerTasks),
+        db.select().from(taskStatusRequests),
+        db
+          .select()
+          .from(newsArticles)
+          .where(eq(newsArticles.is_published, true))
+          .orderBy(asc(newsArticles.sort_order), desc(newsArticles.created_at)),
+        calendarService.listEvents(),
+      ]);
+
+      const assistantNameMap = new Map(
+        allAssistants.map((a) => [a.id, a.full_name ?? a.nim])
+      );
+
+      const now = new Date();
+      const cutoffDate = new Date(now);
+      if (range === 'MONTH') {
+        cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 31);
+      } else if (range === 'SEMESTER') {
+        cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 183);
+      }
+
+      let approvedCashBalance = 0;
+      let approvedKasAsisten = 0;
+      let totalIncomeInRange = 0;
+      let totalExpenseInRange = 0;
+      let financePendingCount = 0;
+
+      for (const tx of allFinance) {
+        if (tx.status === 'Pending') financePendingCount += 1;
+        if (tx.status !== 'Approved') continue;
+        const txDate =
+          tx.created_at instanceof Date ? tx.created_at : new Date(tx.created_at);
+        const inRange = range === 'ALL' || txDate >= cutoffDate;
+        if (tx.type === 'IN') {
+          approvedCashBalance += tx.amount;
+          if (tx.category === 'Kas Asisten') approvedKasAsisten += tx.amount;
+          if (inRange) totalIncomeInRange += tx.amount;
+        } else {
+          approvedCashBalance -= tx.amount;
+          if (inRange) totalExpenseInRange += tx.amount;
+        }
+      }
+
+      const runningProkers = allProkers.filter((p) => p.status === 'BERJALAN');
+      const runningProkerIds = new Set(runningProkers.map((p) => p.id));
+      const runningTaskIds = new Set(
+        allTasks
+          .filter((t) => runningProkerIds.has(t.proker_id) && !t.is_hidden)
+          .map((t) => t.id)
+      );
+      const prokerProgressPendingCount = allTaskRequests.filter(
+        (r) => r.approval_status === 'PENDING' && runningTaskIds.has(r.task_id)
+      ).length;
+
+      return mcpToolSuccess({
+        range,
+        kpis: {
+          active_assistants_count: allAssistants.filter(
+            (a) => a.status === 'Aktif'
+          ).length,
+          onboarding_assistants_count: allAssistants.filter(
+            (a) => !a.profile_completed
+          ).length,
+          jabatan_count: allJabatan.length,
+          active_prokers_count: runningProkers.length,
+          approved_cash_balance: canViewFinance ? approvedCashBalance : null,
+          approved_kas_asisten: canViewFinance ? approvedKasAsisten : null,
+          surplus_amount: canViewFinance
+            ? totalIncomeInRange - totalExpenseInRange
+            : null,
+          pending_queues: {
+            finance_pending_count: canViewFinance ? financePendingCount : null,
+            reset_password_pending_count: canViewResetPw
+              ? allResetRequests.filter((r) => r.status === 'PENDING').length
+              : null,
+            proker_progress_pending_count: prokerProgressPendingCount,
+          },
+        },
+        active_prokers: runningProkers.map((p) => {
+          const pTasks = allTasks.filter(
+            (t) => t.proker_id === p.id && !t.is_hidden
+          );
+          const doneCount = pTasks.filter((t) => t.status === 'Done').length;
+          return {
+            id: p.id,
+            name: p.name,
+            lead_name: assistantNameMap.get(p.lead_assistant_id) ?? '—',
+            start_date: p.start_date,
+            end_date: p.end_date,
+            total_tasks: pTasks.length,
+            done_tasks: doneCount,
+            division_names: allDivisions
+              .filter((d) => d.proker_id === p.id)
+              .map((d) => d.name),
+          };
+        }),
+        upcoming_events: hasJabatanAccess(actor, 'kalender.lab', [
+          'CRUD',
+          'VIEW_ONLY',
+        ])
+          ? calendarData.events.slice(0, 5)
+          : [],
+        recent_news: allNews.slice(0, 4).map((art) => ({
+          id: art.id,
+          title: art.title,
+          category: art.category,
+          target_audience: art.target_audience,
+          created_at: art.created_at,
+        })),
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_assistants',
+    {
+      description:
+        'Mengambil daftar asisten laboratorium beserta jabatan (termasuk kategori) dan divisi kepengurusan. Memerlukan izin master.asisten (CRUD atau VIEW_ONLY).',
+      inputSchema: {
+        search: z.string().optional(),
+        jabatan_id: z.string().uuid().optional(),
+        division_id: z.string().optional(),
+        status: z
+          .enum(['ALL', 'Aktif', 'Non-Aktif', 'Alumni', 'Onboarding'])
+          .optional(),
+      },
+    },
+    async ({ search, jabatan_id, division_id, status }) => {
+      if (!hasJabatanAccess(actor, 'master.asisten', ['CRUD', 'VIEW_ONLY'])) {
+        return mcpToolError(
+          'FORBIDDEN',
+          `Jabatan (${actor.jabatan.name}) tidak memiliki izin membaca data Master Asisten`,
+          403
+        );
+      }
+
+      const rows = await db
+        .select({
+          assistant: assistants,
+          jabatan: jabatanPositions,
+          division: labDivisions,
+        })
+        .from(assistants)
+        .innerJoin(
+          jabatanPositions,
+          eq(assistants.jabatan_id, jabatanPositions.id)
+        )
+        .leftJoin(labDivisions, eq(assistants.division_id, labDivisions.id))
+        .orderBy(asc(assistants.nim));
+
+      const searchLower = (search ?? '').trim().toLowerCase();
+      const filtered = rows
+        .map(({ assistant, jabatan, division }) => ({
+          id: assistant.id,
+          nim: assistant.nim,
+          full_name: assistant.full_name,
+          nickname: assistant.nickname,
+          prodi: assistant.prodi,
+          angkatan: assistant.angkatan,
+          whatsapp_number: assistant.whatsapp_number,
+          instagram: assistant.instagram,
+          status: assistant.status,
+          profile_completed: assistant.profile_completed,
+          jabatan: {
+            id: jabatan.id,
+            name: jabatan.name,
+            category: jabatan.category,
+          },
+          division: division
+            ? { id: division.id, name: division.name }
+            : null,
+        }))
+        .filter((item) => {
+          if (jabatan_id && item.jabatan.id !== jabatan_id) return false;
+          if (division_id && division_id !== 'ALL') {
+            if (division_id === 'NONE') {
+              if (item.division !== null) return false;
+            } else if (item.division?.id !== division_id) {
+              return false;
+            }
+          }
+          if (status && status !== 'ALL') {
+            if (status === 'Onboarding') {
+              if (item.profile_completed) return false;
+            } else if (item.status !== status) {
+              return false;
+            }
+          }
+          if (searchLower) {
+            const hay = [
+              item.nim,
+              item.full_name ?? '',
+              item.prodi ?? '',
+              item.jabatan.name,
+              item.division?.name ?? '',
+            ]
+              .join(' ')
+              .toLowerCase();
+            if (!hay.includes(searchLower)) return false;
+          }
+          return true;
+        });
+
+      return mcpToolSuccess({ assistants: filtered });
+    }
+  );
+
+  server.registerTool(
+    'list_lab_divisions',
+    {
+      description:
+        'Mengambil daftar Master Divisi Kepengurusan laboratorium (lab_divisions).',
+    },
+    async () => {
+      const divisions = await db
+        .select()
+        .from(labDivisions)
+        .orderBy(asc(labDivisions.name));
+      return mcpToolSuccess({ divisions });
+    }
+  );
+
+  server.registerTool(
+    'list_prokers',
+    {
+      description:
+        'Mengambil daftar Program Kerja beserta ketua pelaksana, divisi proker, dan ringkasan jumlah task.',
+      inputSchema: {
+        status: z
+          .enum([
+            'ALL',
+            'PERLU_DILENGKAPI',
+            'BERJALAN',
+            'PAUSED',
+            'SELESAI',
+            'DIBATALKAN',
+          ])
+          .optional(),
+      },
+    },
+    async ({ status }) => {
+      const [allProkers, allAssistants, allDivisions, allMembers, allTasks] =
+        await Promise.all([
+          db.select().from(prokers).orderBy(desc(prokers.created_at)),
+          db.select().from(assistants),
+          db.select().from(prokerDivisions),
+          db.select().from(prokerMembers),
+          db.select().from(prokerTasks),
+        ]);
+
+      const assistantMap = new Map(
+        allAssistants.map((a) => [
+          a.id,
+          { id: a.id, nim: a.nim, full_name: a.full_name ?? a.nim },
+        ])
+      );
+
+      const list = allProkers
+        .filter((p) => !status || status === 'ALL' || p.status === status)
+        .map((p) => {
+          const divs = allDivisions.filter((d) => d.proker_id === p.id);
+          const mems = allMembers.filter((m) => m.proker_id === p.id);
+          const tasks = allTasks.filter(
+            (t) => t.proker_id === p.id && !t.is_hidden
+          );
+          return {
+            id: p.id,
+            name: p.name,
+            description: p.description,
+            status: p.status,
+            start_date: p.start_date,
+            end_date: p.end_date,
+            lead_assistant: assistantMap.get(p.lead_assistant_id) ?? null,
+            divisions: divs,
+            member_count: mems.length,
+            task_summary: {
+              total: tasks.length,
+              done: tasks.filter((t) => t.status === 'Done').length,
+            },
+          };
+        });
+
+      return mcpToolSuccess({ prokers: list });
+    }
+  );
+
+  server.registerTool(
+    'get_proker_tasks',
+    {
+      description:
+        'Mengambil daftar divisi dan task Kanban pada sebuah Program Kerja sesuai visibilitas Role Proker akun pemegang token.',
+      inputSchema: {
+        proker_id: z.string().uuid(),
+      },
+    },
+    async ({ proker_id }) => {
+      const [proker] = await db
+        .select()
+        .from(prokers)
+        .where(eq(prokers.id, proker_id));
+
+      if (!proker) {
+        return mcpToolError('NOT_FOUND', 'Program kerja tidak ditemukan', 404);
+      }
+
+      const access = await resolveProkerActorAccess(
+        db,
+        proker_id,
+        proker.lead_assistant_id,
+        actor
+      );
+
+      const [divisions, rawTasks] = await Promise.all([
+        db
+          .select()
+          .from(prokerDivisions)
+          .where(eq(prokerDivisions.proker_id, proker_id))
+          .orderBy(asc(prokerDivisions.name)),
+        db
+          .select()
+          .from(prokerTasks)
+          .where(eq(prokerTasks.proker_id, proker_id))
+          .orderBy(asc(prokerTasks.created_at)),
+      ]);
+
+      const divisionMap = new Map(divisions.map((d) => [d.id, d]));
+
+      const visibleTasks = rawTasks
+        .filter((task) => {
+          if (!access.canHideOrDeleteTask && task.is_hidden) return false;
+          if (!access.canViewAllDivisions) {
+            const userDivisionId = access.member?.proker_division_id;
+            if (!userDivisionId || task.target_division_id !== userDivisionId) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          description: task.description,
+          status: task.status,
+          due_date: task.due_date,
+          is_hidden: task.is_hidden,
+          target_division_id: task.target_division_id,
+          division: divisionMap.get(task.target_division_id) ?? null,
+          created_at: task.created_at,
+        }));
+
+      return mcpToolSuccess({
+        proker: {
+          id: proker.id,
+          name: proker.name,
+          status: proker.status,
+        },
+        my_proker_role: access.effectiveDisplayRole,
+        divisions,
+        tasks: visibleTasks,
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_finance_summary',
+    {
+      description:
+        'Mengambil ringkasan saldo kas lab, pemasukan, pengeluaran, dan kas asisten (hanya status Approved). Memerlukan izin kas.asisten.',
+    },
+    async () => {
+      if (!hasJabatanAccess(actor, 'kas.asisten', ['CRUD', 'VIEW_ONLY'])) {
+        return mcpToolError(
+          'FORBIDDEN',
+          `Jabatan (${actor.jabatan.name}) tidak memiliki izin membaca Kas Asisten`,
+          403
+        );
+      }
+
+      const allTx = await db.select().from(financeTransactions);
+      let totalIncome = 0;
+      let totalExpense = 0;
+      let kasAsistenCollected = 0;
+      let pendingCount = 0;
+
+      for (const tx of allTx) {
+        if (tx.status === 'Pending') pendingCount += 1;
+        if (tx.status !== 'Approved') continue;
+        if (tx.type === 'IN') {
+          totalIncome += tx.amount;
+          if (tx.category === 'Kas Asisten') kasAsistenCollected += tx.amount;
+        } else {
+          totalExpense += tx.amount;
+        }
+      }
+
+      return mcpToolSuccess({
+        summary: {
+          total_balance: totalIncome - totalExpense,
+          total_income: totalIncome,
+          total_expense: totalExpense,
+          kas_asisten_collected: kasAsistenCollected,
+          net_profit: totalIncome - totalExpense,
+          pending_count: pendingCount,
+        },
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_finance_transactions',
+    {
+      description:
+        'Mengambil daftar transaksi keuangan lab beserta status approval. Memerlukan izin kas.asisten.',
+      inputSchema: {
+        status: z.enum(['ALL', 'Pending', 'Approved', 'Rejected']).optional(),
+        category: z
+          .enum([
+            'ALL',
+            'Kas Asisten',
+            'Pemasukan',
+            'Pengeluaran Lab',
+            'Pengeluaran Proker',
+          ])
+          .optional(),
+        type: z.enum(['ALL', 'IN', 'OUT']).optional(),
+      },
+    },
+    async ({ status, category, type }) => {
+      if (!hasJabatanAccess(actor, 'kas.asisten', ['CRUD', 'VIEW_ONLY'])) {
+        return mcpToolError(
+          'FORBIDDEN',
+          `Jabatan (${actor.jabatan.name}) tidak memiliki izin membaca daftar transaksi Kas Asisten`,
+          403
+        );
+      }
+
+      const [rows, allAssistants] = await Promise.all([
+        db
+          .select()
+          .from(financeTransactions)
+          .orderBy(desc(financeTransactions.created_at)),
+        db.select().from(assistants),
+      ]);
+
+      const assistantMap = new Map(
+        allAssistants.map((a) => [a.id, a.full_name ?? a.nim])
+      );
+
+      const filtered = rows
+        .filter((tx) => {
+          if (status && status !== 'ALL' && tx.status !== status) return false;
+          if (category && category !== 'ALL' && tx.category !== category)
+            return false;
+          if (type && type !== 'ALL' && tx.type !== type) return false;
+          return true;
+        })
+        .map((tx) => ({
+          id: tx.id,
+          type: tx.type,
+          category: tx.category,
+          proker_id: tx.proker_id,
+          source_or_target: tx.source_or_target,
+          amount: tx.amount,
+          description: tx.description,
+          status: tx.status,
+          requester_name: assistantMap.get(tx.requested_by) ?? 'Asisten',
+          created_at: tx.created_at,
+        }));
+
+      return mcpToolSuccess({ transactions: filtered });
+    }
+  );
+
+  server.registerTool(
+    'list_calendar_events',
+    {
+      description:
+        'Mengambil daftar agenda Kalender Lab. Memerlukan izin kalender.lab (CRUD atau VIEW_ONLY).',
+    },
+    async () => {
+      if (!hasJabatanAccess(actor, 'kalender.lab', ['CRUD', 'VIEW_ONLY'])) {
+        return mcpToolError(
+          'FORBIDDEN',
+          `Jabatan (${actor.jabatan.name}) tidak memiliki izin membaca Kalender Lab`,
+          403
+        );
+      }
+      const { config, events } = await calendarService.listEvents();
+      return mcpToolSuccess({
+        calendar_id: config.calendar_id,
+        events,
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_news',
+    {
+      description:
+        'Mengambil daftar artikel Berita Internal/Publik (draft hanya tampil bila memiliki izin berita.kelola = CRUD).',
+      inputSchema: {
+        filter: z.enum(['ALL', 'FEATURED', 'INTERNAL', 'PUBLIC']).optional(),
+      },
+    },
+    async ({ filter: rawFilter }) => {
+      const canManageNews = hasJabatanAccess(actor, 'berita.kelola', ['CRUD']);
+      const filter = rawFilter ?? 'ALL';
+
+      const [rows, allAssistants] = await Promise.all([
+        db
+          .select()
+          .from(newsArticles)
+          .orderBy(asc(newsArticles.sort_order), desc(newsArticles.created_at)),
+        db.select().from(assistants),
+      ]);
+
+      const authorMap = new Map(
+        allAssistants.map((a) => [a.id, a.full_name ?? a.nim])
+      );
+
+      const filtered = rows
+        .filter((art) => {
+          if (!canManageNews && !art.is_published) return false;
+          if (filter === 'FEATURED') return art.is_featured;
+          if (filter === 'INTERNAL') {
+            return (
+              art.target_audience === 'INTERNAL' || art.target_audience === 'BOTH'
+            );
+          }
+          if (filter === 'PUBLIC') {
+            return (
+              art.target_audience === 'PUBLIC' || art.target_audience === 'BOTH'
+            );
+          }
+          return true;
+        })
+        .map((art) => ({
+          id: art.id,
+          title: art.title,
+          slug: art.slug,
+          category: art.category,
+          content: art.content,
+          target_audience: art.target_audience,
+          is_featured: art.is_featured,
+          is_published: art.is_published,
+          author_name: authorMap.get(art.created_by) ?? 'Redaksi Mobcomm',
+          created_at: art.created_at,
+        }));
+
+      return mcpToolSuccess({ articles: filtered });
+    }
+  );
+}

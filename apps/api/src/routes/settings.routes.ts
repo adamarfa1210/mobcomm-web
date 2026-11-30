@@ -24,12 +24,14 @@ import {
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
+import { McpTokenService } from '../services/mcp-token.service.js';
 
 export function createSettingsRoutes(
   db: AppDatabase
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
+  const mcpTokenService = new McpTokenService(db);
 
   router.use('*', requireAuth(db));
 
@@ -109,7 +111,7 @@ export function createSettingsRoutes(
 
       for (const ruleKey of JABATAN_RULE_KEYS) {
         const defaultAccess =
-          ruleKey === 'kas.pengajuan'
+          ruleKey === 'kas.pengajuan' || ruleKey === 'mcp.access'
             ? 'ALLOWED'
             : ruleKey === 'kalender.lab'
               ? 'VIEW_ONLY'
@@ -606,6 +608,44 @@ export function createSettingsRoutes(
       });
 
       return c.json({ permission: upserted }, 200);
+    }
+  );
+
+  router.get(
+    '/mcp-tokens',
+    requireJabatanPermission('settings.integrasi', ['ALLOWED']),
+    async (c) => {
+      const tokens = await mcpTokenService.listAllForAdmin();
+      return c.json({ tokens }, 200);
+    }
+  );
+
+  router.delete(
+    '/mcp-tokens/:id',
+    requireUuidParam('id'),
+    requireJabatanPermission('settings.integrasi', ['ALLOWED']),
+    async (c) => {
+      const auth = c.get('auth');
+      const tokenId = c.req.param('id');
+      const outcome = await mcpTokenService.revokeByAdmin(
+        tokenId,
+        auth.assistant.nim
+      );
+
+      if (outcome === 'not_found') {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Token MCP tidak ditemukan' },
+          404
+        );
+      }
+      if (outcome === 'already_revoked') {
+        return c.json(
+          { error: 'ALREADY_REVOKED', message: 'Token MCP sudah dicabut' },
+          409
+        );
+      }
+
+      return c.json({ status: 'revoked' }, 200);
     }
   );
 

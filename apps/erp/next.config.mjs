@@ -4,6 +4,9 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  ...(globalThis.process?.platform === 'win32'
+    ? { experimental: { cpus: 2 } }
+    : {}),
   async rewrites() {
     const apiUrl =
       globalThis.process?.env?.INTERNAL_API_URL ??
