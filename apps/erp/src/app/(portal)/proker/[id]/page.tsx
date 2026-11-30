@@ -33,6 +33,7 @@ import {
   prefetchRouteData,
   useRealtimeQuery,
 } from '@/lib/realtime-cache';
+import { uploadMediaFile } from '@/lib/upload-media';
 
 interface ProkerDivision {
   id: string;
@@ -241,21 +242,17 @@ export default function KanbanProkerPage() {
     try {
       const imageUrls: string[] = [];
       if (newTaskFile) {
-        const formData = new FormData();
-        formData.append('file', newTaskFile);
-        formData.append('folder', 'proker-tasks');
-        const upRes = await fetch('/api/media/upload', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        if (upRes.ok) {
-          const upData = (await upRes.json()) as {
-            media?: { publicUrl: string };
-          };
-          if (upData.media?.publicUrl) {
-            imageUrls.push(upData.media.publicUrl);
-          }
+        try {
+          imageUrls.push(await uploadMediaFile(newTaskFile, 'proker-tasks'));
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text:
+              err instanceof Error
+                ? err.message
+                : 'Gagal mengunggah lampiran tugas',
+          });
+          return;
         }
       }
 
@@ -338,15 +335,24 @@ export default function KanbanProkerPage() {
       body: JSON.stringify({ is_hidden: !task.is_hidden }),
     });
 
-    if (res.ok) {
-      setSelectedTask(null);
-      await loadDetail();
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      setFeedback({
+        type: 'error',
+        text: data?.message ?? 'Gagal memperbarui visibilitas task',
+      });
+      return;
     }
+    setSelectedTask(null);
+    await loadDetail();
   }
 
   async function handleConfirmDeleteTask() {
     if (!selectedTask) return;
     setDeleteSubmitting(true);
+    setFeedback(null);
     try {
       const res = await fetch(
         `/api/prokers/${prokerId}/tasks/${selectedTask.id}`,
@@ -355,15 +361,24 @@ export default function KanbanProkerPage() {
           credentials: 'include',
         }
       );
-      if (res.ok) {
-        setDeleteConfirmOpen(false);
-        setSelectedTask(null);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          message?: string;
+        } | null;
         setFeedback({
-          type: 'success',
-          text: 'Task Kanban telah dihapus.',
+          type: 'error',
+          text: data?.message ?? 'Gagal menghapus task Kanban',
         });
-        await loadDetail();
+        setDeleteConfirmOpen(false);
+        return;
       }
+      setDeleteConfirmOpen(false);
+      setSelectedTask(null);
+      setFeedback({
+        type: 'success',
+        text: 'Task Kanban telah dihapus.',
+      });
+      await loadDetail();
     } finally {
       setDeleteSubmitting(false);
     }
@@ -384,21 +399,17 @@ export default function KanbanProkerPage() {
     try {
       const imageUrls: string[] = [];
       if (progressFile) {
-        const formData = new FormData();
-        formData.append('file', progressFile);
-        formData.append('folder', 'proker-tasks');
-        const upRes = await fetch('/api/media/upload', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        if (upRes.ok) {
-          const upData = (await upRes.json()) as {
-            media?: { publicUrl: string };
-          };
-          if (upData.media?.publicUrl) {
-            imageUrls.push(upData.media.publicUrl);
-          }
+        try {
+          imageUrls.push(await uploadMediaFile(progressFile, 'proker-tasks'));
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text:
+              err instanceof Error
+                ? err.message
+                : 'Gagal mengunggah bukti progres tugas',
+          });
+          return;
         }
       }
 

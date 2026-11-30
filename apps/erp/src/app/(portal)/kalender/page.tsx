@@ -96,13 +96,25 @@ function formatReadableDate(dateStr: string): string {
   return `${dayName}, ${d.getDate()} ${monthShort}`;
 }
 
+function getTodayParts() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const day = String(now.getDate()).padStart(2, '0');
+  const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${day}`;
+  return { year, month, dateKey };
+}
+
 export default function KalenderLabPage() {
   const { permissions } = useAuth();
   const canCrud = permissions['kalender.lab'] === 'CRUD';
+  const initialToday = useMemo(() => getTodayParts(), []);
 
-  const [viewYear, setViewYear] = useState(2026);
-  const [viewMonth, setViewMonth] = useState(11); // December 2026
-  const [selectedDateKey, setSelectedDateKey] = useState<string>('2026-12-01');
+  const [viewYear, setViewYear] = useState(initialToday.year);
+  const [viewMonth, setViewMonth] = useState(initialToday.month);
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(
+    initialToday.dateKey
+  );
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -115,8 +127,8 @@ export default function KalenderLabPage() {
   );
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Rapat Internal');
-  const [startDate, setStartDate] = useState('2026-12-03');
-  const [endDate, setEndDate] = useState('2026-12-03');
+  const [startDate, setStartDate] = useState(initialToday.dateKey);
+  const [endDate, setEndDate] = useState(initialToday.dateKey);
   const [location, setLocation] = useState('Lab Mobcomm TULT 0604');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -165,17 +177,19 @@ export default function KalenderLabPage() {
   }
 
   function handleGoToday() {
-    setViewYear(2026);
-    setViewMonth(11);
-    setSelectedDateKey('2026-12-01');
+    const today = getTodayParts();
+    setViewYear(today.year);
+    setViewMonth(today.month);
+    setSelectedDateKey(today.dateKey);
   }
 
   function openCreateModal() {
+    const fallbackDate = selectedDateKey || getTodayParts().dateKey;
     setEditingEvent(null);
     setTitle('');
     setCategory('Rapat Internal');
-    setStartDate(selectedDateKey || '2026-12-15');
-    setEndDate(selectedDateKey || '2026-12-15');
+    setStartDate(fallbackDate);
+    setEndDate(fallbackDate);
     setLocation('Lab Mobcomm TULT 0604');
     setDescription('');
     setFormModalOpen(true);

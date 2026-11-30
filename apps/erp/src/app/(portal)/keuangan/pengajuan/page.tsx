@@ -14,6 +14,7 @@ import {
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
+import { uploadMediaFile } from '@/lib/upload-media';
 
 interface FinanceRequestItem {
   id: string;
@@ -61,7 +62,7 @@ export default function PengajuanKeuanganPage() {
   const [category, setCategory] =
     useState<FinanceCategory>('Pengeluaran Lab');
   const [amount, setAmount] = useState('');
-  const [prokerNote, setProkerNote] = useState('');
+  const [selectedProkerId, setSelectedProkerId] = useState('');
   const [description, setDescription] = useState('');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +89,15 @@ export default function PengajuanKeuanganPage() {
     }
   );
 
+  const { data: prokersData } = useRealtimeQuery<{
+    prokers: Array<{ id: string; name: string; status: string }>;
+  }>('/api/prokers', {
+    topics: ['prokers'],
+    staleTimeMs: 10000,
+  });
+
   const allRequests = useMemo(() => reqData?.requests ?? [], [reqData]);
+  const prokerOptions = useMemo(() => prokersData?.prokers ?? [], [prokersData]);
 
   async function loadRequests() {
     invalidateTopics(['finance', 'dashboard']);
@@ -129,28 +138,19 @@ export default function PengajuanKeuanganPage() {
     try {
       let proofUrl: string | null = null;
       if (proofFile) {
-        const formData = new FormData();
-        formData.append('file', proofFile);
-        formData.append('folder', 'finance-proofs');
-        const upRes = await fetch('/api/media/upload', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        if (upRes.ok) {
-          const upData = (await upRes.json()) as {
-            media?: { publicUrl: string };
-          };
-          proofUrl = upData.media?.publicUrl ?? null;
+        try {
+          proofUrl = await uploadMediaFile(proofFile, 'finance-proofs');
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text:
+              err instanceof Error
+                ? err.message
+                : 'Gagal mengunggah bukti nota pengajuan',
+          });
+          return;
         }
       }
-
-      const combinedDesc = [
-        description.trim(),
-        prokerNote.trim() ? `Proker: ${prokerNote.trim()}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
 
       const res = await fetch('/api/finance/requests', {
         method: 'POST',
@@ -158,9 +158,10 @@ export default function PengajuanKeuanganPage() {
         credentials: 'include',
         body: JSON.stringify({
           category,
+          proker_id: selectedProkerId || null,
           source_or_target: title.trim(),
           amount: parsedAmount,
-          description: combinedDesc || null,
+          description: description.trim() || null,
           proof_url: proofUrl,
         }),
       });
@@ -177,7 +178,7 @@ export default function PengajuanKeuanganPage() {
       setCreateModalOpen(false);
       setTitle('');
       setAmount('');
-      setProkerNote('');
+      setSelectedProkerId('');
       setDescription('');
       setProofFile(null);
       setFeedback({
@@ -462,14 +463,19 @@ export default function PengajuanKeuanganPage() {
             >
               Proker Terkait (Opsional)
             </label>
-            <input
+            <select
               id="req-proker"
-              type="text"
-              value={prokerNote}
-              onChange={(e) => setProkerNote(e.target.value)}
-              placeholder="Contoh: Workshop 5G & OpenRAN"
-              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
-            />
+              value={selectedProkerId}
+              onChange={(e) => setSelectedProkerId(e.target.value)}
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+            >
+              <option value="">— Tidak terkait program kerja —</option>
+              {prokerOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-col gap-1.5">

@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import {
   seedDefaultRbacAndUsers,
   type AppDatabase,
 } from '../../apps/api/src/db/index.js';
+import { assistants } from '../../apps/api/src/db/schema.js';
 import { SlidingWindowRateLimiter } from '../../apps/api/src/middleware/rate-limit.js';
 import {
   LocalDiskStorageAdapter,
@@ -299,6 +300,25 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     expect(resetLogin.status).toBe(200);
     const resetLoginJson = (await resetLogin.json()) as { onboarding_required: boolean };
     expect(resetLoginJson.onboarding_required).toBe(true);
+
+    // BUG-015: Inactive assistant cannot submit forgot-password request (returns 404 same as unknown NIM)
+    const dimasId = (
+      (await db.select().from(assistants).where(eq(assistants.nim, '1101210105')))[0]
+    )!.id;
+    await db
+      .update(assistants)
+      .set({ status: 'Non-Aktif' })
+      .where(eq(assistants.id, dimasId));
+
+    const inactiveForgot = await app.request('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nim: '1101210105',
+        reason: 'Akun non-aktif mencoba reset password',
+      }),
+    });
+    expect(inactiveForgot.status).toBe(404);
   });
 
   it('Scenario 4: Dynamic Settings RBAC enforcement (403 & HIDDEN menu) and live permission update via /api/settings/rbac/jabatan', async () => {

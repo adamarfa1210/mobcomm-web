@@ -27,6 +27,7 @@ import {
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
+import { uploadMediaFile } from '@/lib/upload-media';
 
 interface FinanceSummary {
   total_balance: number;
@@ -232,19 +233,17 @@ export default function KasAsistenPage() {
     try {
       let proofUrl: string | null = null;
       if (catatProofFile) {
-        const formData = new FormData();
-        formData.append('file', catatProofFile);
-        formData.append('folder', 'finance-proofs');
-        const upRes = await fetch('/api/media/upload', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        if (upRes.ok) {
-          const upJson = (await upRes.json()) as {
-            media?: { publicUrl: string };
-          };
-          proofUrl = upJson.media?.publicUrl ?? null;
+        try {
+          proofUrl = await uploadMediaFile(catatProofFile, 'finance-proofs');
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text:
+              err instanceof Error
+                ? err.message
+                : 'Gagal mengunggah bukti nota',
+          });
+          return;
         }
       }
 

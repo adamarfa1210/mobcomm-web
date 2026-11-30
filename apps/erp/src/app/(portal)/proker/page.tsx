@@ -30,6 +30,7 @@ import {
   prefetchRouteData,
   useRealtimeQuery,
 } from '@/lib/realtime-cache';
+import { uploadMediaFile } from '@/lib/upload-media';
 
 interface ProkerItem {
   id: string;
@@ -317,20 +318,19 @@ export default function DaftarProkerPage() {
     try {
       let coverUrl: string | null = setupProkerTarget.cover_image_url;
       if (setupCoverFile) {
-        const formData = new FormData();
-        formData.append('file', setupCoverFile);
-        formData.append('folder', 'proker-covers');
-        formData.append('aspectRatio16x9', 'true');
-        const upRes = await fetch('/api/media/upload', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        if (upRes.ok) {
-          const upData = (await upRes.json()) as {
-            media?: { publicUrl: string };
-          };
-          coverUrl = upData.media?.publicUrl ?? null;
+        try {
+          coverUrl = await uploadMediaFile(setupCoverFile, 'proker-covers', {
+            aspectRatio16x9: true,
+          });
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text:
+              err instanceof Error
+                ? err.message
+                : 'Gagal mengunggah cover program kerja',
+          });
+          return;
         }
       }
 

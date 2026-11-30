@@ -86,8 +86,9 @@ export default function DetailProkerCalendarPage() {
   const prokerId = params.id;
 
   const [divisionFilter, setDivisionFilter] = useState('ALL');
-  const [viewYear, setViewYear] = useState(2026);
-  const [viewMonth, setViewMonth] = useState(11); // December 2026
+  const now = useMemo(() => new Date(), []);
+  const [viewYear, setViewYear] = useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] =
     useState<ProkerTaskCalendarItem | null>(null);

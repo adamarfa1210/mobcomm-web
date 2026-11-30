@@ -364,11 +364,11 @@ export function createAuthRoutes(
       .where(eq(assistants.nim, parsed.data.nim));
     const assistant = foundRows[0];
 
-    if (!assistant) {
+    if (!assistant || assistant.status !== 'Aktif') {
       return c.json(
         {
           error: 'NOT_FOUND',
-          message: 'NIM tidak terdaftar di dalam sistem',
+          message: 'NIM tidak terdaftar atau akun tidak aktif',
         },
         404
       );

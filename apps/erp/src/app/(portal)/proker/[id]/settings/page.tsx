@@ -11,6 +11,7 @@ import {
 import { ProkerSubnav } from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
+import { uploadMediaFile } from '@/lib/upload-media';
 
 interface ProkerDivision {
   id: string;
@@ -109,25 +110,22 @@ export default function DetailProkerSettingsPage() {
     setUploadingCover(true);
     setFeedback(null);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('folder', 'proker-covers');
-      formData.append('aspectRatio16x9', 'true');
-      const res = await fetch('/api/media/upload', {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
+      const publicUrl = await uploadMediaFile(file, 'proker-covers', {
+        aspectRatio16x9: true,
       });
-      if (res.ok) {
-        const upData = (await res.json()) as { media?: { publicUrl: string } };
-        if (upData.media?.publicUrl) {
-          setCoverImageUrl(upData.media.publicUrl);
-          setFeedback({
-            type: 'success',
-            text: 'Foto cover 16:9 (.webp) siap disimpan.',
-          });
-        }
-      }
+      setCoverImageUrl(publicUrl);
+      setFeedback({
+        type: 'success',
+        text: 'Foto cover 16:9 (.webp) siap disimpan.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengunggah foto cover program kerja',
+      });
     } finally {
       setUploadingCover(false);
     }
@@ -170,6 +168,7 @@ export default function DetailProkerSettingsPage() {
 
   async function handleAddDivision() {
     if (newDivName.trim().length < 2) return;
+    setFeedback(null);
     const res = await fetch(`/api/prokers/${prokerId}/divisions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -179,11 +178,19 @@ export default function DetailProkerSettingsPage() {
         color: newDivColor,
       }),
     });
-    if (res.ok) {
-      setNewDivName('');
-      setDivModalOpen(false);
-      await loadSettings();
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      setFeedback({
+        type: 'error',
+        text: data?.message ?? 'Gagal menambahkan divisi proker',
+      });
+      return;
     }
+    setNewDivName('');
+    setDivModalOpen(false);
+    await loadSettings();
   }
 
   async function handleSaveStatus(e: FormEvent) {
@@ -217,15 +224,25 @@ export default function DetailProkerSettingsPage() {
 
   async function handleConfirmDeleteProker() {
     setDeleting(true);
+    setFeedback(null);
     try {
       const res = await fetch(`/api/prokers/${prokerId}`, {
         method: 'DELETE',
         credentials: 'include',
       });
-      if (res.ok) {
-        invalidateTopics(['prokers', 'dashboard']);
-        router.push('/proker');
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          message?: string;
+        } | null;
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal menghapus program kerja',
+        });
+        setDeleteModalOpen(false);
+        return;
       }
+      invalidateTopics(['prokers', 'dashboard']);
+      router.push('/proker');
     } finally {
       setDeleting(false);
     }

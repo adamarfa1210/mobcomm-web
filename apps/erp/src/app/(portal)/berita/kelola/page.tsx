@@ -15,6 +15,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
 import type { UnderlineTabItem } from '@/components/ui/underline-tabs';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
+import { uploadMediaFile } from '@/lib/upload-media';
 
 interface NewsArticleItem {
   id: string;
@@ -139,20 +140,19 @@ export default function KelolaBeritaPage() {
     try {
       let coverUrl: string | null = editingArticle?.cover_url ?? null;
       if (coverFile) {
-        const formData = new FormData();
-        formData.append('file', coverFile);
-        formData.append('folder', 'news-covers');
-        formData.append('aspectRatio16x9', 'true');
-        const upRes = await fetch('/api/media/upload', {
-          method: 'POST',
-          credentials: 'include',
-          body: formData,
-        });
-        if (upRes.ok) {
-          const upData = (await upRes.json()) as {
-            media?: { publicUrl: string };
-          };
-          coverUrl = upData.media?.publicUrl ?? null;
+        try {
+          coverUrl = await uploadMediaFile(coverFile, 'news-covers', {
+            aspectRatio16x9: true,
+          });
+        } catch (err) {
+          setFeedback({
+            type: 'error',
+            text:
+              err instanceof Error
+                ? err.message
+                : 'Gagal mengunggah gambar cover berita',
+          });
+          return;
         }
       }
 
@@ -215,42 +215,69 @@ export default function KelolaBeritaPage() {
         is_published: art.is_published,
       }),
     });
-    if (res.ok) {
-      invalidateTopics(['news', 'dashboard']);
-      await loadArticles();
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      setFeedback({
+        type: 'error',
+        text: data?.message ?? 'Gagal memperbarui status featured artikel',
+      });
+      return;
     }
+    invalidateTopics(['news', 'dashboard']);
+    await loadArticles();
   }
 
   async function handleReorder(articleId: string, direction: 'UP' | 'DOWN') {
+    setFeedback(null);
     const res = await fetch(`/api/news/${articleId}/reorder`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       body: JSON.stringify({ direction }),
     });
-    if (res.ok) {
-      invalidateTopics(['news', 'dashboard']);
-      await loadArticles();
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      setFeedback({
+        type: 'error',
+        text: data?.message ?? 'Gagal mengubah urutan prioritas berita',
+      });
+      return;
     }
+    invalidateTopics(['news', 'dashboard']);
+    await loadArticles();
   }
 
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setFeedback(null);
     try {
       const res = await fetch(`/api/news/${deleteTarget.id}`, {
         method: 'DELETE',
         credentials: 'include',
       });
-      if (res.ok) {
-        setDeleteTarget(null);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          message?: string;
+        } | null;
         setFeedback({
-          type: 'success',
-          text: 'Artikel berita berhasil dihapus.',
+          type: 'error',
+          text: data?.message ?? 'Gagal menghapus artikel berita',
         });
-        invalidateTopics(['news', 'dashboard']);
-        await loadArticles();
+        setDeleteTarget(null);
+        return;
       }
+      setDeleteTarget(null);
+      setFeedback({
+        type: 'success',
+        text: 'Artikel berita berhasil dihapus.',
+      });
+      invalidateTopics(['news', 'dashboard']);
+      await loadArticles();
     } finally {
       setDeleting(false);
     }
