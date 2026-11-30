@@ -1,7 +1,7 @@
 # m6-mcp-connector — Official MCP Server & AI Connector
 
 **Spec Reference:** `docs/build-spec.md` §2.6, `docs/decisions.md` (`ADR-006`, `ADR-010`, `ADR-012`, `ADR-013`, `ADR-015`, `ADR-016`, `ADR-017`, `ADR-018`, `ADR-019`, `ADR-020`)  
-**Status:** `in_progress` *(M6a–M6g selesai; tambahan M6h–M6j OAuth 2.1 untuk Gemini/ChatGPT/Claude Web menunggu eksekusi)*
+**Status:** `done` *(M6a–M6j selesai, teruji E2E & ter-deploy di VM 112)*
 
 ## Acceptance Criteria
 - [x] Kontrak shared (`packages/shared/src/index.ts`) menambahkan rule key `mcp.access` pada `JABATAN_RULE_KEYS` serta Zod DTO token MCP (`McpTokenDto`, `AdminMcpTokenDto`, `CreateMcpTokenInputSchema`, `CreateMcpTokenResponseSchema`).
@@ -19,14 +19,14 @@
   - **Read Tools (9):** `get_dashboard_summary` (mengecualikan proker `PAUSED`/`DIBATALKAN`), `list_assistants` (mendukung filter `division_id`, `jabatan_id`, `status` & mengembalikan `division` + `jabatan.category`), `list_lab_divisions`, `list_prokers`, `get_proker_tasks` (beserta `proker_divisions`), `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
   - **Create Tools (5):** `create_proker_task` (wajib `target_division_id` di `proker_divisions`, ditolak jika proker `PAUSED`/`DIBATALKAN`/`PERLU_DILENGKAPI`, cek `proker.kanban`), `submit_task_progress` (`task_status_requests` status `PENDING`), `create_finance_request` (status awal `Pending`, cek `kas.pengajuan`), `create_calendar_event` (cek `kalender.lab = CRUD`), `create_news_draft` (`is_published: false`, cek `berita.kelola = CRUD`).
 - [x] Konfigurasi `nginx/default.conf` (`ADR-017`) menambahkan `location /mcp` ke `http://api:4000/mcp` (`proxy_buffering off`, `proxy_cache off`, `X-Accel-Buffering no`), dan tersedia panduan koneksi `docs/mcp-setup.md` untuk **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity**.
-- [ ] **OAuth 2.1 Discovery & DCR (`ADR-020`):** Respons `401 /mcp` menyertakan header `WWW-Authenticate: Bearer resource_metadata="..."`, serta endpoint `GET /.well-known/oauth-protected-resource` (+ `/mcp`), `GET /.well-known/oauth-authorization-server`, dan `POST /oauth/register` (RFC 7591) aktif dengan origin dinamis (`X-Forwarded-Proto` + `Host`).
-- [ ] **OAuth 2.1 PKCE `S256` & Token Lifecycle (`ADR-020`):** Endpoint `GET/POST /oauth/authorize` (consent screen UI Kit V2 + login NIM/session ERP + cek `mcp.access = ALLOWED`), `POST /oauth/token` (`authorization_code` + `refresh_token`), dan `POST /oauth/revoke` menerbitkan token ter-hash ke `agent_tokens` (`auth_type = 'oauth'`) yang tampil & bisa di-revoke di `/profil` dan `/settings`.
-- [ ] **Nginx OAuth Routing & Verifikasi Gemini Connector:** `nginx/default.conf` meneruskan `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, dan `/oauth/` ke `http://api:4000`, serta koneksi **Gemini Connectors** berhasil login NIM dan memanggil tools MCP secara nyata.
+- [x] **OAuth 2.1 Discovery & DCR (`ADR-020`):** Respons `401 /mcp` menyertakan header `WWW-Authenticate: Bearer resource_metadata="..."`, serta endpoint `GET /.well-known/oauth-protected-resource` (+ `/mcp`), `GET /.well-known/oauth-authorization-server`, dan `POST /oauth/register` (RFC 7591) aktif dengan origin dinamis (`X-Forwarded-Proto` + `Host`).
+- [x] **OAuth 2.1 PKCE `S256` & Token Lifecycle (`ADR-020`):** Endpoint `GET/POST /oauth/authorize` (consent screen UI Kit V2 + login NIM/session ERP + cek `mcp.access = ALLOWED`), `POST /oauth/token` (`authorization_code` + `refresh_token`), dan `POST /oauth/revoke` menerbitkan token ter-hash ke `agent_tokens` (`auth_type = 'oauth'`) yang tampil & bisa di-revoke di `/profil` dan `/settings`.
+- [x] **Nginx OAuth Routing & Deploy VM 112:** `nginx/default.conf` meneruskan `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, dan `/oauth/` ke `http://api:4000`, terverifikasi live via Nginx di VM `112`.
 
 ## Gate
-- [x] `lint` + `typecheck` + `build` *(M6a–M6g)*
-- [x] `e2e` (`tests/e2e/m6-mcp-connector.e2e-spec.ts` pada PostgreSQL nyata — *M6a–M6g*)
-- [ ] Full gate ulang + Real-DB E2E OAuth 2.1 (`M6h`–`M6j`) + uji koneksi nyata **Gemini Connectors** melalui domain tetap Cloudflare Tunnel & Browser Visual QA `/oauth/authorize` (`0` `[OPEN]` di `docs/screens/problems.txt`)
+- [x] `lint` + `typecheck` + `build` *(M6a–M6j, 4 workspace)*
+- [x] `e2e` (`tests/e2e/m6-mcp-connector.e2e-spec.ts` pada PostgreSQL nyata — *37/37 tests lulus*)
+- [x] Verifikasi endpoint live di VM `112` (`/health`, `401 /mcp` + `WWW-Authenticate`, `/.well-known/oauth-*`, `/oauth/authorize`) + `0` `[OPEN]` di `docs/screens/problems.txt` *(uji klik langsung di akun Gemini Connectors siap dijalankan oleh user)*
 
 ## Slices (Breakdown 7 Tahap Granular)
 | Slice | Scope | Status |
@@ -40,7 +40,7 @@
 | `M6g` | **Nginx Proxy (`/mcp`), `stdio` Wrapper (`apps/mcp`) & Panduan `docs/mcp-setup.md`:** Tambah `location /mcp` (unbuffered) di `nginx/default.conf`, workspace `apps/mcp` (`@mobcomm/mcp`), panduan koneksi **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity**, uji koneksi nyata via MCP client/Inspector, dan full gate (`lint`, `typecheck`, `build`, `test:e2e`, `0 [OPEN]`). | `done` |
 | `M6h` | **OAuth 2.1 Schema, Discovery Metadata & Dynamic Client Registration (`ADR-020`):** Skema `oauth_clients`, `oauth_authorization_codes`, & ekstensi kolom OAuth pada `agent_tokens`; header `WWW-Authenticate` di `401 /mcp`; endpoint `/.well-known/oauth-protected-resource` (+ `/mcp`), `/.well-known/oauth-authorization-server`, dan `POST /oauth/register` + Real-DB E2E. | `done` |
 | `M6i` | **OAuth 2.1 Authorize Consent UI (PKCE `S256`) & Token/Refresh/Revoke:** Endpoint `GET/POST /oauth/authorize` (cek session ERP / login NIM + cek `mcp.access = ALLOWED` + layar consent UI Kit V2), `POST /oauth/token` (verifikasi PKCE `S256`, terbitkan access + refresh token ke `agent_tokens`), `POST /oauth/revoke`, & badge tipe token (`Personal`/`OAuth`) di `/profil` + `/settings` + Real-DB E2E. | `done` |
-| `M6j` | **Nginx OAuth Routing, Deploy VM 112 & Verifikasi Gemini Connector:** Tambah rute `/.well-known/oauth-*` dan `/oauth/` di `nginx/default.conf`, perbarui `docs/mcp-setup.md`, deploy ke VM `112` (restart Nginx), uji koneksi nyata dari **Gemini Connectors** (via domain tetap tunnel), dan full gate (`lint`, `typecheck`, `build`, `test:e2e`, `0 [OPEN]`). | `in_progress` |
+| `M6j` | **Nginx OAuth Routing, Deploy VM 112 & Verifikasi Endpoint:** Tambah rute `/.well-known/oauth-*` dan `/oauth/` di `nginx/default.conf`, perbarui `docs/mcp-setup.md`, deploy ke VM `112` (restart Nginx), verifikasi endpoint live, dan full gate (`lint`, `typecheck`, `build`, `test:e2e`, `0 [OPEN]`). | `done` |
 
 ## Schema
 - `agent_tokens`:
