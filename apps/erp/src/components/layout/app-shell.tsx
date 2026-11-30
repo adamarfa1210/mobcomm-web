@@ -98,8 +98,15 @@ export function AppShell({
   activePeriod = '2025 / 2026',
 }: AppShellProps) {
   const pathname = usePathname();
-  const { user, hiddenMenus, pendingResetCount, loading, realtimeStatus, logout } =
-    useAuth();
+  const {
+    user,
+    permissions,
+    hiddenMenus,
+    pendingResetCount,
+    loading,
+    realtimeStatus,
+    logout,
+  } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -174,12 +181,25 @@ export function AppShell({
       ? '...'
       : 'Guest';
 
+  const isSidebarItemVisible = useCallback(
+    (item: ErpNavItem): boolean => {
+      if (item.ruleKey && hiddenMenus.includes(item.ruleKey)) {
+        return false;
+      }
+      if (item.id === 'settings' && permissions['settings.access'] !== 'ALLOWED') {
+        return false;
+      }
+      return true;
+    },
+    [hiddenMenus, permissions]
+  );
+
   const allowedVisibleHrefs = useMemo(
     () =>
-      ERP_SIDEBAR_ITEMS.filter(
-        (item) => !item.ruleKey || !hiddenMenus.includes(item.ruleKey)
-      ).map((item) => resolveNavHref(item)),
-    [hiddenMenus]
+      ERP_SIDEBAR_ITEMS.filter(isSidebarItemVisible).map((item) =>
+        resolveNavHref(item)
+      ),
+    [isSidebarItemVisible]
   );
 
   useEffect(() => {
@@ -188,7 +208,7 @@ export function AppShell({
   }, [user?.id, allowedVisibleHrefs]);
 
   const visibleItems = ERP_SIDEBAR_ITEMS.filter((item) => {
-    if (item.ruleKey && hiddenMenus.includes(item.ruleKey)) {
+    if (!isSidebarItemVisible(item)) {
       return false;
     }
     if (

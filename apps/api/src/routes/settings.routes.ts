@@ -110,7 +110,8 @@ export function createSettingsRoutes(
               ? 'VIEW_ONLY'
               : ruleKey === 'master.asisten' ||
                   ruleKey === 'master.jabatan' ||
-                  ruleKey === 'kas.asisten'
+                  ruleKey === 'kas.asisten' ||
+                  ruleKey === 'settings.access'
                 ? 'HIDDEN'
                 : 'DENIED';
 
@@ -251,7 +252,10 @@ export function createSettingsRoutes(
     }
   );
 
-  router.get('/rbac', async (c) => {
+  router.get(
+    '/rbac',
+    requireJabatanPermission('settings.access', ['ALLOWED']),
+    async (c) => {
     const positions = await db
       .select()
       .from(jabatanPositions)

@@ -52,12 +52,14 @@ type SettingsSectionId =
   | 'kalender-lab'
   | 'berita-internal'
   | 'reset-pw-cms'
+  | 'settings-access'
   | 'google-calendar-mcp';
 
 interface RuleDefinition {
   ruleKey: JabatanRuleKey;
   title: string;
   options: ReadonlyArray<{ value: JabatanAccessLevel; label: string }>;
+  defaultFallback?: JabatanAccessLevel;
 }
 
 const STANDARD_MODULE_OPTIONS: ReadonlyArray<{
@@ -75,6 +77,14 @@ const ALLOW_DENY_OPTIONS: ReadonlyArray<{
 }> = [
   { value: 'ALLOWED', label: 'Diizinkan' },
   { value: 'DENIED', label: 'Tidak Diizinkan' },
+];
+
+const SETTINGS_ACCESS_OPTIONS: ReadonlyArray<{
+  value: JabatanAccessLevel;
+  label: string;
+}> = [
+  { value: 'ALLOWED', label: 'Diizinkan (Tampil di Sidebar)' },
+  { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan)' },
 ];
 
 const PROKER_ROLE_LABELS: Record<ProkerRole, string> = {
@@ -103,7 +113,8 @@ function getSelectSemanticTextClass(value: string): string {
 }
 
 export default function SettingsRbacPage() {
-  const { refreshAuth } = useAuth();
+  const { user, permissions, loading: authLoading, refreshAuth } = useAuth();
+  const canAccessSettings = permissions['settings.access'] === 'ALLOWED';
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>('master-asisten');
   const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
@@ -144,7 +155,7 @@ export default function SettingsRbacPage() {
     jabatan_positions: JabatanPosition[];
     jabatan_permissions: JabatanPermissionItem[];
     proker_role_permissions: ProkerRolePermissionItem[];
-  }>('/api/settings/rbac', {
+  }>(canAccessSettings ? '/api/settings/rbac' : null, {
     topics: ['settings'],
     staleTimeMs: 4000,
   });
@@ -155,7 +166,7 @@ export default function SettingsRbacPage() {
     refresh: refreshCalConfig,
   } = useRealtimeQuery<{
     config?: { calendar_id: string; account_email: string };
-  }>('/api/calendar/config', {
+  }>(canAccessSettings ? '/api/calendar/config' : null, {
     topics: ['settings', 'calendar'],
     staleTimeMs: 4000,
   });
@@ -428,7 +439,7 @@ export default function SettingsRbacPage() {
               const currentLevel = getJabatanPermissionLevel(
                 jab.id,
                 def.ruleKey,
-                def.options[0]?.value ?? 'VIEW_ONLY'
+                def.defaultFallback ?? def.options[0]?.value ?? 'VIEW_ONLY'
               );
               return (
                 <div
@@ -488,6 +499,21 @@ export default function SettingsRbacPage() {
       >
         {label}
       </button>
+    );
+  }
+
+  if (!authLoading && user && !canAccessSettings) {
+    return (
+      <div className="rounded-xl border border-[#FEE2E2] bg-[#FEF2F2] p-6">
+        <h1 className="text-[16px] font-bold text-[#991B1B]">
+          Akses Settings &amp; RBAC Ditolak
+        </h1>
+        <p className="mt-1.5 text-[13px] text-[#7F1D1D]">
+          Jabatan Anda ({user.jabatan.name}) tidak memiliki izin untuk mengakses
+          halaman Settings &amp; Hak Akses. Hubungi Admin atau Koordinator Lab
+          jika diperlukan.
+        </p>
+      </div>
     );
   }
 
@@ -591,6 +617,11 @@ export default function SettingsRbacPage() {
                 'reset-pw-cms',
                 'Reset PW & CMS',
                 'reset_pw.acc'
+              )}
+              {renderSidebarLink(
+                'settings-access',
+                'Akses Settings Sidebar',
+                'settings.access'
               )}
               {renderSidebarLink(
                 'google-calendar-mcp',
@@ -901,6 +932,21 @@ export default function SettingsRbacPage() {
                 ruleKey: 'cms.manage',
                 title: 'Pengelolaan Profile CMS (/cms)',
                 options: STANDARD_MODULE_OPTIONS,
+              })}
+            </div>
+          ) : null}
+
+          {/* 07-F1B: Akses Menu Settings di Sidebar */}
+          {!loading && activeSection === 'settings-access' ? (
+            <div className="space-y-4">
+              <h2 className="text-[15px] font-bold text-[#111827]">
+                Akses Settings Sidebar — Hak Akses Per Jabatan
+              </h2>
+              {renderJabatanRuleAccordion({
+                ruleKey: 'settings.access',
+                title: 'Visibilitas Tombol Settings & RBAC di Sidebar (/settings)',
+                options: SETTINGS_ACCESS_OPTIONS,
+                defaultFallback: 'HIDDEN',
               })}
             </div>
           ) : null}

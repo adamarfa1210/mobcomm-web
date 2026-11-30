@@ -303,6 +303,24 @@ export interface DefaultJabatanSeedItem {
 
 export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
   {
+    name: 'Admin',
+    description: 'Administrator sistem dengan akses penuh pengaturan RBAC, master data, dan integrasi',
+    is_system: true,
+    permissions: {
+      'master.asisten': 'CRUD',
+      'master.jabatan': 'CRUD',
+      'proker.manager': 'ALLOWED',
+      'kas.asisten': 'CRUD',
+      'kas.pengajuan': 'ALLOWED',
+      'kalender.lab': 'CRUD',
+      'berita.kelola': 'CRUD',
+      'reset_pw.acc': 'ALLOWED',
+      'cms.manage': 'CRUD',
+      'settings.integrasi': 'ALLOWED',
+      'settings.access': 'ALLOWED',
+    },
+  },
+  {
     name: 'Koordinator Lab',
     description: 'Pimpinan tertinggi kepengurusan laboratorium dengan akses penuh sistem',
     is_system: true,
@@ -317,6 +335,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
       'settings.integrasi': 'ALLOWED',
+      'settings.access': 'ALLOWED',
     },
   },
   {
@@ -334,6 +353,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
       'settings.integrasi': 'ALLOWED',
+      'settings.access': 'HIDDEN',
     },
   },
   {
@@ -351,6 +371,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
       'settings.integrasi': 'DENIED',
+      'settings.access': 'HIDDEN',
     },
   },
   {
@@ -368,6 +389,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
       'settings.integrasi': 'DENIED',
+      'settings.access': 'HIDDEN',
     },
   },
   {
@@ -385,6 +407,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
       'settings.integrasi': 'DENIED',
+      'settings.access': 'HIDDEN',
     },
   },
   {
@@ -402,6 +425,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
       'settings.integrasi': 'DENIED',
+      'settings.access': 'HIDDEN',
     },
   },
 ];

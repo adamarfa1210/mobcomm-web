@@ -303,7 +303,10 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
   it('Scenario 4: Dynamic Settings RBAC enforcement (403 & HIDDEN menu) and live permission update via /api/settings/rbac/jabatan', async () => {
     const app = createApp({ db, rateLimiter, mediaService });
 
-    // Dimas (1101210105, Kepala Divisi) has VIEW_ONLY on master.asisten and HIDDEN on master.jabatan & kas.asisten
+    // Admin jabatan is seeded with full permissions including settings.access = ALLOWED
+    expect(jabatanMap.get('Admin')).toBeDefined();
+
+    // Dimas (1101210105, Kepala Divisi) has VIEW_ONLY on master.asisten and HIDDEN on master.jabatan, kas.asisten & settings.access
     const dimasLogin = await loginAs(app, '1101210105', 'Password123!');
     expect(dimasLogin.status).toBe(200);
     const dimasCookie = `mobcomm_session=${extractCookieToken(dimasLogin.headers.get('set-cookie'))}`;
@@ -314,6 +317,13 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     const dimasMe = (await dimasMeRes.json()) as { hidden_menus: string[] };
     expect(dimasMe.hidden_menus).toContain('kas.asisten');
     expect(dimasMe.hidden_menus).toContain('master.jabatan');
+    expect(dimasMe.hidden_menus).toContain('settings.access');
+
+    // Dimas cannot access /api/settings/rbac while settings.access is HIDDEN -> 403
+    const forbiddenRbacRes = await app.request('/api/settings/rbac', {
+      headers: { Cookie: dimasCookie },
+    });
+    expect(forbiddenRbacRes.status).toBe(403);
 
     // Dimas tries to import NIM (requires master.asisten = CRUD) -> 403 Forbidden
     const forbiddenImport = await app.request('/api/assistants/import', {
@@ -362,7 +372,21 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     });
     expect(updatePerm2.status).toBe(200);
 
-    // Now Dimas can import NIM (201) and kas.asisten is no longer in hidden_menus!
+    const updatePerm3 = await app.request('/api/settings/rbac/jabatan', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: koorCookie,
+      },
+      body: JSON.stringify({
+        jabatan_id: kadivId,
+        rule_key: 'settings.access',
+        access_level: 'ALLOWED',
+      }),
+    });
+    expect(updatePerm3.status).toBe(200);
+
+    // Now Dimas can import NIM (201) and kas.asisten + settings.access are no longer in hidden_menus!
     const allowedImport = await app.request('/api/assistants/import', {
       method: 'POST',
       headers: {
@@ -381,6 +405,12 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     });
     const dimasMeAfter = (await dimasMeAfterRes.json()) as { hidden_menus: string[] };
     expect(dimasMeAfter.hidden_menus).not.toContain('kas.asisten');
+    expect(dimasMeAfter.hidden_menus).not.toContain('settings.access');
+
+    const allowedRbacRes = await app.request('/api/settings/rbac', {
+      headers: { Cookie: dimasCookie },
+    });
+    expect(allowedRbacRes.status).toBe(200);
   });
 
   it('Scenario 5: CRUD Master Jabatan (rejects 409 when Jabatan is used by assistant), Profile update, and WebP upload', async () => {

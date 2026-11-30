@@ -56,6 +56,7 @@ export const JABATAN_RULE_KEYS = [
   'reset_pw.acc',
   'cms.manage',
   'settings.integrasi',
+  'settings.access',
 ] as const;
 
 export const JabatanRuleKeySchema = z.enum(JABATAN_RULE_KEYS);
@@ -602,6 +603,7 @@ export const ERP_SIDEBAR_ITEMS: readonly ErpNavItem[] = [
     label: 'Settings & RBAC',
     href: '/settings',
     group: 'Akun & Sistem',
+    ruleKey: 'settings.access',
     deferred: false,
   },
 ] as const;
