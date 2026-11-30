@@ -1,6 +1,6 @@
 # UI/UX Wireframe & Design System V2 Guide — ERP Mobcomm
 
-**Updated:** 2026-11-29  
+**Updated:** 2026-11-30  
 **Wireframe File:** [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp-mobcomm-wireframe.figcraft)  
 **Target Figcraft Page:** `desain frotnend` (id `4294968689`)  
 **UI Kit Reference Page:** `UI Kit V2 — NeoDB Cansaas (Studio Grade)` (id `4294967613`)
@@ -43,3 +43,4 @@ Aturan penataan kanvas Figcraft: **setiap fitur (Login + item Sidebar) disusun m
 1. Buka file Figcraft [erp-mobcomm-wireframe.figcraft](./screens/erp-mobcomm-wireframe.figcraft) dan share collab bila perlu (`figcraft:open_file`).
 2. Gunakan skill `frontend-ui-engineering` / UI/UX best practices dan standar **UI Kit V2** (`4294967613`) untuk setiap revisi layar.
 3. Lanjutkan review & perombakan **end-to-end per fitur** mulai dari **Kolom 02 (`05. Dashboard Utama`)**, lalu berurutan hingga **Kolom 13 (`Settings & RBAC`)**, baru masuk implementasi `M0`–`M6`.
+4. **Catatan Status Implementasi (`2026-11-30`):** Implementasi `M0`–`M5` dan `R0`–`R8` telah selesai (termasuk penambahan pasca-wireframe sesuai `ADR-017` & `ADR-018`: redirect `/cms` → `/coming-soon`, jabatan `Admin` & kontrol `Akses Settings Sidebar`, serta `Master Divisi` + kolom/filter `Divisi` di `/asisten`). `M6` (MCP Connector) berstatus *deferred*.

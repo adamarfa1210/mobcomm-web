@@ -17,7 +17,7 @@
 - [x] `typecheck`
 - [x] `build`
 - [x] `e2e` (real PostgreSQL — 6 file / 23 test lulus)
-- [ ] Live Browser QA (`0` `[OPEN]` UI bugs di `docs/screens/problems.txt`)
+- [x] Live Browser QA (`0` `[OPEN]` UI bugs di `docs/screens/problems.txt`)
 
 ## Schema & API Scope
 - **Schema (`apps/api/src/db/schema.ts`):**

@@ -1,14 +1,19 @@
 # Master Build Specification — ERP Mobcomm
 
-**Version:** 1.0  
-**Updated:** 2026-11-28
+**Version:** 1.1  
+**Updated:** 2026-11-30
 
 ---
 
-## 1. Roles, Master Jabatan & Dynamic RBAC Settings (`/settings`)
+## 1. Roles, Master Jabatan, Master Divisi & Dynamic RBAC Settings (`/settings`)
 Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/settings` (menggunakan **Sidebar Internal tanpa navbar** dengan aturan *accordion* **Klik Aturan → Jabatan/Role → Dropdown Hak Akses**):
-1. **Akses Berbasis `Jabatan` Kepengurusan (Master Jabatan CRUD):** Mengatur hak akses **Master Asisten**, **Master Jabatan**, **Program Kerja: Manager (Penyedia Slot Proker)**, **Kas Asisten**, **Kalender**, **Berita**, serta **Integrasi (Reset PW, CMS, Calendar API, MCP Token)**. Untuk modul rahasia/sensitif (mis. Kas Asisten, Master), tersedia opsi `Tidak Diizinkan (Sembunyikan dari Sidebar)`.
-2. **Akses Berbasis `Role Proker` (Khusus Di Dalam Proker Aktif):** `Penanggung Jawab` (Ketua Pelaksana), `Inti`, `Kepala Divisi`, dan `Staff Divisi` mengatur izin CRUD **Master Panitia** dan operasional **Task Kanban & ACC Progres** per proker.
+1. **Akses Berbasis `Jabatan` Kepengurusan (Master Jabatan CRUD & Kategori):**
+   - Jabatan struktural dibagi menjadi 3 kategori (`jabatan_positions.category`): `INTI`, `KEPALA_DIVISI`, dan `STAFF_DIVISI` (jabatan bawaan `Asisten Divisi` diperbarui menjadi `Staff Divisi`, serta tersedia jabatan `Admin` per `ADR-017` & `ADR-018`).
+   - Mengatur hak akses **Master Asisten**, **Master Jabatan**, **Program Kerja: Manager (Penyedia Slot Proker)**, **Kas Asisten**, **Kalender**, **Berita**, **Akses Settings Sidebar (`settings.access`)** (mengontrol jabatan mana saja yang menampilkan tombol `Settings & RBAC` di sidebar serta dapat mengakses `/settings` & `GET /api/settings/rbac`), serta **Integrasi (Reset PW, CMS, Calendar API, MCP Token)**. Untuk modul rahasia/sensitif (mis. Kas Asisten, Master), tersedia opsi `Tidak Diizinkan (Sembunyikan dari Sidebar)`.
+2. **Master Divisi Kepengurusan (`lab_divisions`):**
+   - Dikelola oleh Admin melalui subfeature **`Master Divisi`** di `/settings` (CRUD + guard `409 DIVISION_IN_USE` bila divisi masih digunakan oleh asisten).
+   - Seed divisi awal: `Riset & Teknologi`, `Praktikum`, `Media & Publikasi`.
+3. **Akses Berbasis `Role Proker` (Khusus Di Dalam Proker Aktif):** `Penanggung Jawab` (Ketua Pelaksana), `Inti`, `Kepala Divisi`, dan `Staff Divisi` mengatur izin CRUD **Master Panitia** dan operasional **Task Kanban & ACC Progres** per proker.
 
 ---
 
@@ -16,17 +21,18 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
 
 ### §2.1 Auth, Onboarding & ACC Reset Password (Opsi 2)
 - Login berbasis **NIM + Password** menggunakan **`HttpOnly` Cookie**, **Database Session** (mendukung *revoke*/logout paksa), dan **Rate Limiting** pada `/login` & `/forgot-password`.
+- Seluruh rute `(portal)` wajib terautentikasi; akses tanpa sesi aktif otomatis diarahkan (SSR + client redirect) ke `/login` (`ADR-017`).
 - Import massal **NIM-only + pilih `Jabatan Default`** menghasilkan `Password = NIM` dan `profile_completed = false`.
 - Jika `Password == NIM`, akses modul lain dikunci dan pengguna diarahkan ke `/lengkapi-akun` (3 tab teks tanpa kotak: `Data diri`, `Kontak`, `Ubah Password`; `NIM` & `Jabatan` *read-only*, wajib mengisi biodata termasuk `Nama Panggilan` & `Tanggal Lahir`, lalu mengganti password baru `!== NIM`).
 - Pengajuan Lupa Password memakai modal ringkas (NIM terdeteksi otomatis, hanya alasan reset) yang masuk ke `/reset-password` (kolom `Jabatan`, badge pending di sidebar, serta modal konfirmasi ACC & Tolak); saat di-ACC, password direset kembali ke `NIM`.
 
 ### §2.2 Master Asisten (`/asisten`)
-- Memisahkan konteks **Kepengurusan Lab** (`Jabatan`, bersumber dari **Master Jabatan** yang terhubung dengan hak akses sistem) dari **Kepanitiaan Proker** (`Role Proker` & `Divisi` pada modul `/proker`).
+- Memisahkan konteks **Kepengurusan Lab** (`Jabatan` dari **Master Jabatan** + `Divisi` dari **Master Divisi Kepengurusan** `lab_divisions`) dari **Kepanitiaan Proker** (`Role Proker` & `Divisi Proker` pada modul `/proker`).
 - Penambahan akun asisten dilakukan terpusat melalui tombol **`Import NIM`** (tanpa tombol tambah manual satuan) dengan 2 tab teks tanpa kotak pada modal:
-  1. **`Upload File (XLSX/CSV)`**: dropzone file `.xlsx`/`.csv`, tombol **`Download Template`**, dropdown `Jabatan Default Akun Baru`, dan CTA **`Import File`**.
-  2. **`Paste NIM`**: textarea daftar NIM, dropdown `Jabatan Default Akun Baru`, dan CTA dinamis **`Import {jumlah} Akun`**.
-- Filter halaman: Search (NIM/nama/prodi), dropdown **`Semua Jabatan`**, dan dropdown **`Status: Semua`**.
-- Kolom tabel `/asisten`: `NIM`, `Nama Lengkap`, `Jabatan`, `Prodi`, `Angkatan`, `WA Aktif`, `IG`, `Status` (`Aktif`, `Non-Aktif`, `Alumni`, `Onboarding`), dan `Aksi` (`15H` Kelola Asisten dropdown `Jabatan` & `Status` + `15I` Konfirmasi Hapus Akun).
+  1. **`Upload File (XLSX/CSV)`**: dropzone file `.xlsx`/`.csv`, tombol **`Download Template`**, dropdown `Jabatan Default Akun Baru`, dropdown **`Divisi Default (Opsional)`** (otomatis di-set `null` bila jabatan default berkategori `INTI`), dan CTA **`Import File`**.
+  2. **`Paste NIM`**: textarea daftar NIM, dropdown `Jabatan Default Akun Baru`, dropdown **`Divisi Default (Opsional)`** (otomatis `null` untuk kategori `INTI`), dan CTA dinamis **`Import {jumlah} Akun`**.
+- Filter halaman: Search (NIM/nama/prodi), dropdown **`Semua Jabatan`**, dropdown **`Semua Divisi`**, dan dropdown **`Status: Semua`**.
+- Kolom tabel `/asisten`: `NIM`, `Nama Lengkap`, `Jabatan`, `Divisi` (`—` untuk `INTI`), `Prodi`, `Angkatan`, `WA Aktif`, `IG`, `Status` (`Aktif`, `Non-Aktif`, `Alumni`, `Onboarding`), dan `Aksi` (`15H` Kelola Asisten dropdown `Jabatan`, `Divisi`, & `Status` + `15I` Konfirmasi Hapus Akun). Validasi backend mewajibkan `division_id` (`400 DIVISION_REQUIRED`) untuk jabatan berkategori `KEPALA_DIVISI` / `STAFF_DIVISI` dan otomatis mengosongkan (`null`) untuk kategori `INTI` (`ADR-018`).
 
 ### §2.3 Keuangan & Kas Asisten (`/keuangan/pengajuan` & `/keuangan`)
 - Pemisahan modul **Pengajuan Keuangan** (`/keuangan/pengajuan`: `08` riwayat + modal `15S` 1-kolom vertikal dengan `Terkait Proker (Opsional)` & bukti nota + modal detail/ajukan ulang `15T`) dan **Kas Asisten** (`/keuangan`: 2 tab teks underline `Ringkasan & Arus Kas` `09-A` dan `Transaksi & Persetujuan` `09-B`, dilengkapi modal `+ Catat Kas` `15R` dan modal 2-tab `Detail Transaksi & Bukti Nota` `15E-A`/`15E-B`).
@@ -61,10 +67,10 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
 ### §2.5 Calendar Lab, Berita & Profile CMS (Adaptasi HIPMI)
 - **Calendar Lab (`/kalender`):** Menggunakan **Google Calendar API** melalui backend untuk menampilkan dan mengelola agenda kegiatan lab (`11`, dilengkapi modal `15U` Tambah/Edit Agenda, `15V` Detail Agenda, & `15W` Konfirmasi Hapus Agenda).
 - **Berita (`/berita` & `/berita/kelola`):** Artikel berita dengan target `INTERNAL` | `PUBLIC` | `BOTH`, filter teks underline (`Semua | Featured | Internal | Publik`), modal baca artikel (`15X`), serta editor `/berita/kelola` (`13` + modal 2-tab `15Y-A/B` Konten & Publikasi/Prioritas + `15Z` Konfirmasi Hapus).
-- **Profile CMS (`/cms`):** Editor konten Web Profil Publik Lab + *Image Cropper* `.webp` 16:9 (`15F-Crop`) + webhook revalidasi ke frontend profil.
+- **Profile CMS (`/cms` — *Deferred*):** Editor konten Web Profil Publik Lab + *Image Cropper* `.webp` 16:9 (`15F-Crop`) + webhook revalidasi ke frontend profil. *(Catatan status V1: rute frontend `/cms` saat ini diarahkan ke `/coming-soon` sesuai `ADR-015`, sementara endpoint backend `/api/cms` tetap tersedia.)*
 
-### §2.6 Official MCP Server & AI Connector (`/mcp`)
-- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` agar AI Agent (**Claude Cowork, Codex, Antigravity**, dll.) dapat terhubung langsung untuk *assisting*.
+### §2.6 Official MCP Server & AI Connector (`/mcp` — *Deferred*)
+- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` agar AI Agent (**Claude Cowork, Codex, Antigravity**, dll.) dapat terhubung langsung untuk *assisting*. *(Catatan status: implementasi `M6` MCP Connector ditunda hingga pasca-V1 sesuai `ADR-015`; panel UI token MCP tetap tersedia di `/settings`.)*
 - **Transport:** Mendukung **Remote Streamable HTTP (`/mcp`)** di server VPS dan **Local `stdio`** wrapper.
 - **Keamanan & Audit:** Autentikasi menggunakan **Scoped Agent Token** (dikelola melalui `/settings` modal `15F-MCP` & `15AF`, disimpan ter-hash di tabel `agent_tokens`, terikat Jabatan/scope izin modul) dan setiap eksekusi tool otomatis tercatat di `audit_logs`.
 - **Tools Utama:** `get_dashboard_summary`, `list_assistants`, `list_prokers`, `get_proker_tasks`, `create_proker_task`, `submit_task_progress`, `list_finance_summary`, `list_finance_transactions`, `create_finance_request`, `list_calendar_events`, `create_calendar_event`, `list_news`, `create_news_draft`.

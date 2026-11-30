@@ -6,6 +6,8 @@
 *(Belum ada pertanyaan terbuka; seluruh cakupan V1 dan penundaan Profile CMS & M6 telah disepakati.)*
 
 ## Resolved
+- [x] **OQ-018:** Penambahan Master Divisi Kepengurusan (`lab_divisions`), pengelompokan `jabatan_positions.category` (`INTI` / `KEPALA_DIVISI` / `STAFF_DIVISI`), pembaruan nama jabatan `Asisten Divisi` → `Staff Divisi`, serta kolom & filter `Divisi` di `/asisten` disetujui dan diimplementasikan (`ADR-018`).
+- [x] **OQ-017:** Akses seluruh rute `(portal)` diwajibkan redirect ke `/login`, perbaikan portal modal `SoftModal` ke `document.body`, penambahan jabatan `Admin` + subfeature `Akses Settings Sidebar` (`settings.access`), dan deployment Docker Compose + Cloudflare Tunnel di VM `112` selesai (`ADR-017`).
 - [x] **OQ-DASHBOARD-CMS-CONTENT:** Dikonfirmasi user (`2026-11-30`): Dashboard Utama (`05`) dibangun dengan UI/UX best practices (`frontend-ui-engineering`), Design System V2 Figcraft, dan `REVISION.md`; Profile CMS (`14`) diarahkan ke `/coming-soon` karena web profil publik belum ada; `M6` MCP ditunda sampai V1 teruji penuh (`ADR-015`).
 - [x] **OQ-UI-REVIEW:** Prototyping UI/UX seluruh **14 kolom** di Figcraft selesai diverifikasi (`ADR-009` s/d `ADR-014`); proyek siap memasuki implementasi **`M0`**.
 - [x] **OQ-MASTER-JABATAN:** Skema CRUD **Master Jabatan** (`07-B`, `15AD`, `15AE`) dan sistem *accordion* aturan → Jabatan/Role → Dropdown hak akses di `/settings` telah selesai dirancang (`ADR-013`).
