@@ -231,6 +231,10 @@ export function AuthProvider({
 
   useEffect(() => {
     if (loading) return;
+    if (!user && pathname !== '/login' && pathname !== '/coming-soon') {
+      router.replace('/login');
+      return;
+    }
     if (
       user &&
       onboardingRequired &&
