@@ -20,6 +20,7 @@ import {
 } from '../middleware/auth.js';
 import { AuditLogService } from '../services/audit.service.js';
 import type { RealtimeEventBus } from '../services/realtime.service.js';
+import { shouldUseSecureCookie } from './auth.routes.js';
 
 const OAUTH_CSRF_COOKIE = 'mobcomm_oauth_csrf';
 const OAUTH_ACCESS_TTL_SECONDS = 3600;
@@ -29,20 +30,29 @@ export function resolvePublicOrigin(c: Context): string {
   const forwardedProto = c.req
     .header('x-forwarded-proto')
     ?.split(',')[0]
-    ?.trim();
+    ?.trim()
+    .toLowerCase();
   const forwardedHost = c.req
     .header('x-forwarded-host')
     ?.split(',')[0]
     ?.trim();
   const parsedUrl = new URL(c.req.url);
-  const host = forwardedHost || c.req.header('host') || parsedUrl.host;
+  const headerHost = forwardedHost || c.req.header('host')?.trim();
+  if (!headerHost && process.env.PUBLIC_APP_URL?.trim()) {
+    try {
+      return new URL(process.env.PUBLIC_APP_URL.trim()).origin;
+    } catch {
+      // fall back to request URL
+    }
+  }
+  const host = headerHost || parsedUrl.host;
   const fallbackProto =
     parsedUrl.protocol.replace(':', '') ||
     (host.startsWith('127.0.0.1') || host.startsWith('localhost')
       ? 'http'
       : 'https');
   const proto = forwardedProto || fallbackProto;
-  return `${proto}://${host}`;
+  return `${proto}://${host}`.replace(/\/+$/, '');
 }
 
 function isAllowedRedirectUri(raw: string): boolean {
@@ -369,6 +379,7 @@ export function createOAuthRoutes(
     setCookie(c, OAUTH_CSRF_COOKIE, csrfToken, {
       httpOnly: true,
       sameSite: 'Lax',
+      secure: shouldUseSecureCookie(c),
       path: '/oauth',
       maxAge: 600,
     });

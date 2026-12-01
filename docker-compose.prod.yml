@@ -30,6 +30,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-mobcomm_pg_secret}@postgres:5432/${POSTGRES_DB:-erp_mobcomm}
       SESSION_SECRET: ${SESSION_SECRET:-change-this-session-secret-min-32-chars}
       STORAGE_LOCAL_DIR: /app/uploads
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://erp.mobcommlab.my.id}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     volumes:
       - uploads_prod:/app/uploads
     healthcheck:

@@ -54,4 +54,4 @@ Implementasi OAuth 2.1 dan server MCP ERP Mobcomm (`ef930e0`) **tidak bermasalah
 ---
 
 ## Catatan Operasional
-- **Domain Sementara `*.trycloudflare.com`:** Quick tunnel tetap berisiko berganti URL setiap container `cloudflared` restart. Untuk pemakaian permanen tanpa perlu mendaftarkan ulang OAuth connector di Gemini, gunakan domain tetap Cloudflare Tunnel (`erp-mobcomm-cloudflared`).
+- **Migrasi ke Domain Tetap (`erp.mobcommlab.my.id`):** Saat uji awal ini masih memakai quick tunnel `*.trycloudflare.com`, namun produksi telah bermigrasi ke domain tetap **`https://erp.mobcommlab.my.id`** melalui host `cloudflared.service` (Tunnel `Platform-NearRT-RIC`). Lihat [docs/cloudflare-tunnel-dns.md](../cloudflare-tunnel-dns.md) dan [09-domain-migration-erp-mobcommlab.md](./09-domain-migration-erp-mobcommlab.md).

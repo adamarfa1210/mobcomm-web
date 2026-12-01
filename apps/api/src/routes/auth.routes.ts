@@ -28,7 +28,7 @@ import {
 } from '../middleware/rate-limit.js';
 import { AuditLogService } from '../services/audit.service.js';
 
-function shouldUseSecureCookie(c: Context): boolean {
+export function shouldUseSecureCookie(c: Context): boolean {
   if (process.env.COOKIE_SECURE === 'true') return true;
   if (process.env.COOKIE_SECURE === 'false') return false;
   const forwardedProto = c.req

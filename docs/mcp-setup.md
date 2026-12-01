@@ -9,7 +9,7 @@ Dokumen ini menjelaskan cara menghubungkan akun ERP Mobcomm pribadi Anda ke **Ge
 2. Buka menu **Profil Saya (`/profil`)** lalu pilih tab **`Koneksi MCP`**.
    > *(Jika tab ini tidak muncul, berarti Admin membatasi aturan `mcp.access` untuk Jabatan Anda di `/settings`.)*
 3. Klik **`+ Buat Token MCP`**, beri label klien (mis. `Gemini Personal`, `ChatGPT`, `Claude Desktop`), lalu salin **Bearer Token** (`mobcomm_mcp_...`) yang hanya ditampilkan **satu kali**.
-4. Salin juga URL endpoint Remote MCP yang tampil di halaman tersebut (mis. `https://erp.mobcomm.id/mcp` untuk produksi atau `http://127.0.0.1:4000/mcp` untuk pengembangan lokal).
+4. Salin juga URL endpoint Remote MCP yang tampil di halaman tersebut (`https://erp.mobcommlab.my.id/mcp` untuk produksi atau `http://127.0.0.1:4000/mcp` untuk pengembangan lokal).
 
 ---
 
@@ -22,7 +22,7 @@ Gunakan konfigurasi ini bila klien AI Anda mendukung **Remote MCP (Streamable HT
 {
   "mcpServers": {
     "erp-mobcomm": {
-      "url": "https://DOMAIN-ERP-ANDA/mcp",
+      "url": "https://erp.mobcommlab.my.id/mcp",
       "headers": {
         "Authorization": "Bearer mobcomm_mcp_GANTI_DENGAN_TOKEN_ANDA"
       }
@@ -33,12 +33,12 @@ Gunakan konfigurasi ini bila klien AI Anda mendukung **Remote MCP (Streamable HT
 
 ### Gemini Connectors, ChatGPT Web & Claude Web (Standard OAuth 2.1)
 - Klien web resmi (**Gemini**, **ChatGPT Web**, dan **Claude Web**) **mewajibkan Standard OAuth 2.1** (tidak menerima Bearer Token manual pada kolom URL).
-- Cukup masukkan **MCP Server URL** `https://DOMAIN-TETAP-ERP-ANDA/mcp` (jangan menempelkan token `mobcomm_mcp_...` di kolom URL), klik **Next / Connect**, lalu login menggunakan NIM & Password ERP Anda pada layar persetujuan `/oauth/authorize` dan klik **Izinkan & Hubungkan**.
+- Cukup masukkan **MCP Server URL** `https://erp.mobcommlab.my.id/mcp` (jangan menempelkan token `mobcomm_mcp_...` di kolom URL), klik **Next / Connect**, lalu login menggunakan NIM & Password ERP Anda pada layar persetujuan `/oauth/authorize` dan klik **Izinkan & Hubungkan**.
 - Setelah terhubung, sesi OAuth Anda otomatis muncul di **Profil Saya → Koneksi MCP** dengan badge `OAuth 2.1` dan dapat dicabut kapan saja.
 
 > **Catatan Infrastruktur Produksi:**
-> - Pastikan container Nginx (`nginx/default.conf`) sudah me-reload blok `location /mcp`, `/.well-known/oauth-*`, dan `/oauth/` agar Streamable HTTP & OAuth 2.1 berjalan lancar.
-> - Gunakan **domain tetap Cloudflare Tunnel** (`erp-mobcomm-cloudflared`), bukan quick tunnel sementara (`*.trycloudflare.com`) karena URL yang berubah-ubah saat restart akan memutus issuer/registrasi OAuth.
+> - Pastikan container Nginx (`nginx/default.conf`) sudah di-restart agar blok `location /mcp`, `/.well-known/oauth-*`, dan `/oauth/` aktif tanpa buffering.
+> - Produksi berjalan menggunakan **domain tetap Cloudflare Tunnel** **`https://erp.mobcommlab.my.id`** melalui host systemd `cloudflared.service` (Tunnel `Platform-NearRT-RIC` → `http://192.168.10.124:80` → `erp-mobcomm-nginx`), bukan quick tunnel sementara (`*.trycloudflare.com`). Lihat [docs/cloudflare-tunnel-dns.md](./cloudflare-tunnel-dns.md).
 
 ---
 
@@ -61,7 +61,7 @@ Lalu pasang di konfigurasi MCP client Anda:
         "C:/Users/Adam Arfa/Documents/Project/ERP Mobcomm/apps/mcp/dist/index.js"
       ],
       "env": {
-        "MOBCOMM_MCP_URL": "https://DOMAIN-ERP-ANDA/mcp",
+        "MOBCOMM_MCP_URL": "https://erp.mobcommlab.my.id/mcp",
         "MOBCOMM_MCP_TOKEN": "mobcomm_mcp_GANTI_DENGAN_TOKEN_ANDA"
       }
     }
@@ -71,16 +71,16 @@ Lalu pasang di konfigurasi MCP client Anda:
 
 ---
 
-## 4. Daftar Tools & Batasan Keamanan (`ADR-019`, `ADR-021`)
+## 4. Daftar Tools & Batasan Keamanan (`ADR-019`, `ADR-021`, `ADR-022`)
 
 Setiap pemanggilan tool dievaluasi *real-time* mengikuti status akun (`Aktif`), aturan `mcp.access`, `jabatan_permissions`, dan `proker_role_permissions` di `/settings`. Total tersedia **22 tools atomic** (14 Read + 8 Write non-destruktif).
 
 ### Read Tools (13 + Konteks)
 - `get_my_mcp_context` — identitas akun, jabatan, dan matriks izin Anda saat ini
-- `get_dashboard_summary` — KPI operasional (proker `PAUSED`/`DIBATALKAN` disembunyikan; data kas hanya untuk jabatan berizin `kas.asisten`)
-- `list_assistants` — daftar asisten + `jabatan.category` + `division` *(wajib `master.asisten`)*
-- `list_jabatan` — daftar Master Jabatan kepengurusan (`INTI` / `KEPALA_DIVISI` / `STAFF_DIVISI`)
-- `list_lab_divisions` — daftar Master Divisi Kepengurusan (`lab_divisions`)
+- `get_dashboard_summary` — KPI operasional (proker `PAUSED`/`DIBATALKAN` disembunyikan; total asisten mengecualikan jabatan berlabel `exclude_from_count` seperti `Admin`; data kas hanya untuk jabatan berizin `kas.asisten`)
+- `list_assistants` — daftar asisten + `jabatan` (`category`, `sort_order`, `exclude_from_count`) + `division` (`sort_order`), mendukung parameter `include_admin` sesuai izin `master.asisten_admin` (default `false`/tersembunyi) serta diurutkan dinamis (`profile_completed = true` mengikuti `sort_order` Jabatan & Divisi, `Onboarding` di bawah by `NIM`) *(wajib `master.asisten`)*
+- `list_jabatan` — daftar Master Jabatan kepengurusan (`INTI` / `KEPALA_DIVISI` / `STAFF_DIVISI`) terurut `sort_order` beserta flag `exclude_from_count`
+- `list_lab_divisions` — daftar Master Divisi Kepengurusan (`lab_divisions`) terurut `sort_order`
 - `list_prokers` — daftar Program Kerja & ringkasan task
 - `list_proker_candidates` — daftar kandidat asisten `Aktif` untuk kepanitiaan proker (mendukung filter `search` atau `nims[]` dengan hasil `missing_nims`) *(wajib `proker.manager`, `master.asisten`, atau Penanggung Jawab/Inti proker)*
 - `list_proker_divisions` — daftar divisi pada satu Program Kerja (`id`, `name`, `color`)
@@ -119,8 +119,23 @@ Setiap pemanggilan tool dievaluasi *real-time* mengikuti status akun (`Aktif`), 
 
 ---
 
-## 6. Catatan Operasional & Troubleshooting Gemini Web
+## 6. Migrasi & Reconnect dari Domain Lama (`*.trycloudflare.com`)
+Apabila sebelumnya Anda terhubung menggunakan URL sementara `*.trycloudflare.com`, perbarui koneksi klien AI Anda ke domain tetap `https://erp.mobcommlab.my.id/mcp`:
+- **Gemini Connectors / ChatGPT Web / Claude Web (OAuth 2.1):**
+  1. Hapus/disconnect konektor lama yang mengarah ke `*.trycloudflare.com`.
+  2. Cabut sesi token OAuth lama di **Profil Saya → Koneksi MCP** (atau `/settings` oleh Admin).
+  3. Tambahkan ulang konektor menggunakan MCP Server URL **`https://erp.mobcommlab.my.id/mcp`**, lalu setujui ulang koneksi pada `/oauth/authorize`.
+- **Antigravity / Claude Code / Codex (Remote JSON Bearer Token):**
+  1. Ubah properti `"url"` pada konfigurasi JSON menjadi `"https://erp.mobcommlab.my.id/mcp"`.
+  2. Personal Bearer Token (`mobcomm_mcp_...`) Anda tetap berlaku dan tidak perlu dibuat ulang.
+- **Local `stdio` Wrapper (`@mobcomm/mcp`):**
+  1. Ubah variabel lingkungan `"MOBCOMM_MCP_URL"` menjadi `"https://erp.mobcommlab.my.id/mcp"`.
+  2. Restart klien AI agar konfigurasi `stdio` terbaru dimuat.
+
+---
+
+## 7. Catatan Operasional & Troubleshooting Gemini Web
 - **Refresh / Reconnect setelah update server:** Apabila daftar atau skema tool MCP di server baru saja diperbarui, lakukan *Refresh* atau *Reconnect* konektor di `gemini.google.com/customize/connectors` agar cache tool Gemini menyinkronkan versi terbaru (22 tools + parameter batch).
 - **Gunakan batch untuk daftar panitia besar:** Untuk >5 panitia, biarkan Gemini memanggil `create_proker_division(divisions[])` dan `upsert_proker_member(members[])` secara batch (sudah bawaan di deskripsi tool) agar tidak memicu jeda izin/turn berulang di UI Gemini.
 - **Sesi multi-akun Google & Edge:** Jika muncul kendala saat *account linking* OAuth 2.1, gunakan profil Chrome dengan akun Google tunggal (tanpa `?pli=1`).
-- **Referensi log lengkap:** Seluruh catatan investigasi dan perbaikan (`01`–`08`) terdokumentasi di [docs/mcp-progress/README.md](./mcp-progress/README.md).
+- **Referensi log lengkap:** Seluruh catatan investigasi dan perbaikan (`01`–`09`) terdokumentasi di [docs/mcp-progress/README.md](./mcp-progress/README.md).

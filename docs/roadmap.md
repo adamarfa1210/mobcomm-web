@@ -9,7 +9,7 @@ Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp
 | :--- | :--- | :--- | :--- |
 | `01 · Login & Onboarding` | `/login`, `/lengkapi-akun` (3 tab), Modal Reset Password | `finalized` | Sesuai `ADR-009` (`01`, `02A`–`02C`, `15A`) |
 | `02 · Dashboard Utama` | `/` (`05`) | `implemented (M5/R2)` | Diimplementasikan sesuai *style* `REVISION.md` dan UI Kit V2 (`ADR-015`) |
-| `03 · Data Asisten` | `/asisten` (`06`), `15D-A`/`15D-B` Import NIM, `15H` Kelola Asisten, `15I` Konfirmasi Hapus | `finalized (ADR-011, ADR-018)` | Master Jabatan & Master Divisi Kepengurusan (kolom & filter `Divisi`), 2-tab import, modal aksi & konfirmasi hapus |
+| `03 · Data Asisten` | `/asisten` (`06`), `15D-A`/`15D-B` Import NIM, `15H` Kelola Asisten, `15I` Konfirmasi Hapus | `finalized (ADR-011, ADR-018, ADR-022)` | Master Jabatan & Master Divisi Kepengurusan (`sort_order` dinamis, `Onboarding` di bawah by NIM, toggle `Hide Admin` default ON), 2-tab import, modal aksi & konfirmasi hapus |
 | `04 · Program Kerja` | `/proker` (`10A`), `15Q`, `15C-A/B`, `15P`, `/proker/[id]` (`10B`–`10F-B`) + seluruh Pop-Ups | `finalized` | Selesai sesuai `ADR-010`, `ADR-012`, & `ADR-013` (termasuk `15Q` Manager → Ketua Pelaksana) |
 | `05 · Kas Asisten` | `09-A`, `09-B`, `15R`, `15E-A`, `15E-B` | `e2e-designed` | 2 tab teks underline, Catat Kas modal, Detail & Bukti Nota modals (`ADR-013`) |
 | `06 · Pengajuan Kas` | `08`, `15S`, `15T` | `e2e-designed` | Riwayat Pengajuan + Modal 1-kolom Ajukan & Detail (`ADR-013`) |
@@ -19,7 +19,7 @@ Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp
 | `10 · Profile CMS` | `14`, `15F-Crop` | `deferred (/coming-soon)` | Diarahkan ke `/coming-soon` atas arahan user karena web profil publik belum tersedia (`ADR-015`); backend `/api/cms` tetap utuh |
 | `11 · Reset Password` | `04`, `15AA`, `15AB` | `e2e-designed` | Kolom `Jabatan` + filter teks underline + modal ACC & Tolak (`ADR-013`) |
 | `12 · Profil Saya` | `03-A`, `03-B`, `15AC` + Tab `Koneksi MCP` (`M6c`) | `finalized (ADR-013, ADR-019)` | 2 tab teks underline (`Biodata` & `Keamanan`), modal Ubah Foto (`ADR-013`), & tab ke-3 `Koneksi MCP` untuk token MCP pribadi (`ADR-019`) |
-| `13 · Settings & RBAC` | `07-A`–`07-F`, `15AD`, `15AE`, `15AF` | `finalized (ADR-013, ADR-017, ADR-018, ADR-019)` | Sidebar internal tanpa navbar, *accordion* aturan → Jabatan/Role → Dropdown, `Akses Settings Sidebar` (`settings.access`), `Akses MCP` (`mcp.access`) + monitoring/revoke token (`15AF`), Master Jabatan (kategori), & Master Divisi CRUD |
+| `13 · Settings & RBAC` | `07-A`–`07-F`, `15AD`, `15AE`, `15AF` | `finalized (ADR-013, ADR-017, ADR-018, ADR-019, ADR-022)` | Sidebar internal tanpa navbar, *accordion* aturan → Jabatan/Role → Dropdown (`master.asisten_admin`, `settings.access`, `mcp.access`), monitoring/revoke token (`15AF`), Master Jabatan & Master Divisi CRUD + *drag-and-drop* `sort_order` + label `exclude_from_count` |
 | `14 · Fallback / Coming Soon` | `16` (`/coming-soon`) | `finalized` | Halaman utilitas standalone tanpa sidebar & navbar untuk fitur belum dibuat/ditunda (`ADR-014`) |
 
 Panduan lengkap token, aset logo transparan, dan peta koordinat 14 kolom Figcraft tersedia di [docs/ui-wireframe-guide.md](./ui-wireframe-guide.md).
@@ -38,6 +38,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M6` | Official MCP Server & AI Connector (`/mcp` — Dual-Mode OAuth 2.1 + Bearer Token) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `done` | `yes` |
 | `M7` | Atomic MCP Tools: Import NIM, Divisi & Panitia Proker + Transport Stability | [m7-mcp-asisten-panitia.md](./plan/m7-mcp-asisten-panitia.md) | `done` | `yes` |
 | `M8` | Dynamic Sort Order Master Asisten (Jabatan & Divisi), Admin Label Exclusion & Hide Admin RBAC | [m8-asisten-sort-admin-visibility.md](./plan/m8-asisten-sort-admin-visibility.md) | `done` | `yes` |
+| `M9` | MCP Production Domain Migration (`erp.mobcommlab.my.id`), OAuth HTTPS Hardening & Connector Sync | [m9-mcp-domain-migration.md](./plan/m9-mcp-domain-migration.md) | `in-progress` | `no` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

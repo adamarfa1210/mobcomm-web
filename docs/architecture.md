@@ -8,7 +8,7 @@
 Client (Browser)                     AI Agents (Gemini / ChatGPT / Claude / Codex / Antigravity)
    │                                    │
    ▼                                    ▼ (Streamable HTTP /mcp · Dual-Mode OAuth 2.1 + Bearer Token)
-[ Nginx (:80) + Cloudflare Tunnel ]
+[ Nginx (:80) + Cloudflare Tunnel (https://erp.mobcommlab.my.id) ]
    ├── /login, /lengkapi-akun, ...  ──▶ [ Next.js ERP Portal (:3000) ]
    │     ├── (standalone) /login, /lengkapi-akun, /coming-soon (Tanpa Sidebar/Navbar)
    │     ├── (portal)     /, /asisten, /proker/*, /keuangan/*, /kalender, /berita/*, /profil, /settings
@@ -37,4 +37,4 @@ Client (Browser)                     AI Agents (Gemini / ChatGPT / Claude / Code
 | **Realtime & State** | SSE (`/api/events`) + `useRealtimeQuery` SWR Cache + `BroadcastChannel` | Deduplikasi request in-flight, `keepPreviousData`, hover/idle prefetching, & sinkronisasi lintas-tab `<650ms` |
 | **UI & Charts** | `GroupedBarChart` (SVG) + Kalender Bulanan Custom + `lucide-react` | Grafik Arus Kas, Kalender Lab & Proker, Kanban 3-kolom, ikon vektor `1.5px–1.8px` |
 | **Testing (VibeCode Gate)** | Vitest + Fetch/Hono Test Client (Real PostgreSQL) | Mandatory `tests/e2e/mX-*.e2e-spec.ts` per milestone |
-| **VPS Infra** | Docker Compose (`postgres:16-alpine`, `api`, `erp`, `nginx:1.27-alpine`, `cloudflared`) | Reverse proxy Nginx (`:80`, SSE unbuffered `/api/events`), static `/uploads`, & Cloudflare Tunnel |
+| **VPS Infra** | Docker Compose (`postgres:16-alpine`, `api`, `erp`, `nginx:1.27-alpine`) + host `cloudflared.service` | Reverse proxy Nginx (`:80`, SSE unbuffered `/api/events`), static `/uploads`, & domain tetap `erp.mobcommlab.my.id` via Tunnel `Platform-NearRT-RIC` |

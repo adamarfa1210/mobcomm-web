@@ -51,7 +51,7 @@ function buildAllowedCorsOrigins(): Set<string> {
     .filter(Boolean)
     .join(',');
   for (const item of rawList.split(',')) {
-    const trimmed = item.trim();
+    const trimmed = item.trim().replace(/\/+$/, '');
     if (trimmed) {
       origins.add(trimmed);
     }
