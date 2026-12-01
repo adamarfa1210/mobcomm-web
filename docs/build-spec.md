@@ -1,18 +1,19 @@
 # Master Build Specification — ERP Mobcomm
 
-**Version:** 1.1  
-**Updated:** 2026-11-30
+**Version:** 1.2  
+**Updated:** 2026-12-01
 
 ---
 
 ## 1. Roles, Master Jabatan, Master Divisi & Dynamic RBAC Settings (`/settings`)
 Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/settings` (menggunakan **Sidebar Internal tanpa navbar** dengan aturan *accordion* **Klik Aturan → Jabatan/Role → Dropdown Hak Akses**):
-1. **Akses Berbasis `Jabatan` Kepengurusan (Master Jabatan CRUD & Kategori):**
+1. **Akses Berbasis `Jabatan` Kepengurusan (Master Jabatan CRUD, Kategori, `sort_order` & Label Pengecualian):**
    - Jabatan struktural dibagi menjadi 3 kategori (`jabatan_positions.category`): `INTI`, `KEPALA_DIVISI`, dan `STAFF_DIVISI` (jabatan bawaan `Asisten Divisi` diperbarui menjadi `Staff Divisi`, serta tersedia jabatan `Admin` per `ADR-017` & `ADR-018`).
-   - Mengatur hak akses **Master Asisten**, **Master Jabatan**, **Program Kerja: Manager (Penyedia Slot Proker)**, **Kas Asisten**, **Kalender**, **Berita**, **Akses Settings Sidebar (`settings.access`)** (mengontrol jabatan mana saja yang menampilkan tombol `Settings & RBAC` di sidebar serta dapat mengakses `/settings` & `GET /api/settings/rbac`), **Akses MCP (`mcp.access`)** (mengontrol jabatan mana saja yang boleh membuat token MCP pribadi di `/profil`), serta **Integrasi (Reset PW, CMS, Calendar API, Monitoring/Revoke Token MCP)**. Untuk modul rahasia/sensitif (mis. Kas Asisten, Master), tersedia opsi `Tidak Diizinkan (Sembunyikan dari Sidebar)`.
+   - Master Jabatan memiliki `sort_order` (dapat diatur ulang secara *drag-and-drop* via `PUT /api/settings/jabatan/reorder`, default awal: `Admin` 1, `Koordinator Lab` 2, `Wakil Koordinator` 3, `Sekretaris Lab` 4, `Bendahara Lab` 5, `Kepala Divisi` 6, `Staff Divisi` 7) serta label `exclude_from_count` (`true` untuk `Admin`) agar akun dengan jabatan tersebut dikecualikan dari total asisten Dashboard (`ADR-022`).
+   - Mengatur hak akses **Master Asisten**, **Melihat Status Admin di Master Asisten (`master.asisten_admin`: `ALLOWED` | `DENIED`)**, **Master Jabatan**, **Program Kerja: Manager (Penyedia Slot Proker)**, **Kas Asisten**, **Kalender**, **Berita**, **Akses Settings Sidebar (`settings.access`)** (mengontrol jabatan mana saja yang menampilkan tombol `Settings & RBAC` di sidebar serta dapat mengakses `/settings` & `GET /api/settings/rbac`), **Akses MCP (`mcp.access`)** (mengontrol jabatan mana saja yang boleh membuat token MCP pribadi di `/profil`), serta **Integrasi (Reset PW, CMS, Calendar API, Monitoring/Revoke Token MCP)**. Untuk modul rahasia/sensitif (mis. Kas Asisten, Master), tersedia opsi `Tidak Diizinkan (Sembunyikan dari Sidebar)`.
 2. **Master Divisi Kepengurusan (`lab_divisions`):**
-   - Dikelola oleh Admin melalui subfeature **`Master Divisi`** di `/settings` (CRUD + guard `409 DIVISION_IN_USE` bila divisi masih digunakan oleh asisten).
-   - Seed divisi awal: `Riset & Teknologi`, `Praktikum`, `Media & Publikasi`.
+   - Dikelola oleh Admin melalui subfeature **`Master Divisi`** di `/settings` (CRUD + *drag-and-drop* `sort_order` via `PUT /api/settings/divisions/reorder` + guard `409 DIVISION_IN_USE` bila divisi masih digunakan oleh asisten).
+   - Seed divisi awal: `Riset & Teknologi` (1), `Praktikum` (2), `Media & Publikasi` (3).
 3. **Akses Berbasis `Role Proker` (Khusus Di Dalam Proker Aktif):** `Penanggung Jawab` (Ketua Pelaksana), `Inti`, `Kepala Divisi`, dan `Staff Divisi` mengatur izin CRUD **Master Panitia** dan operasional **Task Kanban & ACC Progres** per proker.
 
 ---
@@ -31,7 +32,8 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
 - Penambahan akun asisten dilakukan terpusat melalui tombol **`Import NIM`** (tanpa tombol tambah manual satuan) dengan 2 tab teks tanpa kotak pada modal:
   1. **`Upload File (XLSX/CSV)`**: dropzone file `.xlsx`/`.csv`, tombol **`Download Template`**, dropdown `Jabatan Default Akun Baru`, dropdown **`Divisi Default (Opsional)`** (otomatis di-set `null` bila jabatan default berkategori `INTI`), dan CTA **`Import File`**.
   2. **`Paste NIM`**: textarea daftar NIM, dropdown `Jabatan Default Akun Baru`, dropdown **`Divisi Default (Opsional)`** (otomatis `null` untuk kategori `INTI`), dan CTA dinamis **`Import {jumlah} Akun`**.
-- Filter halaman: Search (NIM/nama/prodi), dropdown **`Semua Jabatan`**, dropdown **`Semua Divisi`**, dan dropdown **`Status: Semua`**.
+- Filter halaman: Search (NIM/nama/prodi), dropdown **`Semua Jabatan`**, dropdown **`Semua Divisi`**, dropdown **`Status: Semua`**, dan tombol toggle **`Hide Admin`** (default **ON**; hanya tampil bila jabatan pengguna memiliki izin `master.asisten_admin = ALLOWED`, sementara jabatan `DENIED` selalu disembunyikan oleh server). Saat Admin disembunyikan, jabatan berlabel `exclude_from_count` juga otomatis disembunyikan dari dropdown filter `Semua Jabatan` (`ADR-022`).
+- Pengurutan data (`/api/assistants`): kelompok akun yang sudah login/selesai onboarding (`profile_completed = true`) berada di atas, diurutkan secara dinamis berdasarkan `jabatan.sort_order` (kategori `INTI`) dan dikelompokkan per `division.sort_order` dengan urutan `jabatan.sort_order` di dalam tiap divisi (`Kepala Divisi` → `Staff Divisi`, tie-breaker `NIM` menaik); seluruh akun `Onboarding` (`profile_completed = false`) berada di bawah terurut `NIM` menaik (`ADR-022`).
 - Kolom tabel `/asisten`: `NIM`, `Nama Lengkap`, `Jabatan`, `Divisi` (`—` untuk `INTI`), `Prodi`, `Angkatan`, `WA Aktif`, `IG`, `Status` (`Aktif`, `Non-Aktif`, `Alumni`, `Onboarding`), dan `Aksi` (`15H` Kelola Asisten dropdown `Jabatan`, `Divisi`, & `Status` + `15I` Konfirmasi Hapus Akun). Validasi backend mewajibkan `division_id` (`400 DIVISION_REQUIRED`) untuk jabatan berkategori `KEPALA_DIVISI` / `STAFF_DIVISI` dan otomatis mengosongkan (`null`) untuk kategori `INTI` (`ADR-018`).
 
 ### §2.3 Keuangan & Kas Asisten (`/keuangan/pengajuan` & `/keuangan`)
@@ -78,7 +80,7 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
   - Admin mengatur aturan `mcp.access` serta memantau/memaksa revoke seluruh token (baik `personal` maupun `oauth`) di `/settings` (`07-F2` & `15AF`).
   - Setiap request tool dievaluasi *real-time* terhadap `assistants.status === 'Aktif'`, `mcp.access === 'ALLOWED'`, `jabatan_permissions`, dan `proker_role_permissions`, mencatat `audit_logs` (`last_used_at` dicatat pada `POST /mcp`), dan memublikasikan topik invalidasi ke `RealtimeEventBus`.
 - **Scope Tools (22 Atomic Tools — Tanpa Delete & ACC/Approve):**
-  - **Read (14 tools: 1 konteks + 13 read):** `get_my_mcp_context`, `get_dashboard_summary`, `list_assistants` (mendukung `sort_order` dinamis & `master.asisten_admin` `ADR-022`), `list_jabatan`, `list_lab_divisions`, `list_prokers`, `list_proker_candidates` (mendukung `search` & `nims[]` + `missing_nims`), `list_proker_divisions`, `list_proker_members`, `get_proker_tasks`, `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
+  - **Read (14 tools: 1 konteks + 13 read):** `get_my_mcp_context`, `get_dashboard_summary` (mengecualikan jabatan `exclude_from_count` dari total asisten), `list_assistants` (mendukung `include_admin` sesuai `master.asisten_admin`, `sort_order` dinamis & `Onboarding` di bawah `ADR-022`), `list_jabatan` (terurut `sort_order` + `exclude_from_count`), `list_lab_divisions` (terurut `sort_order`), `list_prokers`, `list_proker_candidates` (mendukung `search` & `nims[]` + `missing_nims`), `list_proker_divisions`, `list_proker_members`, `get_proker_tasks`, `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
   - **Write Non-Destruktif (8 tools, mengikuti RBAC `/settings`):** `import_assistant_nims` (`1..100` NIM baru, idempoten), `create_proker_division` (satuan atau batch `divisions[]` `1..50`), `upsert_proker_member` (satuan atau batch `members[]` `1..100` dengan `assistant_id`/`nim`), `create_proker_task`, `submit_task_progress`, `create_finance_request`, `create_calendar_event`, `create_news_draft`.
 
 ### §2.7 Halaman Fallback Fitur Dalam Pengembangan (`/coming-soon`)

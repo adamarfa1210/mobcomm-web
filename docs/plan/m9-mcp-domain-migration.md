@@ -1,7 +1,7 @@
 # m9-mcp-domain-migration — MCP Production Domain Migration (`erp.mobcommlab.my.id`), OAuth HTTPS Hardening & Connector Sync
 
 **Spec Reference:** `docs/build-spec.md` §2.6, `docs/decisions.md` (`ADR-006`, `ADR-017`, `ADR-019`, `ADR-020`, `ADR-021`, `ADR-022`), `docs/cloudflare-tunnel-dns.md`, `docs/mcp-setup.md`, `docs/plan/m6-mcp-connector.md`, `docs/plan/m7-mcp-asisten-panitia.md`  
-**Status:** `in-progress` *(M9a–M9c selesai & lolos full gate lokal; menunggu M9d deploy VM 112 & live QA konektor)*
+**Status:** `in-progress` *(M9a–M9c selesai & M9d ter-deploy di VM 112; menunggu verifikasi Browser Visual QA & reconnect konektor AI oleh user)*
 
 ---
 
@@ -81,3 +81,21 @@
 3. **CORS Allowlist `PUBLIC_APP_URL`:** Request `OPTIONS`/CORS dengan `Origin: https://erp.mobcommlab.my.id` diizinkan ketika `PUBLIC_APP_URL=https://erp.mobcommlab.my.id`, sementara `Origin: https://evil.example` ditolak (`Access-Control-Allow-Origin` null).
 4. **Full OAuth 2.1 PKCE `S256` & 22 Tools `/mcp` Non-Regression:** Registrasi client (`POST /oauth/register`) → consent (`GET/POST /oauth/authorize`) → token exchange (`POST /oauth/token`) → `POST /mcp` (`tools/list` mengembalikan tepat `22` tools & `get_my_mcp_context` sukses) → refresh token & revoke (`POST /oauth/revoke` langsung memblokir `/mcp` dengan `401`).
 5. **RBAC & Validation Negative Cases:** Akun dengan `mcp.access = DENIED` ditolak `403` / `access_denied`; `redirect_uri` tidak valid atau PKCE `code_verifier` salah ditolak `400`; token invalid/revoked ditolak `401` dengan `WWW-Authenticate` ber-origin `https://erp.mobcommlab.my.id`.
+
+---
+
+## Deployment & Live Verification Summary (VM 112)
+- **Deploy Produksi (`192.168.10.124`, `/home/mobcomm/mobcomm-web`, commit `da62a1c`):**
+  - `git pull origin main` fast-forward ke `da62a1c`, env aktif `.env` dilengkapi `PUBLIC_APP_URL=https://erp.mobcommlab.my.id`.
+  - `erp-mobcomm-api` dibangun ulang dan berstatus `healthy`; `nginx -t` valid dan `erp-mobcomm-nginx` di-restart.
+  - Container tunnel lama `erp-mobcomm-quick-tunnel` dan `erp-mobcomm-cloudflared` dihapus (`sudo docker rm -f`), menyisakan `erp-mobcomm-api`, `erp-mobcomm-erp`, `erp-mobcomm-nginx`, dan `erp-mobcomm-postgres` serta `cloudflared.service` (`active`).
+- **Verifikasi Endpoint Publik Live (`https://erp.mobcommlab.my.id`):**
+  - `GET /health` → `200 OK` (`{"status":"ok","db":"connected"}`) dengan security header tunggal (`x-content-type-options: nosniff`, `x-frame-options: DENY`, `referrer-policy: strict-origin-when-cross-origin`).
+  - `GET /.well-known/oauth-protected-resource` → `200 OK` (`resource: "https://erp.mobcommlab.my.id/mcp"`), security header tunggal (duplikasi sebelumnya teratasi).
+  - `GET /.well-known/oauth-authorization-server` → `200 OK` (`issuer: "https://erp.mobcommlab.my.id"`), security header tunggal.
+  - `GET /mcp` (tanpa token) → `401 Unauthorized` + `www-authenticate: Bearer resource_metadata="https://erp.mobcommlab.my.id/.well-known/oauth-protected-resource"`.
+  - `HEAD /login` → `200 OK` (`x-frame-options: SAMEORIGIN`).
+- **Sesi OAuth Aktif di DB Produksi (perlu dicabut/disambung ulang oleh user bila berasal dari domain lama):**
+  - `ChatGPT` (`id: cd0815a6-def9-4157-9cce-ba68f226859d`, dibuat `2026-12-01 06:25:11+00`)
+  - `Google` (`id: c14e0f39-e041-4c55-9280-44eeade45605`, dibuat `2026-11-30 18:57:39+00`)
+- **Sisa Langkah Sisi User:** Uji visual `/profil` (tab `Koneksi MCP`) & `/settings` di `https://erp.mobcommlab.my.id`, cabut token OAuth lama bila perlu, dan sambungkan ulang konektor AI (Gemini/ChatGPT/Claude/Antigravity) ke `https://erp.mobcommlab.my.id/mcp`.

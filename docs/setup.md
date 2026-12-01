@@ -1,6 +1,6 @@
 # Local Setup & Verification — ERP Mobcomm
 
-**Updated:** 2026-11-30
+**Updated:** 2026-12-01
 
 ## 1. Prerequisites
 - Node.js >= 22 LTS (`node -v`)
@@ -43,3 +43,4 @@ npm run test:e2e
    ```bash
    docker compose -f docker-compose.prod.yml exec api node apps/api/dist/db/seed.js
    ```
+4. Untuk detail topologi, konfigurasi DNS `erp.mobcommlab.my.id`, operasional `cloudflared.service` di VM `112`, dan panduan troubleshooting tunnel, lihat [docs/cloudflare-tunnel-dns.md](./cloudflare-tunnel-dns.md).

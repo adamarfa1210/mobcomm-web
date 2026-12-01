@@ -7,7 +7,7 @@
 
 ## 1. Status Progress Keseluruhan
 
-Seluruh tahapan **Milestone 6 (`M6a`–`M6j`)** dan **Milestone 7 (`M7a`–`M7e`)** — serta sinkronisasi **`M8`** pada read tools MCP — telah selesai dan ter-deploy ke **VM `112 (Website)`**. Untuk migrasi domain tetap **`https://erp.mobcommlab.my.id`**, **`M9a`–`M9c`** telah selesai dan teruji E2E lokal, sementara **`M9d`** (deploy VM `112`, cleanup tunnel/token lama, dan reconnect live konektor AI) siap dieksekusi di VM `112`.
+Seluruh tahapan **Milestone 6 (`M6a`–`M6j`)** dan **Milestone 7 (`M7a`–`M7e`)** — serta sinkronisasi **`M8`** pada read tools MCP — telah selesai dan ter-deploy ke **VM `112 (Website)`**. Untuk migrasi domain tetap **`https://erp.mobcommlab.my.id`**, **`M9a`–`M9c`** telah selesai dan teruji E2E lokal, serta deployment server pada **`M9d`** (commit `da62a1c`) telah terpasang dan terverifikasi live di **VM `112`**, menyisakan langkah pencabutan token OAuth lama & reconnect konektor AI oleh user.
 
 | Tahap | Cakupan | Status | Bukti Verifikasi |
 | :--- | :--- | :--- | :--- |
@@ -17,7 +17,7 @@ Seluruh tahapan **Milestone 6 (`M6a`–`M6j`)** dan **Milestone 7 (`M7a`–`M7e`
 | **`M6h`–`M6j`** | Dual-Mode **OAuth 2.1** (PKCE `S256` + DCR), consent UI `/oauth/authorize`, `/oauth/token` + `/oauth/revoke`, Nginx `/.well-known/oauth-*` + `/oauth/`, deploy VM `112` | `done` | E2E `M6h`–`M6i` + live Gemini Chrome sync (15 tools) & chat test |
 | **`M7a`–`M7e`** | Hardening transport `GET`/`HEAD` (`405 Allow: POST`), 7 atomic tools (`list_jabatan`, `list_proker_candidates`, `list_proker_divisions`, `list_proker_members`, `import_assistant_nims`, `create_proker_division`, `upsert_proker_member`) + optimasi batch (`nims[]`, `divisions[]`, `members[]`) | `done` | E2E `M7a`–`M7f` (`5/5`, total `46/46` `m0`–`m8`) + live Gemini Web batch QA (`3` divisi + `11` panitia dalam ~14 detik) |
 | **`M9a`–`M9c`** | Hardening `OAUTH_CSRF_COOKIE` (`Secure`), `PUBLIC_APP_URL` fallback + CORS normalization, deduplikasi header Nginx/Hono, sinkronisasi `docs/mcp-setup.md`, & Real-DB E2E `m9` | `done` | E2E `m9-mcp-domain-migration.e2e-spec.ts` + full gate (`lint`, `typecheck`, `build`, `test:e2e`) |
-| **`M9d`** | Deploy `M9` ke VM `112`, cleanup container tunnel lama (`erp-mobcomm-quick-tunnel`/`erp-mobcomm-cloudflared`), revoke token OAuth lama, & live QA reconnect AI ke `https://erp.mobcommlab.my.id/mcp` | `planned` | Menunggu eksekusi di VM `112` (lihat [09-domain-migration-erp-mobcommlab.md](./09-domain-migration-erp-mobcommlab.md)) |
+| **`M9d`** | Deploy `M9` ke VM `112`, cleanup container tunnel lama (`erp-mobcomm-quick-tunnel`/`erp-mobcomm-cloudflared`), verifikasi publik `https://erp.mobcommlab.my.id`, & reconnect AI oleh user | `in-progress` | VM `112` (`da62a1c`) & endpoint publik `https://erp.mobcommlab.my.id` terverifikasi; menunggu revoke token lama & reconnect konektor AI di browser user |
 
 ---
 

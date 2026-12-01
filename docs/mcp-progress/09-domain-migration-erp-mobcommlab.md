@@ -1,6 +1,6 @@
 # 09 — Migrasi Domain Produksi MCP ke `https://erp.mobcommlab.my.id` (`M9`)
 
-**Status:** `IN_PROGRESS` *(`M9a`–`M9c` selesai & teruji lokal; `M9d` siap dijalankan di VM `112`)*  
+**Status:** `IN_PROGRESS` *(`M9a`–`M9c` selesai & `M9d` ter-deploy di VM `112`; menunggu verifikasi reconnect konektor AI & browser QA oleh user)*  
 **Komponen:** `apps/api/src/routes/oauth.routes.ts`, `apps/api/src/routes/auth.routes.ts`, `apps/api/src/app.ts`, `nginx/default.conf`, `docker-compose.prod.yml`, `.env.prod.example`, `docs/mcp-setup.md`  
 **Referensi:** [docs/plan/m9-mcp-domain-migration.md](../plan/m9-mcp-domain-migration.md) · [docs/cloudflare-tunnel-dns.md](../cloudflare-tunnel-dns.md)
 
@@ -23,13 +23,11 @@ Sebelum perubahan kode `M9`, pemeriksaan langsung terhadap domain baru mengonfir
 
 ---
 
-## 3. Checklist Deploy & Migrasi Produksi di VM `112` (`M9d`)
-1. Tarik perubahan terbaru di `/home/mobcomm/mobcomm-web` dan pastikan `.env.prod` (atau `.env`) memiliki `PUBLIC_APP_URL=https://erp.mobcommlab.my.id`.
-2. Rebuild container `api` dan restart `nginx` agar `nginx/default.conf` terbaru dimuat bersih:
-   ```bash
-   sudo docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build api
-   sudo docker exec erp-mobcomm-nginx nginx -t
-   sudo docker compose -f docker-compose.prod.yml restart nginx
-   ```
-3. Hentikan/hapus container tunnel lama (`erp-mobcomm-quick-tunnel` / `erp-mobcomm-cloudflared`) agar hanya host `cloudflared.service` (`Platform-NearRT-RIC`) yang aktif.
-4. Cabut sesi OAuth lama (`*.trycloudflare.com`) lewat **Profil Saya → Koneksi MCP** (atau `/settings`) dan sambungkan ulang konektor AI ke `https://erp.mobcommlab.my.id/mcp`.
+## 3. Hasil Deploy Produksi di VM `112` & Langkah Akhir (`M9d`)
+1. **Sudah Dijalankan & Terverifikasi Live (commit `da62a1c`):**
+   - `/home/mobcomm/mobcomm-web` di VM `112` diperbarui ke `da62a1c`, `PUBLIC_APP_URL=https://erp.mobcommlab.my.id` ditambahkan ke `.env`.
+   - `erp-mobcomm-api` di-rebuild (`healthy`), `nginx -t` sukses & `erp-mobcomm-nginx` di-restart.
+   - Container tunnel lama `erp-mobcomm-quick-tunnel` dan `erp-mobcomm-cloudflared` telah dihapus; `cloudflared.service` di host berstatus `active`.
+   - Verifikasi publik `https://erp.mobcommlab.my.id` (`/health`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `401 /mcp`, `/login`) lulus dengan security header tunggal (tanpa duplikasi).
+2. **Sisa Langkah di Sisi User:**
+   - Di DB produksi masih tercatat 2 token OAuth aktif dari sebelum migrasi (`ChatGPT` & `Google`). Cabut token lama lewat **Profil Saya → Koneksi MCP** (atau `/settings`) dan sambungkan ulang konektor AI ke `https://erp.mobcommlab.my.id/mcp`.
