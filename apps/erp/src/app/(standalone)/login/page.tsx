@@ -136,12 +136,12 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#ECEEF2] p-3 sm:p-6">
-      <div className="grid w-full max-w-[1160px] overflow-hidden rounded-[22px] bg-[#1E242B] p-2 shadow-2xl lg:min-h-[680px] lg:grid-cols-12">
+    <main className="flex min-h-dvh w-full bg-white lg:bg-[#1E242B] lg:p-2.5">
+      <div className="grid min-h-dvh w-full bg-white lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:gap-2 lg:bg-transparent">
         {/* Left Hero Panel */}
         <section
           aria-label="Informasi ERP Mobcomm"
-          className="relative hidden flex-col items-center justify-center overflow-hidden rounded-[16px] bg-[#0D1318] p-10 text-center lg:col-span-5 lg:flex"
+          className="relative hidden flex-col items-center justify-center overflow-hidden bg-[#0D1318] p-10 text-center lg:col-span-5 lg:flex lg:rounded-[16px]"
         >
           <div
             className="pointer-events-none absolute inset-0"
@@ -177,7 +177,7 @@ export default function LoginPage() {
         </section>
 
         {/* Right Form Panel */}
-        <section className="flex flex-col justify-between rounded-[16px] bg-white p-6 sm:p-9 lg:col-span-7">
+        <section className="flex min-h-dvh flex-col justify-between bg-white p-6 sm:p-9 lg:min-h-0 lg:col-span-7 lg:rounded-[16px]">
           {/* Top Brand Bar */}
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5">
@@ -214,7 +214,7 @@ export default function LoginPage() {
           </div>
 
           {/* Center Form */}
-          <div className="mx-auto my-10 w-full max-w-[360px]">
+          <div className="mx-auto my-auto w-full max-w-[360px] py-6">
             <div className="text-center">
               <h1 className="text-[22px] font-bold tracking-tight text-[#111827]">
                 Welcome back to Mobcomm!
