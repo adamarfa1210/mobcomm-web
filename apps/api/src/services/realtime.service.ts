@@ -70,7 +70,7 @@ export function resolveTopicsForPath(path: string): RealtimeTopic[] {
     return ['settings', 'profile', 'auth', 'assistants'];
   }
   if (path.startsWith('/api/settings')) {
-    return ['settings', 'auth', 'assistants'];
+    return ['settings', 'auth', 'assistants', 'dashboard'];
   }
   if (path.startsWith('/api/profile/mcp-tokens')) {
     return ['profile', 'settings', 'auth', 'assistants'];

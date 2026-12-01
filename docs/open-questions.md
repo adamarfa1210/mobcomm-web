@@ -1,9 +1,9 @@
 # Open Questions — ERP Mobcomm
 
-**Updated:** 2026-11-30
+**Updated:** 2026-12-01
 
 ## Open
-*(Belum ada pertanyaan terbuka; seluruh cakupan V1 dan penundaan Profile CMS & M6 telah disepakati.)*
+*(Belum ada pertanyaan terbuka; seluruh cakupan V1, `M6`–`M8`, serta penundaan Profile CMS ke `/coming-soon` telah disepakati dan diselesaikan.)*
 
 ## Resolved
 - [x] **OQ-018:** Penambahan Master Divisi Kepengurusan (`lab_divisions`), pengelompokan `jabatan_positions.category` (`INTI` / `KEPALA_DIVISI` / `STAFF_DIVISI`), pembaruan nama jabatan `Asisten Divisi` → `Staff Divisi`, serta kolom & filter `Divisi` di `/asisten` disetujui dan diimplementasikan (`ADR-018`).

@@ -13,6 +13,7 @@ import {
   taskStatusRequests,
 } from '../db/schema.js';
 import { requireAuth, type AuthenticatedContext } from '../middleware/auth.js';
+import { countAssistantsExcludingAdmin } from '../services/assistant-sort.js';
 import { GoogleCalendarService } from '../services/calendar.service.js';
 
 const MONTH_SHORT_ID = [
@@ -84,12 +85,8 @@ export function createDashboardRoutes(
       allAssistants.map((a) => [a.id, a.full_name ?? a.nim])
     );
 
-    const activeAssistantsCount = allAssistants.filter(
-      (a) => a.status === 'Aktif'
-    ).length;
-    const onboardingAssistantsCount = allAssistants.filter(
-      (a) => !a.profile_completed
-    ).length;
+    const { activeAssistantsCount, onboardingAssistantsCount } =
+      countAssistantsExcludingAdmin(allAssistants, allJabatan);
 
     const now = new Date();
     const cutoffDate = new Date(now);

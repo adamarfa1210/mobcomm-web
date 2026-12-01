@@ -47,6 +47,7 @@ export type StoredMediaResult = z.infer<typeof StoredMediaResultSchema>;
 
 export const JABATAN_RULE_KEYS = [
   'master.asisten',
+  'master.asisten_admin',
   'master.jabatan',
   'proker.manager',
   'kas.asisten',
@@ -152,6 +153,7 @@ export const CreateJabatanInputSchema = z.object({
   name: z.string().trim().min(2, 'Nama jabatan wajib diisi'),
   description: z.string().trim().optional().nullable(),
   category: JabatanCategorySchema.default('INTI'),
+  exclude_from_count: z.boolean().optional(),
 });
 export type CreateJabatanInput = z.infer<typeof CreateJabatanInputSchema>;
 
@@ -159,8 +161,16 @@ export const UpdateJabatanInputSchema = z.object({
   name: z.string().trim().min(2, 'Nama jabatan wajib diisi'),
   description: z.string().trim().optional().nullable(),
   category: JabatanCategorySchema.optional(),
+  exclude_from_count: z.boolean().optional(),
 });
 export type UpdateJabatanInput = z.infer<typeof UpdateJabatanInputSchema>;
+
+export const ReorderItemsInputSchema = z.object({
+  ordered_ids: z
+    .array(z.string().uuid('ID tidak valid'))
+    .min(1, 'Daftar urutan tidak boleh kosong'),
+});
+export type ReorderItemsInput = z.infer<typeof ReorderItemsInputSchema>;
 
 export const CreateDivisionInputSchema = z.object({
   name: z.string().trim().min(2, 'Nama divisi wajib diisi'),

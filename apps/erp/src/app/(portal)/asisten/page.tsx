@@ -3,6 +3,8 @@
 import type { JabatanCategory } from '@mobcomm/shared';
 import {
   Download,
+  Eye,
+  EyeOff,
   Pencil,
   Search,
   Trash2,
@@ -26,6 +28,8 @@ interface JabatanOption {
   id: string;
   name: string;
   category: JabatanCategory;
+  sort_order?: number;
+  exclude_from_count?: boolean;
 }
 
 interface DivisionOption {
@@ -61,12 +65,14 @@ const PAGE_SIZE = 8;
 export default function MasterAsistenPage() {
   const { permissions } = useAuth();
   const canCrud = permissions['master.asisten'] === 'CRUD';
+  const canViewAdmin = permissions['master.asisten_admin'] === 'ALLOWED';
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [jabatanFilter, setJabatanFilter] = useState('ALL');
   const [divisionFilter, setDivisionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [hideAdmin, setHideAdmin] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -102,15 +108,24 @@ export default function MasterAsistenPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  const isAdminHidden = !canViewAdmin || hideAdmin;
+
   const assistantsUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (debouncedSearch) params.set('search', debouncedSearch);
     if (jabatanFilter !== 'ALL') params.set('jabatan_id', jabatanFilter);
     if (divisionFilter !== 'ALL') params.set('division_id', divisionFilter);
     if (statusFilter !== 'ALL') params.set('status', statusFilter);
+    if (!isAdminHidden) params.set('include_admin', 'true');
     const qs = params.toString();
     return qs ? `/api/assistants?${qs}` : '/api/assistants';
-  }, [debouncedSearch, jabatanFilter, divisionFilter, statusFilter]);
+  }, [
+    debouncedSearch,
+    jabatanFilter,
+    divisionFilter,
+    statusFilter,
+    isAdminHidden,
+  ]);
 
   const {
     data: assistantsData,
@@ -145,6 +160,20 @@ export default function MasterAsistenPage() {
     () => jabatanData?.jabatan ?? [],
     [jabatanData]
   );
+  const filterJabatanList = useMemo(
+    () =>
+      isAdminHidden
+        ? jabatanList.filter((j) => !j.exclude_from_count)
+        : jabatanList,
+    [jabatanList, isAdminHidden]
+  );
+  const assignableJabatanList = useMemo(
+    () =>
+      canViewAdmin
+        ? jabatanList
+        : jabatanList.filter((j) => !j.exclude_from_count),
+    [jabatanList, canViewAdmin]
+  );
   const divisionList = useMemo(
     () => divisionsData?.divisions ?? [],
     [divisionsData]
@@ -160,15 +189,32 @@ export default function MasterAsistenPage() {
   );
 
   useEffect(() => {
-    if (jabatanList[0] && !defaultJabatanId) {
-      const staffDefault = jabatanList.find((j) => j.category === 'STAFF_DIVISI');
-      setDefaultJabatanId((staffDefault ?? jabatanList[0]).id);
+    if (assignableJabatanList[0] && !defaultJabatanId) {
+      const staffDefault = assignableJabatanList.find(
+        (j) => j.category === 'STAFF_DIVISI'
+      );
+      setDefaultJabatanId((staffDefault ?? assignableJabatanList[0]).id);
     }
-  }, [jabatanList, defaultJabatanId]);
+  }, [assignableJabatanList, defaultJabatanId]);
+
+  useEffect(() => {
+    if (
+      jabatanFilter !== 'ALL' &&
+      !filterJabatanList.some((j) => j.id === jabatanFilter)
+    ) {
+      setJabatanFilter('ALL');
+    }
+  }, [jabatanFilter, filterJabatanList]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, jabatanFilter, divisionFilter, statusFilter]);
+  }, [
+    debouncedSearch,
+    jabatanFilter,
+    divisionFilter,
+    statusFilter,
+    isAdminHidden,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(assistants.length / PAGE_SIZE));
   const paginatedAssistants = useMemo(() => {
@@ -384,7 +430,7 @@ export default function MasterAsistenPage() {
             onChange={(e) => setDefaultJabatanId(e.target.value)}
             className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
           >
-            {jabatanList.map((jab) => (
+            {assignableJabatanList.map((jab) => (
               <option key={jab.id} value={jab.id}>
                 {jab.name}
               </option>
@@ -474,7 +520,7 @@ export default function MasterAsistenPage() {
           className="h-9 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[13px] font-medium text-[#111827] focus:border-[#2563EB] focus:outline-none"
         >
           <option value="ALL">Semua Jabatan</option>
-          {jabatanList.map((jab) => (
+          {filterJabatanList.map((jab) => (
             <option key={jab.id} value={jab.id}>
               {jab.name}
             </option>
@@ -508,6 +554,26 @@ export default function MasterAsistenPage() {
           <option value="Alumni">Alumni</option>
           <option value="Onboarding">Onboarding</option>
         </select>
+
+        {canViewAdmin ? (
+          <button
+            type="button"
+            aria-pressed={hideAdmin}
+            onClick={() => setHideAdmin((prev) => !prev)}
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${
+              hideAdmin
+                ? 'border-[#1E242B] bg-[#1E242B] text-white hover:bg-[#111827]'
+                : 'border-[#D1D5DB] bg-white text-[#111827] hover:bg-[#F8F9FA]'
+            }`}
+          >
+            {hideAdmin ? (
+              <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+            ) : (
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+            )}
+            <span>Hide Admin</span>
+          </button>
+        ) : null}
       </div>
 
       <div className="rounded-xl border border-[#E5E7EB] bg-white">
@@ -791,11 +857,18 @@ export default function MasterAsistenPage() {
                 }}
                 className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
               >
-                {jabatanList.map((jab) => (
-                  <option key={jab.id} value={jab.id}>
-                    {jab.name}
-                  </option>
-                ))}
+                {jabatanList
+                  .filter(
+                    (jab) =>
+                      canViewAdmin ||
+                      !jab.exclude_from_count ||
+                      jab.id === selectedAssistant.jabatan_id
+                  )
+                  .map((jab) => (
+                    <option key={jab.id} value={jab.id}>
+                      {jab.name}
+                    </option>
+                  ))}
               </select>
             </div>
 

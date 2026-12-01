@@ -1,6 +1,6 @@
 # Roadmap — ERP Mobcomm
 
-**Updated:** 2026-11-30
+**Updated:** 2026-12-01
 
 ## UI/UX Wireframe & Feature Status (Pre-M0 Selesai)
 Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp-mobcomm-wireframe.figcraft) (page `desain frotnend`, standar `UI Kit V2 — NeoDB Cansaas`) **telah selesai** dengan **14 kolom** (`01`–`13` fitur ERP + `14` halaman *Fallback / Under Development*). Detail isi konten `02 · Dashboard Utama` dan `10 · Profile CMS` akan dikonfirmasi/difinalisasi kembali saat memasuki implementasi `M5` dan `M4d`.
@@ -36,6 +36,8 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M4` | Google Calendar, Berita & Profile CMS | [m4-calendar-berita-cms.md](./plan/m4-calendar-berita-cms.md) | `done` | `yes` |
 | `M5` | Dashboard Utama & Final Integration | [m5-dashboard-integration.md](./plan/m5-dashboard-integration.md) | `done` | `yes` |
 | `M6` | Official MCP Server & AI Connector (`/mcp` — Dual-Mode OAuth 2.1 + Bearer Token) | [m6-mcp-connector.md](./plan/m6-mcp-connector.md) | `done` | `yes` |
+| `M7` | Atomic MCP Tools: Import NIM, Divisi & Panitia Proker + Transport Stability | [m7-mcp-asisten-panitia.md](./plan/m7-mcp-asisten-panitia.md) | `done` | `yes` |
+| `M8` | Dynamic Sort Order Master Asisten (Jabatan & Divisi), Admin Label Exclusion & Hide Admin RBAC | [m8-asisten-sort-admin-visibility.md](./plan/m8-asisten-sort-admin-visibility.md) | `done` | `yes` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

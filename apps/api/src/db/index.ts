@@ -84,6 +84,8 @@ export async function applySchemaMigrations(
       name TEXT NOT NULL UNIQUE,
       description TEXT,
       category TEXT NOT NULL DEFAULT 'INTI',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      exclude_from_count BOOLEAN NOT NULL DEFAULT FALSE,
       is_system BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -92,6 +94,16 @@ export async function applySchemaMigrations(
   await dbInstance.execute(sql`
     ALTER TABLE jabatan_positions
     ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'INTI';
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE jabatan_positions
+    ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE jabatan_positions
+    ADD COLUMN IF NOT EXISTS exclude_from_count BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 
   await dbInstance.execute(sql`
@@ -114,12 +126,75 @@ export async function applySchemaMigrations(
   `);
 
   await dbInstance.execute(sql`
+    UPDATE jabatan_positions
+    SET exclude_from_count = TRUE
+    WHERE name = 'Admin'
+      AND NOT EXISTS (SELECT 1 FROM jabatan_positions WHERE exclude_from_count = TRUE);
+  `);
+
+  await dbInstance.execute(sql`
+    WITH ordered AS (
+      SELECT
+        id,
+        ROW_NUMBER() OVER (
+          ORDER BY
+            CASE name
+              WHEN 'Admin' THEN 1
+              WHEN 'Koordinator Lab' THEN 2
+              WHEN 'Wakil Koordinator' THEN 3
+              WHEN 'Sekretaris Lab' THEN 4
+              WHEN 'Bendahara Lab' THEN 5
+              WHEN 'Kepala Divisi' THEN 6
+              WHEN 'Staff Divisi' THEN 7
+              ELSE 100
+            END,
+            created_at ASC
+        ) AS rn
+      FROM jabatan_positions
+    )
+    UPDATE jabatan_positions jp
+    SET sort_order = ordered.rn
+    FROM ordered
+    WHERE jp.id = ordered.id
+      AND NOT EXISTS (SELECT 1 FROM jabatan_positions WHERE sort_order > 0);
+  `);
+
+  await dbInstance.execute(sql`
     CREATE TABLE IF NOT EXISTS lab_divisions (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       name TEXT NOT NULL UNIQUE,
       description TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE lab_divisions
+    ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
+  `);
+
+  await dbInstance.execute(sql`
+    WITH ordered_div AS (
+      SELECT
+        id,
+        ROW_NUMBER() OVER (
+          ORDER BY
+            CASE name
+              WHEN 'Riset & Teknologi' THEN 1
+              WHEN 'Praktikum' THEN 2
+              WHEN 'Media & Publikasi' THEN 3
+              ELSE 100
+            END,
+            created_at ASC
+        ) AS rn
+      FROM lab_divisions
+    )
+    UPDATE lab_divisions ld
+    SET sort_order = ordered_div.rn
+    FROM ordered_div
+    WHERE ld.id = ordered_div.id
+      AND NOT EXISTS (SELECT 1 FROM lab_divisions WHERE sort_order > 0);
   `);
 
   await dbInstance.execute(sql`
@@ -415,11 +490,25 @@ export async function applySchemaMigrations(
     FROM jabatan_positions
     ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
   `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'master.asisten_admin',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab') THEN 'ALLOWED'
+        ELSE 'DENIED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
 }
 
 export interface DefaultDivisionSeedItem {
   name: string;
   description: string;
+  sort_order: number;
 }
 
 export const DEFAULT_DIVISION_SEED: readonly DefaultDivisionSeedItem[] = [
@@ -427,16 +516,19 @@ export const DEFAULT_DIVISION_SEED: readonly DefaultDivisionSeedItem[] = [
     name: 'Riset & Teknologi',
     description:
       'Pengembangan riset 5G/6G, OpenRAN, SDR, dan inovasi teknologi laboratorium',
+    sort_order: 1,
   },
   {
     name: 'Praktikum',
     description:
       'Pengelolaan modul, jadwal, dan pelaksanaan praktikum sistem komunikasi',
+    sort_order: 2,
   },
   {
     name: 'Media & Publikasi',
     description:
       'Desain visual, dokumentasi kegiatan, media sosial, dan publikasi laboratorium',
+    sort_order: 3,
   },
 ];
 
@@ -444,6 +536,8 @@ export interface DefaultJabatanSeedItem {
   name: string;
   description: string;
   category: 'INTI' | 'KEPALA_DIVISI' | 'STAFF_DIVISI';
+  sort_order: number;
+  exclude_from_count: boolean;
   is_system: boolean;
   permissions: Record<string, string>;
 }
@@ -453,9 +547,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Admin',
     description: 'Administrator sistem dengan akses penuh pengaturan RBAC, master data, dan integrasi',
     category: 'INTI',
+    sort_order: 1,
+    exclude_from_count: true,
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
+      'master.asisten_admin': 'ALLOWED',
       'master.jabatan': 'CRUD',
       'proker.manager': 'ALLOWED',
       'kas.asisten': 'CRUD',
@@ -473,9 +570,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Koordinator Lab',
     description: 'Pimpinan tertinggi kepengurusan laboratorium dengan akses penuh sistem',
     category: 'INTI',
+    sort_order: 2,
+    exclude_from_count: false,
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
+      'master.asisten_admin': 'ALLOWED',
       'master.jabatan': 'CRUD',
       'proker.manager': 'ALLOWED',
       'kas.asisten': 'CRUD',
@@ -493,9 +593,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Wakil Koordinator',
     description: 'Wakil pimpinan laboratorium dan pengawas operasional proker',
     category: 'INTI',
+    sort_order: 3,
+    exclude_from_count: false,
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
+      'master.asisten_admin': 'DENIED',
       'master.jabatan': 'VIEW_ONLY',
       'proker.manager': 'ALLOWED',
       'kas.asisten': 'VIEW_ONLY',
@@ -513,9 +616,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Sekretaris Lab',
     description: 'Pengelola administrasi data asisten, agenda kalender, dan publikasi',
     category: 'INTI',
+    sort_order: 4,
+    exclude_from_count: false,
     is_system: true,
     permissions: {
       'master.asisten': 'CRUD',
+      'master.asisten_admin': 'DENIED',
       'master.jabatan': 'VIEW_ONLY',
       'proker.manager': 'ALLOWED',
       'kas.asisten': 'VIEW_ONLY',
@@ -533,9 +639,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Bendahara Lab',
     description: 'Pengelola kas asisten, transaksi keuangan, dan persetujuan pengajuan kas',
     category: 'INTI',
+    sort_order: 5,
+    exclude_from_count: false,
     is_system: true,
     permissions: {
       'master.asisten': 'VIEW_ONLY',
+      'master.asisten_admin': 'DENIED',
       'master.jabatan': 'HIDDEN',
       'proker.manager': 'DENIED',
       'kas.asisten': 'CRUD',
@@ -553,9 +662,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Kepala Divisi',
     description: 'Koordinator divisi riset/praktikum dan penyedia program kerja divisi',
     category: 'KEPALA_DIVISI',
+    sort_order: 6,
+    exclude_from_count: false,
     is_system: false,
     permissions: {
       'master.asisten': 'VIEW_ONLY',
+      'master.asisten_admin': 'DENIED',
       'master.jabatan': 'HIDDEN',
       'proker.manager': 'ALLOWED',
       'kas.asisten': 'HIDDEN',
@@ -573,9 +685,12 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
     name: 'Staff Divisi',
     description: 'Anggota aktif kepengurusan dan pelaksana kegiatan divisi laboratorium',
     category: 'STAFF_DIVISI',
+    sort_order: 7,
+    exclude_from_count: false,
     is_system: false,
     permissions: {
       'master.asisten': 'HIDDEN',
+      'master.asisten_admin': 'DENIED',
       'master.jabatan': 'HIDDEN',
       'proker.manager': 'DENIED',
       'kas.asisten': 'HIDDEN',
@@ -651,12 +766,19 @@ export async function seedDefaultRbacAndUsers(
     let divisionId: string;
     if (existingDiv[0]) {
       divisionId = existingDiv[0].id;
+      if (existingDiv[0].sort_order === 0) {
+        await dbInstance
+          .update(schema.labDivisions)
+          .set({ sort_order: divItem.sort_order })
+          .where(eq(schema.labDivisions.id, divisionId));
+      }
     } else {
       const [insertedDiv] = await dbInstance
         .insert(schema.labDivisions)
         .values({
           name: divItem.name,
           description: divItem.description,
+          sort_order: divItem.sort_order,
         })
         .returning();
       if (!insertedDiv) {
@@ -678,10 +800,17 @@ export async function seedDefaultRbacAndUsers(
     let jabatanId: string;
     if (existing[0]) {
       jabatanId = existing[0].id;
+      const updates: Partial<typeof schema.jabatanPositions.$inferInsert> = {};
       if (existing[0].category !== item.category) {
+        updates.category = item.category;
+      }
+      if (existing[0].sort_order === 0) {
+        updates.sort_order = item.sort_order;
+      }
+      if (Object.keys(updates).length > 0) {
         await dbInstance
           .update(schema.jabatanPositions)
-          .set({ category: item.category })
+          .set(updates)
           .where(eq(schema.jabatanPositions.id, jabatanId));
       }
     } else {
@@ -691,6 +820,8 @@ export async function seedDefaultRbacAndUsers(
           name: item.name,
           description: item.description,
           category: item.category,
+          sort_order: item.sort_order,
+          exclude_from_count: item.exclude_from_count,
           is_system: item.is_system,
         })
         .returning();

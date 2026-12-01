@@ -1,17 +1,25 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  BulkImportNimInputSchema,
   CreateFinanceRequestInputSchema,
   CreateProkerTaskInputSchema,
+  ProkerDivisionInputSchema,
   SubmitTaskProgressInputSchema,
   UpsertCalendarEventInputSchema,
+  UpsertProkerMemberInputSchema,
 } from '@mobcomm/shared';
+import bcrypt from 'bcryptjs';
 import { and, desc, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import {
+  assistants,
   financeTransactions,
+  jabatanPositions,
+  labDivisions,
   newsArticles,
   prokerDivisions,
+  prokerMembers,
   prokers,
   prokerTasks,
   taskStatusRequests,
@@ -492,6 +500,538 @@ export function registerMcpCreateTools(
       });
 
       return mcpToolSuccess({ article: created });
+    }
+  );
+
+  server.registerTool(
+    'import_assistant_nims',
+    {
+      description:
+        'Mengimport satu atau beberapa NIM asisten baru ke Master Asisten (status awal Aktif, password awal = NIM, profile_completed = false). Memerlukan izin master.asisten = CRUD.',
+      inputSchema: {
+        nims: z.array(z.string().trim().min(4)).min(1).max(100),
+        jabatan_id: z.string().uuid(),
+        division_id: z.string().uuid().optional().nullable(),
+      },
+    },
+    async ({ nims, jabatan_id, division_id }) => {
+      if (!hasJabatanAccess(actor, 'master.asisten', ['CRUD'])) {
+        return mcpToolError(
+          'FORBIDDEN',
+          `Jabatan (${actor.jabatan.name}) tidak memiliki izin mengimport data Master Asisten`,
+          403
+        );
+      }
+
+      const parsed = BulkImportNimInputSchema.safeParse({
+        nims,
+        jabatan_id,
+        division_id,
+      });
+      if (!parsed.success) {
+        return mcpToolError(
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Input import NIM tidak valid',
+          400
+        );
+      }
+
+      const [jabatanRow] = await db
+        .select()
+        .from(jabatanPositions)
+        .where(eq(jabatanPositions.id, parsed.data.jabatan_id));
+      if (!jabatanRow) {
+        return mcpToolError(
+          'INVALID_JABATAN',
+          'Jabatan default tidak ditemukan',
+          400
+        );
+      }
+
+      let resolvedDivisionId: string | null = null;
+      if (jabatanRow.category !== 'INTI' && parsed.data.division_id) {
+        const [divisionRow] = await db
+          .select()
+          .from(labDivisions)
+          .where(eq(labDivisions.id, parsed.data.division_id));
+        if (!divisionRow) {
+          return mcpToolError(
+            'INVALID_DIVISION',
+            'Divisi default tidak ditemukan',
+            400
+          );
+        }
+        resolvedDivisionId = divisionRow.id;
+      }
+
+      const uniqueNims = Array.from(
+        new Set(
+          parsed.data.nims
+            .map((n) => n.trim())
+            .filter((n) => n.length >= 4 && /^\d+$/.test(n))
+        )
+      );
+      if (uniqueNims.length === 0) {
+        return mcpToolError(
+          'VALIDATION_ERROR',
+          'Tidak ada NIM numerik valid untuk diimport',
+          400
+        );
+      }
+
+      const existingRows = await db
+        .select({ nim: assistants.nim })
+        .from(assistants);
+      const existingNimSet = new Set(existingRows.map((r) => r.nim));
+
+      const imported: Array<{
+        id: string;
+        nim: string;
+        jabatan_id: string;
+        division_id: string | null;
+      }> = [];
+      const skippedNims: string[] = [];
+
+      for (const nim of uniqueNims) {
+        if (existingNimSet.has(nim)) {
+          skippedNims.push(nim);
+          continue;
+        }
+
+        const passwordHash = await bcrypt.hash(nim, 10);
+        const [created] = await db
+          .insert(assistants)
+          .values({
+            nim,
+            password_hash: passwordHash,
+            jabatan_id: parsed.data.jabatan_id,
+            division_id: resolvedDivisionId,
+            status: 'Aktif',
+            profile_completed: false,
+          })
+          .returning();
+
+        if (created) {
+          imported.push({
+            id: created.id,
+            nim: created.nim,
+            jabatan_id: created.jabatan_id,
+            division_id: created.division_id ?? null,
+          });
+        }
+      }
+
+      await recordMcpMutation(db, realtimeBus, actor, {
+        entityType: 'assistant',
+        entityId: 'bulk-import',
+        action: 'IMPORT_NIM_BULK',
+        topics: imported.length > 0 ? ['assistants', 'dashboard'] : [],
+        details: {
+          jabatan_id: parsed.data.jabatan_id,
+          division_id: resolvedDivisionId,
+          imported_count: imported.length,
+          skipped_count: skippedNims.length,
+        },
+      });
+
+      return mcpToolSuccess({
+        imported_count: imported.length,
+        skipped_nims: skippedNims,
+        imported,
+      });
+    }
+  );
+
+  server.registerTool(
+    'create_proker_division',
+    {
+      description:
+        'Menambahkan satu atau beberapa divisi baru sekaligus pada Program Kerja (gunakan name untuk 1 divisi atau divisions[] untuk batch, tidak untuk proker PAUSED, DIBATALKAN, atau SELESAI). Memerlukan izin Role Proker proker.panitia = CRUD.',
+      inputSchema: {
+        proker_id: z.string().uuid(),
+        name: z.string().trim().min(2).optional(),
+        color: z.string().trim().min(4).optional(),
+        divisions: z
+          .array(
+            z.object({
+              name: z.string().trim().min(2),
+              color: z.string().trim().min(4).optional(),
+            })
+          )
+          .min(1)
+          .max(50)
+          .optional(),
+      },
+    },
+    async ({ proker_id, name, color, divisions }) => {
+      const [proker] = await db
+        .select()
+        .from(prokers)
+        .where(eq(prokers.id, proker_id));
+
+      if (!proker) {
+        return mcpToolError('NOT_FOUND', 'Program kerja tidak ditemukan', 404);
+      }
+
+      if (
+        proker.status === 'PAUSED' ||
+        proker.status === 'DIBATALKAN' ||
+        proker.status === 'SELESAI'
+      ) {
+        return mcpToolError(
+          'PROKER_LOCKED',
+          `Proker berstatus ${proker.status}; penambahan divisi tidak diizinkan`,
+          409
+        );
+      }
+
+      const access = await resolveProkerActorAccess(
+        db,
+        proker_id,
+        proker.lead_assistant_id,
+        actor
+      );
+      if (!access.canManagePanitia) {
+        return mcpToolError(
+          'FORBIDDEN',
+          'Role Proker Anda tidak memiliki izin mengelola divisi dan kepanitiaan proker',
+          403
+        );
+      }
+
+      const isBatch = Array.isArray(divisions);
+      const rawItems = isBatch
+        ? divisions
+        : name !== undefined
+          ? [{ name, color }]
+          : [];
+
+      if (rawItems.length === 0) {
+        return mcpToolError(
+          'VALIDATION_ERROR',
+          'Isi name untuk satu divisi atau divisions[] untuk batch divisi',
+          400
+        );
+      }
+
+      const validatedItems: Array<{ name: string; color: string }> = [];
+      for (const item of rawItems) {
+        const parsed = ProkerDivisionInputSchema.safeParse({
+          name: item.name,
+          color: item.color ?? '#2563EB',
+        });
+        if (!parsed.success) {
+          return mcpToolError(
+            'VALIDATION_ERROR',
+            parsed.error.issues[0]?.message ?? 'Input divisi proker tidak valid',
+            400
+          );
+        }
+        validatedItems.push(parsed.data);
+      }
+
+      const existingDivisions = await db
+        .select()
+        .from(prokerDivisions)
+        .where(eq(prokerDivisions.proker_id, proker_id));
+      const existingNames = new Set(
+        existingDivisions.map((d) => d.name.trim().toLowerCase())
+      );
+
+      if (!isBatch) {
+        const single = validatedItems[0]!;
+        if (existingNames.has(single.name.trim().toLowerCase())) {
+          return mcpToolError(
+            'DUPLICATE_DIVISION',
+            'Divisi dengan nama tersebut sudah terdaftar pada proker ini',
+            409
+          );
+        }
+        const [created] = await db
+          .insert(prokerDivisions)
+          .values({
+            proker_id,
+            name: single.name,
+            color: single.color,
+          })
+          .returning();
+
+        await recordMcpMutation(db, realtimeBus, actor, {
+          entityType: 'proker_division',
+          entityId: created?.id ?? proker_id,
+          action: 'CREATE_PROKER_DIVISION',
+          topics: ['prokers', 'dashboard'],
+          details: {
+            proker_id,
+            name: single.name,
+            color: single.color,
+          },
+        });
+
+        return mcpToolSuccess({ division: created });
+      }
+
+      const toInsert: Array<{ name: string; color: string }> = [];
+      const skippedDivisions: string[] = [];
+      for (const item of validatedItems) {
+        const key = item.name.trim().toLowerCase();
+        if (existingNames.has(key)) {
+          skippedDivisions.push(item.name);
+          continue;
+        }
+        existingNames.add(key);
+        toInsert.push(item);
+      }
+
+      const createdDivisions =
+        toInsert.length > 0
+          ? await db.transaction(async (tx) => {
+              const inserted = [];
+              for (const item of toInsert) {
+                const [row] = await tx
+                  .insert(prokerDivisions)
+                  .values({
+                    proker_id,
+                    name: item.name,
+                    color: item.color,
+                  })
+                  .returning();
+                if (row) inserted.push(row);
+              }
+              return inserted;
+            })
+          : [];
+
+      await recordMcpMutation(db, realtimeBus, actor, {
+        entityType: 'proker_division',
+        entityId: proker_id,
+        action: 'CREATE_PROKER_DIVISION',
+        topics: createdDivisions.length > 0 ? ['prokers', 'dashboard'] : [],
+        details: {
+          proker_id,
+          created_count: createdDivisions.length,
+          skipped_count: skippedDivisions.length,
+          names: createdDivisions.map((d) => d.name),
+        },
+      });
+
+      return mcpToolSuccess({
+        created_count: createdDivisions.length,
+        skipped_divisions: skippedDivisions,
+        created: createdDivisions,
+      });
+    }
+  );
+
+  const memberItemSchema = z.object({
+    assistant_id: z.string().uuid().optional(),
+    nim: z.string().trim().min(4).optional(),
+    proker_role: z
+      .enum(['Penanggung Jawab', 'Inti', 'Kepala Divisi', 'Staff Divisi'])
+      .nullable(),
+    proker_division_id: z.string().uuid().nullable().optional(),
+  });
+
+  server.registerTool(
+    'upsert_proker_member',
+    {
+      description:
+        'Menambahkan atau memperbarui Role Proker dan Divisi Proker secara idempoten untuk 1 panitia atau batch hingga 100 panitia sekaligus (gunakan members[] untuk batch agar hemat roundtrip di chat). Mendukung assistant_id atau nim. Memerlukan izin Role Proker proker.panitia = CRUD.',
+      inputSchema: {
+        proker_id: z.string().uuid(),
+        assistant_id: z.string().uuid().optional(),
+        nim: z.string().trim().min(4).optional(),
+        proker_role: z
+          .enum(['Penanggung Jawab', 'Inti', 'Kepala Divisi', 'Staff Divisi'])
+          .nullable()
+          .optional(),
+        proker_division_id: z.string().uuid().nullable().optional(),
+        members: z.array(memberItemSchema).min(1).max(100).optional(),
+      },
+    },
+    async ({
+      proker_id,
+      assistant_id,
+      nim,
+      proker_role,
+      proker_division_id,
+      members,
+    }) => {
+      const [proker] = await db
+        .select()
+        .from(prokers)
+        .where(eq(prokers.id, proker_id));
+
+      if (!proker) {
+        return mcpToolError('NOT_FOUND', 'Program kerja tidak ditemukan', 404);
+      }
+
+      if (
+        proker.status === 'PAUSED' ||
+        proker.status === 'DIBATALKAN' ||
+        proker.status === 'SELESAI'
+      ) {
+        return mcpToolError(
+          'PROKER_LOCKED',
+          `Proker berstatus ${proker.status}; kepanitiaan tidak dapat diubah`,
+          409
+        );
+      }
+
+      const access = await resolveProkerActorAccess(
+        db,
+        proker_id,
+        proker.lead_assistant_id,
+        actor
+      );
+      if (!access.canManagePanitia) {
+        return mcpToolError(
+          'FORBIDDEN',
+          'Role Proker Anda tidak memiliki izin mengelola kepanitiaan proker',
+          403
+        );
+      }
+
+      const isBatch = Array.isArray(members);
+      const rawItems = isBatch
+        ? members
+        : proker_role !== undefined
+          ? [{ assistant_id, nim, proker_role, proker_division_id }]
+          : [];
+
+      if (rawItems.length === 0) {
+        return mcpToolError(
+          'VALIDATION_ERROR',
+          'Isi (assistant_id/nim + proker_role) untuk 1 panitia atau members[] untuk batch panitia',
+          400
+        );
+      }
+
+      const [allAssistants, prokerDivs] = await Promise.all([
+        db.select({ id: assistants.id, nim: assistants.nim }).from(assistants),
+        db
+          .select({ id: prokerDivisions.id })
+          .from(prokerDivisions)
+          .where(eq(prokerDivisions.proker_id, proker_id)),
+      ]);
+      const assistantById = new Map(allAssistants.map((a) => [a.id, a]));
+      const assistantByNim = new Map(allAssistants.map((a) => [a.nim, a]));
+      const validDivisionIds = new Set(prokerDivs.map((d) => d.id));
+
+      const resolvedOps: Array<{
+        assistant_id: string;
+        proker_role:
+          | 'Penanggung Jawab'
+          | 'Inti'
+          | 'Kepala Divisi'
+          | 'Staff Divisi'
+          | null;
+        proker_division_id: string | null;
+      }> = [];
+
+      for (const item of rawItems) {
+        let resolvedAssistantId = item.assistant_id;
+        if (!resolvedAssistantId && item.nim) {
+          resolvedAssistantId = assistantByNim.get(item.nim.trim())?.id;
+        }
+        if (!resolvedAssistantId || !assistantById.has(resolvedAssistantId)) {
+          return mcpToolError(
+            'NOT_FOUND',
+            `Asisten tidak ditemukan (${item.nim ?? item.assistant_id ?? 'kosong'})`,
+            404
+          );
+        }
+
+        const parsed = UpsertProkerMemberInputSchema.safeParse({
+          assistant_id: resolvedAssistantId,
+          proker_role: item.proker_role,
+          proker_division_id: item.proker_division_id,
+        });
+        if (!parsed.success) {
+          return mcpToolError(
+            'VALIDATION_ERROR',
+            parsed.error.issues[0]?.message ??
+              'Input kepanitiaan proker tidak valid',
+            400
+          );
+        }
+
+        if (
+          parsed.data.assistant_id === proker.lead_assistant_id &&
+          parsed.data.proker_role !== 'Penanggung Jawab'
+        ) {
+          return mcpToolError(
+            'CANNOT_MODIFY_LEAD',
+            'Role Ketua Pelaksana tidak dapat diubah menjadi selain Penanggung Jawab',
+            409
+          );
+        }
+
+        const normalizedDivisionId =
+          parsed.data.proker_role === 'Kepala Divisi' ||
+          parsed.data.proker_role === 'Staff Divisi'
+            ? (parsed.data.proker_division_id ?? null)
+            : null;
+
+        if (normalizedDivisionId && !validDivisionIds.has(normalizedDivisionId)) {
+          return mcpToolError(
+            'INVALID_DIVISION',
+            'Divisi proker tidak ditemukan pada proker ini',
+            400
+          );
+        }
+
+        resolvedOps.push({
+          assistant_id: parsed.data.assistant_id,
+          proker_role: parsed.data.proker_role,
+          proker_division_id: normalizedDivisionId,
+        });
+      }
+
+      const upsertedRows = await db.transaction(async (tx) => {
+        const rows = [];
+        for (const op of resolvedOps) {
+          const [upserted] = await tx
+            .insert(prokerMembers)
+            .values({
+              proker_id,
+              assistant_id: op.assistant_id,
+              proker_role: op.proker_role,
+              proker_division_id: op.proker_division_id,
+            })
+            .onConflictDoUpdate({
+              target: [prokerMembers.proker_id, prokerMembers.assistant_id],
+              set: {
+                proker_role: op.proker_role,
+                proker_division_id: op.proker_division_id,
+              },
+            })
+            .returning();
+          if (upserted) rows.push(upserted);
+        }
+        return rows;
+      });
+
+      await recordMcpMutation(db, realtimeBus, actor, {
+        entityType: 'proker_member',
+        entityId: isBatch ? proker_id : (upsertedRows[0]?.id ?? proker_id),
+        action: 'UPSERT_PROKER_MEMBER',
+        topics: ['prokers', 'dashboard'],
+        details: isBatch
+          ? { proker_id, upserted_count: upsertedRows.length }
+          : {
+              proker_id,
+              assistant_id: resolvedOps[0]!.assistant_id,
+              proker_role: resolvedOps[0]!.proker_role,
+              proker_division_id: resolvedOps[0]!.proker_division_id,
+            },
+      });
+
+      return mcpToolSuccess(
+        isBatch
+          ? { upserted_count: upsertedRows.length, members: upsertedRows }
+          : { member: upsertedRows[0] }
+      );
     }
   );
 }

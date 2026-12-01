@@ -27,6 +27,8 @@ export const jabatanPositions = pgTable('jabatan_positions', {
   name: text('name').notNull().unique(),
   description: text('description'),
   category: text('category').default('INTI').notNull(),
+  sort_order: integer('sort_order').default(0).notNull(),
+  exclude_from_count: boolean('exclude_from_count').default(false).notNull(),
   is_system: boolean('is_system').default(false).notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -37,6 +39,7 @@ export const labDivisions = pgTable('lab_divisions', {
   id: uuid('id').defaultRandom().primaryKey(),
   name: text('name').notNull().unique(),
   description: text('description'),
+  sort_order: integer('sort_order').default(0).notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

@@ -69,17 +69,17 @@ Sistem memisahkan pengaturan hak akses berdasarkan konteks modul melalui `/setti
 - **Berita (`/berita` & `/berita/kelola`):** Artikel berita dengan target `INTERNAL` | `PUBLIC` | `BOTH`, filter teks underline (`Semua | Featured | Internal | Publik`), modal baca artikel (`15X`), serta editor `/berita/kelola` (`13` + modal 2-tab `15Y-A/B` Konten & Publikasi/Prioritas + `15Z` Konfirmasi Hapus).
 - **Profile CMS (`/cms` — *Deferred*):** Editor konten Web Profil Publik Lab + *Image Cropper* `.webp` 16:9 (`15F-Crop`) + webhook revalidasi ke frontend profil. *(Catatan status V1: rute frontend `/cms` saat ini diarahkan ke `/coming-soon` sesuai `ADR-015`, sementara endpoint backend `/api/cms` tetap tersedia.)*
 
-### §2.6 Official MCP Server & AI Connector (`/mcp` — `M6`)
-- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` sebagai *Custom Connector* agar asisten dapat terhubung lewat **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity** sesuai hak akses akun ERP masing-masing (`ADR-019`, `ADR-020`).
-- **Transport:** Mendukung **Remote Streamable HTTP (`/mcp`)** di server VPS (melalui proxy Nginx `/mcp` tanpa buffering) dan **Local `stdio`** wrapper (`apps/mcp`).
+### §2.6 Official MCP Server & AI Connector (`/mcp` — `M6` & `M7`)
+- Menyediakan **Official MCP Server** berbasis `@modelcontextprotocol/sdk` sebagai *Custom Connector* agar asisten dapat terhubung lewat **Gemini, ChatGPT (GPT), Claude, Codex, dan Antigravity** sesuai hak akses akun ERP masing-masing (`ADR-019`, `ADR-020`, `ADR-021`).
+- **Transport:** Mendukung **Remote Streamable HTTP (`POST /mcp` stateless, `405 Allow: POST` untuk `GET`/`HEAD`)** di server VPS (melalui proxy Nginx `/mcp` tanpa buffering) dan **Local `stdio`** wrapper (`apps/mcp`).
 - **Keamanan, Dual-Mode Auth Per-Akun & Audit:**
   - **Mode 1 — Standard OAuth 2.1 (PKCE `S256` + Dynamic Client Registration):** Discovery metadata (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), `POST /oauth/register`, consent login NIM/session (`/oauth/authorize`), dan `/oauth/token` + `/oauth/revoke` untuk **Gemini, ChatGPT Web, dan Claude Web Connectors**.
   - **Mode 2 — Personal Bearer Token:** Asisten dengan jabatan berizin `mcp.access = ALLOWED` membuat dan mencabut token pribadinya di **Profil Saya (`/profil`)** tab `Koneksi MCP` untuk **Antigravity, Codex, Claude Desktop, dan `stdio` wrapper**.
   - Admin mengatur aturan `mcp.access` serta memantau/memaksa revoke seluruh token (baik `personal` maupun `oauth`) di `/settings` (`07-F2` & `15AF`).
-  - Setiap request tool dievaluasi *real-time* terhadap `assistants.status === 'Aktif'`, `mcp.access === 'ALLOWED'`, `jabatan_permissions`, dan `proker_role_permissions`, mencatat `audit_logs`, dan memublikasikan topik invalidasi ke `RealtimeEventBus`.
-- **Scope Tools (`Read + Create Draft/Request` — tanpa Delete & ACC/Approve):**
-  - **Read:** `get_dashboard_summary`, `list_assistants`, `list_lab_divisions`, `list_prokers`, `get_proker_tasks`, `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
-  - **Create (mengikuti RBAC `/settings`):** `create_proker_task`, `submit_task_progress`, `create_finance_request`, `create_calendar_event`, `create_news_draft`.
+  - Setiap request tool dievaluasi *real-time* terhadap `assistants.status === 'Aktif'`, `mcp.access === 'ALLOWED'`, `jabatan_permissions`, dan `proker_role_permissions`, mencatat `audit_logs` (`last_used_at` dicatat pada `POST /mcp`), dan memublikasikan topik invalidasi ke `RealtimeEventBus`.
+- **Scope Tools (22 Atomic Tools — Tanpa Delete & ACC/Approve):**
+  - **Read (14 tools: 1 konteks + 13 read):** `get_my_mcp_context`, `get_dashboard_summary`, `list_assistants` (mendukung `sort_order` dinamis & `master.asisten_admin` `ADR-022`), `list_jabatan`, `list_lab_divisions`, `list_prokers`, `list_proker_candidates` (mendukung `search` & `nims[]` + `missing_nims`), `list_proker_divisions`, `list_proker_members`, `get_proker_tasks`, `list_finance_summary`, `list_finance_transactions`, `list_calendar_events`, `list_news`.
+  - **Write Non-Destruktif (8 tools, mengikuti RBAC `/settings`):** `import_assistant_nims` (`1..100` NIM baru, idempoten), `create_proker_division` (satuan atau batch `divisions[]` `1..50`), `upsert_proker_member` (satuan atau batch `members[]` `1..100` dengan `assistant_id`/`nim`), `create_proker_task`, `submit_task_progress`, `create_finance_request`, `create_calendar_event`, `create_news_draft`.
 
 ### §2.7 Halaman Fallback Fitur Dalam Pengembangan (`/coming-soon`)
 - Rute *standalone* **tanpa Sidebar dan tanpa Navbar** (`(standalone)` route group, sesuai Wireframe Kolom `14` / Frame `16`) menampilkan pesan *"Fitur Masih Dalam Pengembangan"* beserta tombol `Kembali` dan `← Kembali ke Dashboard`.

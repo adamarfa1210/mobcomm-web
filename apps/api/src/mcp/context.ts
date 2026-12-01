@@ -42,7 +42,8 @@ export type ResolveMcpActorResult =
 
 export async function resolveMcpActor(
   db: AppDatabase,
-  rawToken: string | null
+  rawToken: string | null,
+  options: { recordUsage?: boolean } = {}
 ): Promise<ResolveMcpActorResult> {
   if (!rawToken) {
     return {
@@ -138,10 +139,12 @@ export async function resolveMcpActor(
     prokerRolePermsMap.set(row.proker_role, roleMap);
   }
 
-  await db
-    .update(agentTokens)
-    .set({ last_used_at: new Date() })
-    .where(eq(agentTokens.id, match.token.id));
+  if (options.recordUsage ?? true) {
+    await db
+      .update(agentTokens)
+      .set({ last_used_at: new Date() })
+      .where(eq(agentTokens.id, match.token.id));
+  }
 
   return {
     ok: true,
@@ -218,8 +221,10 @@ export async function resolveProkerActorAccess(
     : (member?.proker_role ?? null);
   const roleKey = mapDisplayRoleToProkerRoleKey(effectiveDisplayRole);
   const rolePerms = roleKey ? actor.prokerRolePermissions.get(roleKey) : null;
+  const panitiaAccess = rolePerms?.['proker.panitia'] ?? null;
   const kanbanAccess = rolePerms?.['proker.kanban'] ?? null;
 
+  const canManagePanitia = panitiaAccess === 'CRUD';
   const canCreateTask =
     kanbanAccess === 'CREATE_AND_APPROVE' ||
     kanbanAccess === 'MANAGE_DIVISION_TASKS';
@@ -234,7 +239,9 @@ export async function resolveProkerActorAccess(
     member,
     effectiveDisplayRole,
     roleKey,
+    panitiaAccess,
     kanbanAccess,
+    canManagePanitia,
     canCreateTask,
     canHideOrDeleteTask,
     canViewAllDivisions,

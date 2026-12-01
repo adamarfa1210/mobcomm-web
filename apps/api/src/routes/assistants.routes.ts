@@ -18,6 +18,7 @@ import {
   type AuthenticatedContext,
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
+import { sortAssistantsByHierarchy } from '../services/assistant-sort.js';
 import { AuditLogService } from '../services/audit.service.js';
 
 export function createAssistantsRoutes(
@@ -32,10 +33,15 @@ export function createAssistantsRoutes(
     '/',
     requireJabatanPermission('master.asisten', ['CRUD', 'VIEW_ONLY']),
     async (c) => {
+      const auth = c.get('auth');
       const search = (c.req.query('search') ?? '').trim().toLowerCase();
       const jabatanId = (c.req.query('jabatan_id') ?? '').trim();
       const divisionId = (c.req.query('division_id') ?? '').trim();
       const statusFilter = (c.req.query('status') ?? '').trim();
+      const canViewAdmin = auth.permissions['master.asisten_admin'] === 'ALLOWED';
+      const includeAdmin =
+        (c.req.query('include_admin') ?? '').trim().toLowerCase() === 'true';
+      const showAdmin = canViewAdmin && includeAdmin;
 
       const rows = await db
         .select({
@@ -73,17 +79,23 @@ export function createAssistantsRoutes(
             id: jabatan.id,
             name: jabatan.name,
             category: jabatan.category,
+            sort_order: jabatan.sort_order,
+            exclude_from_count: jabatan.exclude_from_count,
           },
           division_id: division?.id ?? null,
           division: division
             ? {
                 id: division.id,
                 name: division.name,
+                sort_order: division.sort_order,
               }
             : null,
           created_at: assistant.created_at,
         }))
         .filter((item) => {
+          if (!showAdmin && item.jabatan.exclude_from_count) {
+            return false;
+          }
           if (jabatanId && jabatanId !== 'ALL' && item.jabatan_id !== jabatanId) {
             return false;
           }
@@ -118,7 +130,9 @@ export function createAssistantsRoutes(
           return true;
         });
 
-      return c.json({ assistants: filtered }, 200);
+      const sorted = sortAssistantsByHierarchy(filtered);
+
+      return c.json({ assistants: sorted }, 200);
     }
   );
 

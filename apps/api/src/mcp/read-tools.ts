@@ -15,6 +15,10 @@ import {
   taskStatusRequests,
 } from '../db/schema.js';
 import {
+  countAssistantsExcludingAdmin,
+  sortAssistantsByHierarchy,
+} from '../services/assistant-sort.js';
+import {
   hasJabatanAccess,
   mcpToolError,
   mcpToolSuccess,
@@ -122,15 +126,16 @@ export function registerMcpReadTools(
         (r) => r.approval_status === 'PENDING' && runningTaskIds.has(r.task_id)
       ).length;
 
+      const {
+        activeAssistantsCount,
+        onboardingAssistantsCount,
+      } = countAssistantsExcludingAdmin(allAssistants, allJabatan);
+
       return mcpToolSuccess({
         range,
         kpis: {
-          active_assistants_count: allAssistants.filter(
-            (a) => a.status === 'Aktif'
-          ).length,
-          onboarding_assistants_count: allAssistants.filter(
-            (a) => !a.profile_completed
-          ).length,
+          active_assistants_count: activeAssistantsCount,
+          onboarding_assistants_count: onboardingAssistantsCount,
           jabatan_count: allJabatan.length,
           active_prokers_count: runningProkers.length,
           approved_cash_balance: canViewFinance ? approvedCashBalance : null,
@@ -193,9 +198,10 @@ export function registerMcpReadTools(
         status: z
           .enum(['ALL', 'Aktif', 'Non-Aktif', 'Alumni', 'Onboarding'])
           .optional(),
+        include_admin: z.boolean().optional(),
       },
     },
-    async ({ search, jabatan_id, division_id, status }) => {
+    async ({ search, jabatan_id, division_id, status, include_admin }) => {
       if (!hasJabatanAccess(actor, 'master.asisten', ['CRUD', 'VIEW_ONLY'])) {
         return mcpToolError(
           'FORBIDDEN',
@@ -203,6 +209,11 @@ export function registerMcpReadTools(
           403
         );
       }
+
+      const canViewAdmin = hasJabatanAccess(actor, 'master.asisten_admin', [
+        'ALLOWED',
+      ]);
+      const showAdmin = canViewAdmin && include_admin === true;
 
       const rows = await db
         .select({
@@ -235,12 +246,19 @@ export function registerMcpReadTools(
             id: jabatan.id,
             name: jabatan.name,
             category: jabatan.category,
+            sort_order: jabatan.sort_order,
+            exclude_from_count: jabatan.exclude_from_count,
           },
           division: division
-            ? { id: division.id, name: division.name }
+            ? {
+                id: division.id,
+                name: division.name,
+                sort_order: division.sort_order,
+              }
             : null,
         }))
         .filter((item) => {
+          if (!showAdmin && item.jabatan.exclude_from_count) return false;
           if (jabatan_id && item.jabatan.id !== jabatan_id) return false;
           if (division_id && division_id !== 'ALL') {
             if (division_id === 'NONE') {
@@ -271,7 +289,9 @@ export function registerMcpReadTools(
           return true;
         });
 
-      return mcpToolSuccess({ assistants: filtered });
+      const sorted = sortAssistantsByHierarchy(filtered);
+
+      return mcpToolSuccess({ assistants: sorted });
     }
   );
 
@@ -285,7 +305,7 @@ export function registerMcpReadTools(
       const divisions = await db
         .select()
         .from(labDivisions)
-        .orderBy(asc(labDivisions.name));
+        .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
       return mcpToolSuccess({ divisions });
     }
   );
@@ -618,6 +638,283 @@ export function registerMcpReadTools(
         }));
 
       return mcpToolSuccess({ articles: filtered });
+    }
+  );
+
+  server.registerTool(
+    'list_jabatan',
+    {
+      description:
+        'Mengambil daftar Master Jabatan kepengurusan laboratorium (id, name, category, is_system).',
+      inputSchema: {
+        category: z.enum(['INTI', 'KEPALA_DIVISI', 'STAFF_DIVISI']).optional(),
+      },
+    },
+    async ({ category }) => {
+      const rows = await db
+        .select()
+        .from(jabatanPositions)
+        .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
+
+      const filtered = category
+        ? rows.filter((row) => row.category === category)
+        : rows;
+
+      return mcpToolSuccess({
+        jabatans: filtered.map((row) => ({
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          category: row.category,
+          sort_order: row.sort_order,
+          exclude_from_count: row.exclude_from_count,
+          is_system: row.is_system,
+        })),
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_proker_candidates',
+    {
+      description:
+        'Mengambil daftar kandidat asisten berstatus Aktif untuk kepanitiaan Program Kerja. Mendukung filter search atau daftar nims[] untuk pengecekan cepat NIM terdaftar vs belum terdaftar. Memerlukan izin proker.manager, master.asisten, atau peran Penanggung Jawab/Inti di salah satu proker.',
+      inputSchema: {
+        search: z.string().trim().optional(),
+        nims: z.array(z.string().trim().min(1)).max(100).optional(),
+      },
+    },
+    async ({ search, nims }) => {
+      let allowed =
+        hasJabatanAccess(actor, 'proker.manager', ['ALLOWED']) ||
+        hasJabatanAccess(actor, 'master.asisten', ['CRUD', 'VIEW_ONLY']);
+
+      if (!allowed) {
+        for (const membership of actor.prokerMemberships.values()) {
+          if (
+            membership.proker_role === 'Penanggung Jawab' ||
+            membership.proker_role === 'Inti'
+          ) {
+            allowed = true;
+            break;
+          }
+        }
+      }
+
+      if (!allowed) {
+        const leadMatch = await db
+          .select({ id: prokers.id })
+          .from(prokers)
+          .where(eq(prokers.lead_assistant_id, actor.assistant.id));
+        allowed = leadMatch.length > 0;
+      }
+
+      if (!allowed) {
+        return mcpToolError(
+          'FORBIDDEN',
+          'Tidak memiliki izin melihat daftar kandidat panitia program kerja',
+          403
+        );
+      }
+
+      const rows = await db
+        .select({
+          assistant: assistants,
+          jabatan: jabatanPositions,
+          division: labDivisions,
+        })
+        .from(assistants)
+        .innerJoin(
+          jabatanPositions,
+          eq(assistants.jabatan_id, jabatanPositions.id)
+        )
+        .leftJoin(labDivisions, eq(assistants.division_id, labDivisions.id))
+        .where(eq(assistants.status, 'Aktif'))
+        .orderBy(asc(assistants.nim));
+
+      const requestedNims = nims
+        ? Array.from(new Set(nims.map((n) => n.trim()).filter(Boolean)))
+        : null;
+      const requestedNimSet = requestedNims ? new Set(requestedNims) : null;
+      const searchLower = (search ?? '').trim().toLowerCase();
+
+      const candidates = rows
+        .map(({ assistant, jabatan, division }) => ({
+          id: assistant.id,
+          nim: assistant.nim,
+          full_name: assistant.full_name,
+          nickname: assistant.nickname,
+          profile_completed: assistant.profile_completed,
+          jabatan: {
+            id: jabatan.id,
+            name: jabatan.name,
+            category: jabatan.category,
+          },
+          division: division
+            ? { id: division.id, name: division.name }
+            : null,
+        }))
+        .filter((item) => {
+          if (requestedNimSet && !requestedNimSet.has(item.nim)) {
+            return false;
+          }
+          if (!searchLower) return true;
+          const hay = [
+            item.nim,
+            item.full_name ?? '',
+            item.nickname ?? '',
+            item.jabatan.name,
+            item.division?.name ?? '',
+          ]
+            .join(' ')
+            .toLowerCase();
+          return hay.includes(searchLower);
+        });
+
+      const foundNimSet = new Set(candidates.map((c) => c.nim));
+      const missingNims = requestedNims
+        ? requestedNims.filter((n) => !foundNimSet.has(n))
+        : undefined;
+
+      return mcpToolSuccess({
+        candidates,
+        ...(missingNims !== undefined ? { missing_nims: missingNims } : {}),
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_proker_divisions',
+    {
+      description:
+        'Mengambil daftar divisi pada sebuah Program Kerja (id, name, color) tanpa memuat seluruh task Kanban.',
+      inputSchema: {
+        proker_id: z.string().uuid(),
+      },
+    },
+    async ({ proker_id }) => {
+      const [proker] = await db
+        .select()
+        .from(prokers)
+        .where(eq(prokers.id, proker_id));
+
+      if (!proker) {
+        return mcpToolError('NOT_FOUND', 'Program kerja tidak ditemukan', 404);
+      }
+
+      const divisions = await db
+        .select()
+        .from(prokerDivisions)
+        .where(eq(prokerDivisions.proker_id, proker_id))
+        .orderBy(asc(prokerDivisions.name));
+
+      return mcpToolSuccess({
+        proker: {
+          id: proker.id,
+          name: proker.name,
+          status: proker.status,
+        },
+        divisions,
+      });
+    }
+  );
+
+  server.registerTool(
+    'list_proker_members',
+    {
+      description:
+        'Mengambil daftar panitia sebuah Program Kerja beserta Role Proker, Divisi Proker, dan hak kelola panitia akun saat ini.',
+      inputSchema: {
+        proker_id: z.string().uuid(),
+        proker_division_id: z.string().uuid().optional(),
+        role: z
+          .enum([
+            'Penanggung Jawab',
+            'Inti',
+            'Kepala Divisi',
+            'Staff Divisi',
+            'BELUM_DIATUR',
+          ])
+          .optional(),
+      },
+    },
+    async ({ proker_id, proker_division_id, role }) => {
+      const [proker] = await db
+        .select()
+        .from(prokers)
+        .where(eq(prokers.id, proker_id));
+
+      if (!proker) {
+        return mcpToolError('NOT_FOUND', 'Program kerja tidak ditemukan', 404);
+      }
+
+      const [access, divisions, memberRows] = await Promise.all([
+        resolveProkerActorAccess(
+          db,
+          proker_id,
+          proker.lead_assistant_id,
+          actor
+        ),
+        db
+          .select()
+          .from(prokerDivisions)
+          .where(eq(prokerDivisions.proker_id, proker_id)),
+        db
+          .select({
+            member: prokerMembers,
+            assistant: assistants,
+          })
+          .from(prokerMembers)
+          .innerJoin(assistants, eq(prokerMembers.assistant_id, assistants.id))
+          .where(eq(prokerMembers.proker_id, proker_id))
+          .orderBy(asc(assistants.nim)),
+      ]);
+
+      const divisionMap = new Map(divisions.map((d) => [d.id, d]));
+
+      const members = memberRows
+        .map(({ member, assistant }) => ({
+          id: member.id,
+          proker_id: member.proker_id,
+          assistant_id: member.assistant_id,
+          nim: assistant.nim,
+          full_name: assistant.full_name ?? assistant.nim,
+          proker_role: member.proker_role,
+          display_role: member.proker_role ?? 'Belum Diatur',
+          proker_division_id: member.proker_division_id,
+          division: member.proker_division_id
+            ? (divisionMap.get(member.proker_division_id) ?? null)
+            : null,
+        }))
+        .filter((item) => {
+          if (
+            proker_division_id &&
+            item.proker_division_id !== proker_division_id
+          ) {
+            return false;
+          }
+          if (role) {
+            if (role === 'BELUM_DIATUR') {
+              if (item.proker_role !== null) return false;
+            } else if (item.proker_role !== role) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+      return mcpToolSuccess({
+        proker: {
+          id: proker.id,
+          name: proker.name,
+          status: proker.status,
+        },
+        current_member_access: {
+          proker_role: access.effectiveDisplayRole,
+          can_manage_panitia: access.canManagePanitia,
+        },
+        members,
+      });
     }
   );
 }

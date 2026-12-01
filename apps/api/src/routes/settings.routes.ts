@@ -2,6 +2,7 @@ import {
   CreateDivisionInputSchema,
   CreateJabatanInputSchema,
   JABATAN_RULE_KEYS,
+  ReorderItemsInputSchema,
   UpdateDivisionInputSchema,
   UpdateJabatanInputSchema,
   UpdateJabatanPermissionInputSchema,
@@ -26,6 +27,29 @@ import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 import { McpTokenService } from '../services/mcp-token.service.js';
 
+function resolveFullOrderedIds(
+  requestedIds: readonly string[],
+  existingRows: ReadonlyArray<{ id: string }>
+): { ok: true; orderedIds: string[] } | { ok: false; message: string } {
+  const uniqueRequested = new Set(requestedIds);
+  if (uniqueRequested.size !== requestedIds.length) {
+    return { ok: false, message: 'Daftar urutan mengandung ID duplikat' };
+  }
+  const existingSet = new Set(existingRows.map((row) => row.id));
+  for (const id of requestedIds) {
+    if (!existingSet.has(id)) {
+      return {
+        ok: false,
+        message: 'Terdapat ID yang tidak ditemukan pada daftar urutan',
+      };
+    }
+  }
+  const remaining = existingRows
+    .map((row) => row.id)
+    .filter((id) => !uniqueRequested.has(id));
+  return { ok: true, orderedIds: [...requestedIds, ...remaining] };
+}
+
 export function createSettingsRoutes(
   db: AppDatabase
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
@@ -39,7 +63,7 @@ export function createSettingsRoutes(
     const positions = await db
       .select()
       .from(jabatanPositions)
-      .orderBy(asc(jabatanPositions.created_at));
+      .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
 
     const allAssistants = await db.select().from(assistants);
     const countMap = new Map<string, number>();
@@ -92,12 +116,21 @@ export function createSettingsRoutes(
         );
       }
 
+      const allPositions = await db
+        .select()
+        .from(jabatanPositions)
+        .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
+      const nextSortOrder =
+        allPositions.reduce((max, row) => Math.max(max, row.sort_order), 0) + 1;
+
       const [created] = await db
         .insert(jabatanPositions)
         .values({
           name: parsed.data.name,
           description: parsed.data.description ?? null,
           category: parsed.data.category ?? 'INTI',
+          sort_order: nextSortOrder,
+          exclude_from_count: parsed.data.exclude_from_count ?? false,
           is_system: false,
         })
         .returning();
@@ -138,6 +171,68 @@ export function createSettingsRoutes(
       });
 
       return c.json({ jabatan: { ...created, assistant_count: 0 } }, 201);
+    }
+  );
+
+  router.put(
+    '/jabatan/reorder',
+    requireJabatanPermission('master.jabatan', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = ReorderItemsInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Urutan jabatan tidak valid',
+          },
+          400
+        );
+      }
+
+      const existingRows = await db
+        .select()
+        .from(jabatanPositions)
+        .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
+
+      const resolved = resolveFullOrderedIds(
+        parsed.data.ordered_ids,
+        existingRows
+      );
+      if (!resolved.ok) {
+        return c.json(
+          { error: 'VALIDATION_ERROR', message: resolved.message },
+          400
+        );
+      }
+
+      await db.transaction(async (tx) => {
+        for (let idx = 0; idx < resolved.orderedIds.length; idx++) {
+          const id = resolved.orderedIds[idx]!;
+          await tx
+            .update(jabatanPositions)
+            .set({ sort_order: idx + 1 })
+            .where(eq(jabatanPositions.id, id));
+        }
+      });
+
+      await auditService.record({
+        entity_type: 'jabatan_position',
+        entity_id: 'reorder',
+        action: 'REORDER_JABATAN',
+        performed_by: auth.assistant.nim,
+        details: { ordered_ids: resolved.orderedIds },
+      });
+
+      const updated = await db
+        .select()
+        .from(jabatanPositions)
+        .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
+
+      return c.json({ jabatan: updated }, 200);
     }
   );
 
@@ -195,6 +290,8 @@ export function createSettingsRoutes(
           name: parsed.data.name,
           description: parsed.data.description ?? null,
           category: parsed.data.category ?? existing[0].category,
+          exclude_from_count:
+            parsed.data.exclude_from_count ?? existing[0].exclude_from_count,
         })
         .where(eq(jabatanPositions.id, jabatanId))
         .returning();
@@ -266,7 +363,7 @@ export function createSettingsRoutes(
     const divisions = await db
       .select()
       .from(labDivisions)
-      .orderBy(asc(labDivisions.created_at));
+      .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
 
     const allAssistants = await db.select().from(assistants);
     const countMap = new Map<string, number>();
@@ -321,11 +418,19 @@ export function createSettingsRoutes(
         );
       }
 
+      const allDivisions = await db
+        .select()
+        .from(labDivisions)
+        .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
+      const nextSortOrder =
+        allDivisions.reduce((max, row) => Math.max(max, row.sort_order), 0) + 1;
+
       const [created] = await db
         .insert(labDivisions)
         .values({
           name: parsed.data.name,
           description: parsed.data.description ?? null,
+          sort_order: nextSortOrder,
         })
         .returning();
 
@@ -345,6 +450,68 @@ export function createSettingsRoutes(
       });
 
       return c.json({ division: { ...created, assistant_count: 0 } }, 201);
+    }
+  );
+
+  router.put(
+    '/divisions/reorder',
+    requireJabatanPermission('master.jabatan', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = ReorderItemsInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Urutan divisi tidak valid',
+          },
+          400
+        );
+      }
+
+      const existingRows = await db
+        .select()
+        .from(labDivisions)
+        .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
+
+      const resolved = resolveFullOrderedIds(
+        parsed.data.ordered_ids,
+        existingRows
+      );
+      if (!resolved.ok) {
+        return c.json(
+          { error: 'VALIDATION_ERROR', message: resolved.message },
+          400
+        );
+      }
+
+      await db.transaction(async (tx) => {
+        for (let idx = 0; idx < resolved.orderedIds.length; idx++) {
+          const id = resolved.orderedIds[idx]!;
+          await tx
+            .update(labDivisions)
+            .set({ sort_order: idx + 1 })
+            .where(eq(labDivisions.id, id));
+        }
+      });
+
+      await auditService.record({
+        entity_type: 'lab_division',
+        entity_id: 'reorder',
+        action: 'REORDER_DIVISIONS',
+        performed_by: auth.assistant.nim,
+        details: { ordered_ids: resolved.orderedIds },
+      });
+
+      const updated = await db
+        .select()
+        .from(labDivisions)
+        .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
+
+      return c.json({ divisions: updated }, 200);
     }
   );
 
@@ -473,11 +640,11 @@ export function createSettingsRoutes(
       const positions = await db
         .select()
         .from(jabatanPositions)
-        .orderBy(asc(jabatanPositions.created_at));
+        .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
       const divisions = await db
         .select()
         .from(labDivisions)
-        .orderBy(asc(labDivisions.created_at));
+        .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
       const jabatanPerms = await db.select().from(jabatanPermissions);
       const prokerPerms = await db.select().from(prokerRolePermissions);
 

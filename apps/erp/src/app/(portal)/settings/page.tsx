@@ -14,11 +14,12 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  GripVertical,
   Layers,
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
@@ -28,6 +29,8 @@ interface JabatanPosition {
   name: string;
   description: string | null;
   category: JabatanCategory;
+  sort_order: number;
+  exclude_from_count: boolean;
   is_system: boolean;
   assistant_count: number;
 }
@@ -36,6 +39,7 @@ interface LabDivision {
   id: string;
   name: string;
   description: string | null;
+  sort_order: number;
   assistant_count: number;
 }
 
@@ -110,6 +114,29 @@ const SETTINGS_ACCESS_OPTIONS: ReadonlyArray<{
   { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan)' },
 ];
 
+const ADMIN_VISIBILITY_OPTIONS: ReadonlyArray<{
+  value: JabatanAccessLevel;
+  label: string;
+}> = [
+  { value: 'ALLOWED', label: 'Diizinkan (Bisa Tampilkan Admin)' },
+  { value: 'DENIED', label: 'Tidak Diizinkan (Admin Tersembunyi)' },
+];
+
+function reorderIdList(
+  ids: readonly string[],
+  draggedId: string,
+  targetId: string
+): string[] | null {
+  const fromIdx = ids.indexOf(draggedId);
+  const toIdx = ids.indexOf(targetId);
+  if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return null;
+  const next = [...ids];
+  const [moved] = next.splice(fromIdx, 1);
+  if (!moved) return null;
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
 const PROKER_ROLE_LABELS: Record<ProkerRole, string> = {
   PENANGGUNG_JAWAB: 'Penanggung Jawab (Ketua Pelaksana)',
   INTI: 'Inti (Sekretaris / Bendahara Proker)',
@@ -139,6 +166,7 @@ export default function SettingsRbacPage() {
   const { user, permissions, loading: authLoading, refreshAuth } = useAuth();
   const canAccessSettings = permissions['settings.access'] === 'ALLOWED';
   const canManageIntegrasi = permissions['settings.integrasi'] === 'ALLOWED';
+  const canManageJabatan = permissions['master.jabatan'] === 'CRUD';
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>('master-asisten');
   const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
@@ -155,7 +183,28 @@ export default function SettingsRbacPage() {
   const [jabatanDesc, setJabatanDesc] = useState('');
   const [jabatanCategory, setJabatanCategory] =
     useState<JabatanCategory>('INTI');
+  const [jabatanExcludeFromCount, setJabatanExcludeFromCount] = useState(false);
   const [jabatanSubmitting, setJabatanSubmitting] = useState(false);
+
+  // Drag & Drop Sort Order State (Master Jabatan & Master Divisi)
+  const [orderedJabatanIds, setOrderedJabatanIds] = useState<string[] | null>(
+    null
+  );
+  const [draggingJabatanId, setDraggingJabatanId] = useState<string | null>(
+    null
+  );
+  const [dragOverJabatanId, setDragOverJabatanId] = useState<string | null>(
+    null
+  );
+  const [orderedDivisionIds, setOrderedDivisionIds] = useState<string[] | null>(
+    null
+  );
+  const [draggingDivisionId, setDraggingDivisionId] = useState<string | null>(
+    null
+  );
+  const [dragOverDivisionId, setDragOverDivisionId] = useState<string | null>(
+    null
+  );
 
   // 15AE Modal Konfirmasi Hapus Jabatan
   const [deletingJabatan, setDeletingJabatan] =
@@ -272,6 +321,56 @@ export default function SettingsRbacPage() {
     () => rbacData?.lab_divisions ?? [],
     [rbacData]
   );
+
+  useEffect(() => {
+    setOrderedJabatanIds(null);
+    setOrderedDivisionIds(null);
+  }, [rbacData]);
+
+  const displayedJabatanPositions = useMemo(() => {
+    if (!orderedJabatanIds) return jabatanPositions;
+    const map = new Map(jabatanPositions.map((j) => [j.id, j]));
+    return orderedJabatanIds
+      .map((id) => map.get(id))
+      .filter((item): item is JabatanPosition => Boolean(item));
+  }, [jabatanPositions, orderedJabatanIds]);
+
+  const displayedLabDivisions = useMemo(() => {
+    if (!orderedDivisionIds) return labDivisions;
+    const map = new Map(labDivisions.map((d) => [d.id, d]));
+    return orderedDivisionIds
+      .map((id) => map.get(id))
+      .filter((item): item is LabDivision => Boolean(item));
+  }, [labDivisions, orderedDivisionIds]);
+
+  async function submitEntityReorder(
+    endpoint: string,
+    orderedIds: string[],
+    resetOptimistic: () => void,
+    successText: string
+  ) {
+    setFeedback(null);
+    const res = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    });
+    if (!res.ok) {
+      resetOptimistic();
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      setFeedback({
+        type: 'error',
+        text: data?.message ?? 'Gagal menyimpan urutan baru',
+      });
+      return;
+    }
+    invalidateTopics(['settings', 'assistants', 'dashboard']);
+    await refreshRbac();
+    setFeedback({ type: 'success', text: successText });
+  }
   const jabatanPermissions = useMemo(
     () => rbacData?.jabatan_permissions ?? [],
     [rbacData]
@@ -386,6 +485,7 @@ export default function SettingsRbacPage() {
     setJabatanName('');
     setJabatanDesc('');
     setJabatanCategory('INTI');
+    setJabatanExcludeFromCount(false);
     setJabatanModalOpen(true);
   }
 
@@ -394,6 +494,7 @@ export default function SettingsRbacPage() {
     setJabatanName(jab.name);
     setJabatanDesc(jab.description ?? '');
     setJabatanCategory(jab.category ?? 'INTI');
+    setJabatanExcludeFromCount(Boolean(jab.exclude_from_count));
     setJabatanModalOpen(true);
   }
 
@@ -422,6 +523,7 @@ export default function SettingsRbacPage() {
           name: jabatanName.trim(),
           description: jabatanDesc.trim() || null,
           category: jabatanCategory,
+          exclude_from_count: jabatanExcludeFromCount,
         }),
       });
 
@@ -846,6 +948,12 @@ export default function SettingsRbacPage() {
                 title: 'Hak Akses Tabel & Data Asisten (/asisten)',
                 options: STANDARD_MODULE_OPTIONS,
               })}
+              {renderJabatanRuleAccordion({
+                ruleKey: 'master.asisten_admin',
+                title: 'Melihat Status Admin di Master Asisten (/asisten)',
+                options: ADMIN_VISIBILITY_OPTIONS,
+                defaultFallback: 'DENIED',
+              })}
             </div>
           ) : null}
 
@@ -858,9 +966,16 @@ export default function SettingsRbacPage() {
 
               <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-bold text-[#111827]">
-                    Daftar Master Jabatan Kepengurusan
-                  </h3>
+                  <div>
+                    <h3 className="text-[13px] font-bold text-[#111827]">
+                      Daftar Master Jabatan Kepengurusan
+                    </h3>
+                    {canManageJabatan ? (
+                      <p className="text-[11px] text-[#6B7280]">
+                        Seret baris ke atas/bawah untuk mengatur urutan jabatan di Master Asisten.
+                      </p>
+                    ) : null}
+                  </div>
                   <button
                     type="button"
                     onClick={openCreateJabatan}
@@ -872,12 +987,71 @@ export default function SettingsRbacPage() {
                 </div>
 
                 <div className="divide-y divide-[#EAECF0]">
-                  {jabatanPositions.map((jab) => (
+                  {displayedJabatanPositions.map((jab) => (
                     <div
                       key={jab.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
+                      draggable={canManageJabatan}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', jab.id);
+                        setDraggingJabatanId(jab.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!canManageJabatan) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverJabatanId !== jab.id) {
+                          setDragOverJabatanId(jab.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverJabatanId === jab.id) {
+                          setDragOverJabatanId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId =
+                          draggingJabatanId ||
+                          e.dataTransfer.getData('text/plain');
+                        setDraggingJabatanId(null);
+                        setDragOverJabatanId(null);
+                        if (!canManageJabatan || !sourceId || sourceId === jab.id) {
+                          return;
+                        }
+                        const currentIds = displayedJabatanPositions.map((item) => item.id);
+                        const nextIds = reorderIdList(currentIds, sourceId, jab.id);
+                        if (!nextIds) return;
+                        setOrderedJabatanIds(nextIds);
+                        void submitEntityReorder(
+                          '/api/settings/jabatan/reorder',
+                          nextIds,
+                          () => setOrderedJabatanIds(null),
+                          'Urutan Master Jabatan berhasil diperbarui.'
+                        );
+                      }}
+                      onDragEnd={() => {
+                        setDraggingJabatanId(null);
+                        setDragOverJabatanId(null);
+                      }}
+                      className={`flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px] transition-colors ${
+                        canManageJabatan ? 'cursor-grab active:cursor-grabbing' : ''
+                      } ${
+                        draggingJabatanId === jab.id ? 'opacity-50' : ''
+                      } ${
+                        dragOverJabatanId === jab.id && draggingJabatanId !== jab.id
+                          ? 'border-t-2 border-t-[#2563EB] bg-[#EFF6FF]/40'
+                          : ''
+                      }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canManageJabatan ? (
+                          <GripVertical
+                            className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        ) : null}
                         <span className="font-medium text-[#111827]">
                           {jab.name}
                         </span>
@@ -888,6 +1062,11 @@ export default function SettingsRbacPage() {
                         >
                           {JABATAN_CATEGORY_LABELS[jab.category ?? 'INTI']}
                         </span>
+                        {jab.exclude_from_count ? (
+                          <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
+                            Label Admin · Non-Total
+                          </span>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-2 text-[12px] text-[#6B7280]">
                         <span>{jab.assistant_count} Asisten</span>
@@ -930,9 +1109,16 @@ export default function SettingsRbacPage() {
 
               <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-bold text-[#111827]">
-                    Daftar Master Divisi Kepengurusan
-                  </h3>
+                  <div>
+                    <h3 className="text-[13px] font-bold text-[#111827]">
+                      Daftar Master Divisi Kepengurusan
+                    </h3>
+                    {canManageJabatan ? (
+                      <p className="text-[11px] text-[#6B7280]">
+                        Seret baris ke atas/bawah untuk mengatur urutan divisi (Kepala Divisi → Staff Divisi) di Master Asisten.
+                      </p>
+                    ) : null}
+                  </div>
                   <button
                     type="button"
                     onClick={openCreateDivision}
@@ -943,26 +1129,87 @@ export default function SettingsRbacPage() {
                   </button>
                 </div>
 
-                {labDivisions.length === 0 ? (
+                {displayedLabDivisions.length === 0 ? (
                   <p className="py-6 text-center text-[13px] text-[#6B7280]">
                     Belum ada divisi kepengurusan yang terdaftar.
                   </p>
                 ) : (
                   <div className="divide-y divide-[#EAECF0]">
-                    {labDivisions.map((div) => (
+                    {displayedLabDivisions.map((div) => (
                       <div
                         key={div.id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]"
+                        draggable={canManageJabatan}
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', div.id);
+                          setDraggingDivisionId(div.id);
+                        }}
+                        onDragOver={(e) => {
+                          if (!canManageJabatan) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverDivisionId !== div.id) {
+                            setDragOverDivisionId(div.id);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverDivisionId === div.id) {
+                            setDragOverDivisionId(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const sourceId =
+                            draggingDivisionId ||
+                            e.dataTransfer.getData('text/plain');
+                          setDraggingDivisionId(null);
+                          setDragOverDivisionId(null);
+                          if (!canManageJabatan || !sourceId || sourceId === div.id) {
+                            return;
+                          }
+                          const currentIds = displayedLabDivisions.map((item) => item.id);
+                          const nextIds = reorderIdList(currentIds, sourceId, div.id);
+                          if (!nextIds) return;
+                          setOrderedDivisionIds(nextIds);
+                          void submitEntityReorder(
+                            '/api/settings/divisions/reorder',
+                            nextIds,
+                            () => setOrderedDivisionIds(null),
+                            'Urutan Master Divisi berhasil diperbarui.'
+                          );
+                        }}
+                        onDragEnd={() => {
+                          setDraggingDivisionId(null);
+                          setDragOverDivisionId(null);
+                        }}
+                        className={`flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px] transition-colors ${
+                          canManageJabatan ? 'cursor-grab active:cursor-grabbing' : ''
+                        } ${
+                          draggingDivisionId === div.id ? 'opacity-50' : ''
+                        } ${
+                          dragOverDivisionId === div.id && draggingDivisionId !== div.id
+                            ? 'border-t-2 border-t-[#2563EB] bg-[#EFF6FF]/40'
+                            : ''
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <div className="font-medium text-[#111827]">
-                            {div.name}
-                          </div>
-                          {div.description ? (
-                            <div className="truncate text-[11px] text-[#6B7280]">
-                              {div.description}
-                            </div>
+                        <div className="flex min-w-0 items-center gap-2">
+                          {canManageJabatan ? (
+                            <GripVertical
+                              className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                           ) : null}
+                          <div className="min-w-0">
+                            <div className="font-medium text-[#111827]">
+                              {div.name}
+                            </div>
+                            {div.description ? (
+                              <div className="truncate text-[11px] text-[#6B7280]">
+                                {div.description}
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 text-[12px] text-[#6B7280]">
                           <span>{div.assistant_count} Asisten</span>
@@ -1460,6 +1707,23 @@ export default function SettingsRbacPage() {
               className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
             />
           </div>
+
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={jabatanExcludeFromCount}
+              onChange={(e) => setJabatanExcludeFromCount(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-[#D1D5DB] text-[#1E242B] focus:ring-[#2563EB]"
+            />
+            <span className="text-[12.5px] leading-snug text-[#374151]">
+              <span className="block font-semibold text-[#111827]">
+                Label Admin (Kecualikan dari Total Asisten)
+              </span>
+              <span className="text-[11.5px] text-[#6B7280]">
+                Akun dengan jabatan ini tidak masuk hitungan total asisten &amp; mengikuti aturan Hide Admin.
+              </span>
+            </span>
+          </label>
         </div>
       </SoftModal>
 

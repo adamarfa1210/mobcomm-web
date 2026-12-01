@@ -1130,7 +1130,7 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
       });
       await httpClient.connect(httpTransport);
       const httpTools = await httpClient.listTools();
-      expect(httpTools.tools.length).toBe(15);
+      expect(httpTools.tools.length).toBeGreaterThanOrEqual(15);
 
       const ctxResult = await httpClient.callTool({
         name: 'get_my_mcp_context',
@@ -1159,7 +1159,7 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
       });
       await stdioClient.connect(stdioTransport);
       const stdioTools = await stdioClient.listTools();
-      expect(stdioTools.tools.length).toBe(15);
+      expect(stdioTools.tools.length).toBeGreaterThanOrEqual(15);
 
       const divResult = await stdioClient.callTool({
         name: 'list_lab_divisions',

@@ -30,7 +30,10 @@ export function createMcpRoutes(
 
   router.all('/', async (c) => {
     const rawToken = extractBearerToken(c.req.header('authorization'));
-    const resolved = await resolveMcpActor(db, rawToken);
+    const isPost = c.req.method === 'POST';
+    const resolved = await resolveMcpActor(db, rawToken, {
+      recordUsage: isPost,
+    });
 
     if (!resolved.ok) {
       if (resolved.status === 401) {
@@ -43,6 +46,25 @@ export function createMcpRoutes(
       return c.json(
         { error: resolved.error, message: resolved.message },
         resolved.status
+      );
+    }
+
+    if (!isPost) {
+      c.header('Allow', 'POST');
+      if (c.req.method === 'HEAD') {
+        return c.body(null, 405);
+      }
+      return c.json(
+        {
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message:
+              'Method not allowed: stateless MCP endpoint only supports POST',
+          },
+          id: null,
+        },
+        405
       );
     }
 
