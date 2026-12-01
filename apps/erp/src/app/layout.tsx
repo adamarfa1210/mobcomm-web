@@ -18,6 +18,11 @@ export const metadata: Metadata = {
   title: 'ERP Mobcomm — Mobile Communication Laboratory',
   description:
     'Portal ERP Internal Mobile Communication Laboratory Telkom University',
+  icons: {
+    icon: '/assets/logo-mobcomm.png',
+    shortcut: '/assets/logo-mobcomm.png',
+    apple: '/assets/logo-mobcomm.png',
+  },
 };
 
 export default async function RootLayout({

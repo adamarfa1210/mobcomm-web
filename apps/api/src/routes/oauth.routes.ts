@@ -92,6 +92,7 @@ function renderOAuthPage(params: {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(params.title)} — ERP Mobcomm</title>
+  <link rel="icon" type="image/png" href="/assets/logo-mobcomm.png" />
   <style>
     * { box-sizing: border-box; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     body { margin: 0; min-height: 100vh; background: #ECEEF2; color: #111827; display: flex; align-items: center; justify-content: center; padding: 20px; }
