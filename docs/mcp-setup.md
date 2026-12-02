@@ -73,7 +73,7 @@ Lalu pasang di konfigurasi MCP client Anda:
 
 ## 4. Daftar Tools & Batasan Keamanan (`ADR-019`, `ADR-021`, `ADR-022`)
 
-Setiap pemanggilan tool dievaluasi *real-time* mengikuti status akun (`Aktif`), aturan `mcp.access`, `jabatan_permissions`, dan `proker_role_permissions` di `/settings`. Total tersedia **22 tools atomic** (14 Read + 8 Write non-destruktif).
+Setiap pemanggilan tool dievaluasi *real-time* mengikuti status akun (`Aktif`), aturan `mcp.access`, `jabatan_permissions`, dan `proker_role_permissions` di `/settings`. Total tersedia **23 tools atomic** (15 Read + 8 Write non-destruktif).
 
 ### Read Tools (13 + Konteks)
 - `get_my_mcp_context` — identitas akun, jabatan, dan matriks izin Anda saat ini
@@ -86,7 +86,7 @@ Setiap pemanggilan tool dievaluasi *real-time* mengikuti status akun (`Aktif`), 
 - `list_proker_divisions` — daftar divisi pada satu Program Kerja (`id`, `name`, `color`)
 - `list_proker_members` — daftar panitia proker (`proker_role`, `proker_division_id`) + `can_manage_panitia`
 - `get_proker_tasks` — daftar divisi & task Kanban sesuai visibilitas Role Proker
-- `list_finance_summary` & `list_finance_transactions` — ringkasan & daftar kas *(wajib `kas.asisten`)*
+- `list_finance_summary`, `list_finance_transactions`, & `list_assistant_dues` — ringkasan saldo, daftar transaksi kas (beserta `transaction_date` & `running_balance`), dan matriks iuran uang kas 12 bulan per asisten *(wajib `kas.asisten`)*
 - `list_calendar_events` — agenda Kalender Lab *(wajib `kalender.lab`)*
 - `list_news` — berita internal/publik (draft hanya tampil untuk editor `berita.kelola = CRUD`)
 

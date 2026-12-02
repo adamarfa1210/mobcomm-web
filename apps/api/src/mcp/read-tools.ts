@@ -14,6 +14,7 @@ import {
   prokerTasks,
   taskStatusRequests,
 } from '../db/schema.js';
+import { getDuesMatrixData } from '../lib/finance-dues.js';
 import {
   countAssistantsExcludingAdmin,
   sortAssistantsByHierarchy,
@@ -466,7 +467,10 @@ export function registerMcpReadTools(
         );
       }
 
-      const allTx = await db.select().from(financeTransactions);
+      const [allTx, duesMatrix] = await Promise.all([
+        db.select().from(financeTransactions),
+        getDuesMatrixData(db),
+      ]);
       let totalIncome = 0;
       let totalExpense = 0;
       let kasAsistenCollected = 0;
@@ -492,6 +496,7 @@ export function registerMcpReadTools(
           net_profit: totalIncome - totalExpense,
           pending_count: pendingCount,
         },
+        dues_summary: duesMatrix?.summary ?? null,
       });
     }
   );
@@ -500,7 +505,7 @@ export function registerMcpReadTools(
     'list_finance_transactions',
     {
       description:
-        'Mengambil daftar transaksi keuangan lab beserta status approval. Memerlukan izin kas.asisten.',
+        'Mengambil daftar transaksi keuangan lab beserta tanggal transaksi, saldo berjalan (running_balance), dan status approval. Memerlukan izin kas.asisten.',
       inputSchema: {
         status: z.enum(['ALL', 'Pending', 'Approved', 'Rejected']).optional(),
         category: z
@@ -528,7 +533,10 @@ export function registerMcpReadTools(
         db
           .select()
           .from(financeTransactions)
-          .orderBy(desc(financeTransactions.created_at)),
+          .orderBy(
+            asc(financeTransactions.transaction_date),
+            asc(financeTransactions.created_at)
+          ),
         db.select().from(assistants),
       ]);
 
@@ -536,28 +544,97 @@ export function registerMcpReadTools(
         allAssistants.map((a) => [a.id, a.full_name ?? a.nim])
       );
 
-      const filtered = rows
-        .filter((tx) => {
+      let running = 0;
+      const withBalance = rows
+        .map((tx) => {
+          let runningBalance: number | null = null;
+          if (tx.status === 'Approved') {
+            running += tx.type === 'IN' ? tx.amount : -tx.amount;
+            runningBalance = running;
+          }
+          return { tx, runningBalance };
+        })
+        .reverse();
+
+      const filtered = withBalance
+        .filter(({ tx }) => {
           if (status && status !== 'ALL' && tx.status !== status) return false;
           if (category && category !== 'ALL' && tx.category !== category)
             return false;
           if (type && type !== 'ALL' && tx.type !== type) return false;
           return true;
         })
-        .map((tx) => ({
+        .map(({ tx, runningBalance }) => ({
           id: tx.id,
           type: tx.type,
           category: tx.category,
           proker_id: tx.proker_id,
           source_or_target: tx.source_or_target,
           amount: tx.amount,
+          transaction_date: tx.transaction_date,
+          running_balance: runningBalance,
           description: tx.description,
+          proof_url: tx.proof_url,
           status: tx.status,
           requester_name: assistantMap.get(tx.requested_by) ?? 'Asisten',
           created_at: tx.created_at,
         }));
 
       return mcpToolSuccess({ transactions: filtered });
+    }
+  );
+
+  server.registerTool(
+    'list_assistant_dues',
+    {
+      description:
+        'Mengambil matriks status iuran uang kas bulanan per asisten aktif (12 bulan periode aktif) beserta sisa pembayaran. Memerlukan izin kas.asisten.',
+      inputSchema: {
+        period_key: z.string().trim().optional(),
+        search: z.string().trim().optional(),
+        payment_status: z.enum(['ALL', 'LUNAS', 'BELUM_LUNAS']).optional(),
+      },
+    },
+    async ({ period_key, search, payment_status }) => {
+      if (!hasJabatanAccess(actor, 'kas.asisten', ['CRUD', 'VIEW_ONLY'])) {
+        return mcpToolError(
+          'FORBIDDEN',
+          `Jabatan (${actor.jabatan.name}) tidak memiliki izin membaca matriks Iuran Uang Kas`,
+          403
+        );
+      }
+
+      const matrix = await getDuesMatrixData(db, {
+        periodKey: period_key,
+        search,
+        paymentStatus: payment_status ?? 'ALL',
+      });
+
+      if (!matrix) {
+        return mcpToolError(
+          'NOT_FOUND',
+          'Periode iuran kas tidak ditemukan',
+          404
+        );
+      }
+
+      return mcpToolSuccess({
+        period_key: matrix.period.period_key,
+        monthly_amount: matrix.period.monthly_amount,
+        summary: matrix.summary,
+        assistants: matrix.rows.map((r) => ({
+          assistant_id: r.assistant_id,
+          nim: r.nim,
+          full_name: r.display_name,
+          division_name: r.division_name,
+          paid_months_count: r.paid_months_count,
+          paid_amount: r.paid_amount,
+          remaining_amount: r.remaining_amount,
+          unpaid_months: matrix.months
+            .filter((m) => !r.payments[m.month_key]?.is_paid)
+            .map((m) => m.month_key),
+        })),
+      });
     }
   );
 

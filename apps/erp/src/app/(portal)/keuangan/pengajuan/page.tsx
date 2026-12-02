@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from 'react';
 import { Dropzone } from '@/components/ui/dropzone';
+import { ProofViewer } from '@/components/ui/proof-viewer';
 import { SoftModal } from '@/components/ui/soft-modal';
 import {
   UnderlineTabs,
@@ -23,6 +24,7 @@ interface FinanceRequestItem {
   proker_id: string | null;
   source_or_target: string;
   amount: number;
+  transaction_date: string;
   description: string | null;
   proof_url: string | null;
   status: 'Pending' | 'Approved' | 'Rejected';
@@ -39,13 +41,23 @@ function formatRupiah(amount: number): string {
   return `Rp ${amount.toLocaleString('id-ID')}`;
 }
 
+function getTodayJakartaDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+  }).format(new Date());
+}
+
 function formatDateId(value: string): string {
-  const d = new Date(value);
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00Z`
+    : value;
+  const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
+    timeZone: /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'UTC' : 'Asia/Jakarta',
   });
 }
 
@@ -62,6 +74,7 @@ export default function PengajuanKeuanganPage() {
   const [category, setCategory] =
     useState<FinanceCategory>('Pengeluaran Lab');
   const [amount, setAmount] = useState('');
+  const [txDate, setTxDate] = useState(getTodayJakartaDate);
   const [selectedProkerId, setSelectedProkerId] = useState('');
   const [description, setDescription] = useState('');
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -74,6 +87,7 @@ export default function PengajuanKeuanganPage() {
   const [resubmitCategory, setResubmitCategory] =
     useState<FinanceCategory>('Pengeluaran Lab');
   const [resubmitAmount, setResubmitAmount] = useState('');
+  const [resubmitDate, setResubmitDate] = useState(getTodayJakartaDate);
   const [resubmitDesc, setResubmitDesc] = useState('');
   const [resubmitting, setResubmitting] = useState(false);
 
@@ -161,6 +175,7 @@ export default function PengajuanKeuanganPage() {
           proker_id: selectedProkerId || null,
           source_or_target: title.trim(),
           amount: parsedAmount,
+          transaction_date: txDate || undefined,
           description: description.trim() || null,
           proof_url: proofUrl,
         }),
@@ -178,6 +193,7 @@ export default function PengajuanKeuanganPage() {
       setCreateModalOpen(false);
       setTitle('');
       setAmount('');
+      setTxDate(getTodayJakartaDate());
       setSelectedProkerId('');
       setDescription('');
       setProofFile(null);
@@ -196,6 +212,7 @@ export default function PengajuanKeuanganPage() {
     setResubmitTitle(item.source_or_target);
     setResubmitCategory(item.category);
     setResubmitAmount(String(item.amount));
+    setResubmitDate(item.transaction_date || getTodayJakartaDate());
     setResubmitDesc(item.description ?? '');
   }
 
@@ -223,6 +240,7 @@ export default function PengajuanKeuanganPage() {
             category: resubmitCategory,
             source_or_target: resubmitTitle.trim(),
             amount: parsedAmount,
+            transaction_date: resubmitDate || undefined,
             description: resubmitDesc.trim() || null,
           }),
         }
@@ -319,8 +337,8 @@ export default function PengajuanKeuanganPage() {
                   ) : (
                     <div className="mt-0.5 truncate text-[12px] text-[#6B7280]">
                       Kategori: {req.category}
-                      {req.created_at
-                        ? ` · Diajukan ${formatDateId(req.created_at)}`
+                      {req.transaction_date || req.created_at
+                        ? ` · ${formatDateId(req.transaction_date || req.created_at)}`
                         : ''}
                       {req.proof_url ? ' · Bukti terlampir' : ''}
                     </div>
@@ -452,6 +470,23 @@ export default function PengajuanKeuanganPage() {
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="Contoh: 250000"
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="req-date"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Tanggal Transaksi *
+            </label>
+            <input
+              id="req-date"
+              type="date"
+              required
+              value={txDate}
+              onChange={(e) => setTxDate(e.target.value)}
               className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
             />
           </div>
@@ -617,6 +652,22 @@ export default function PengajuanKeuanganPage() {
 
               <div className="flex flex-col gap-1.5">
                 <label
+                  htmlFor="resubmit-date"
+                  className="text-[12px] font-medium text-[#111827]"
+                >
+                  Tanggal Transaksi *
+                </label>
+                <input
+                  id="resubmit-date"
+                  type="date"
+                  value={resubmitDate}
+                  onChange={(e) => setResubmitDate(e.target.value)}
+                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
                   htmlFor="resubmit-desc"
                   className="text-[12px] font-medium text-[#111827]"
                 >
@@ -650,10 +701,10 @@ export default function PengajuanKeuanganPage() {
                   'Tidak ada keterangan tambahan.'}
               </p>
               {selectedRequest.proof_url ? (
-                <img
-                  src={selectedRequest.proof_url}
+                <ProofViewer
+                  url={selectedRequest.proof_url}
                   alt="Bukti pengajuan"
-                  className="max-h-[220px] w-full rounded-xl border border-[#E5E7EB] object-contain"
+                  maxHeightClass="max-h-[220px]"
                 />
               ) : null}
             </div>

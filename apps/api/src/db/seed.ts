@@ -47,12 +47,16 @@ async function main(): Promise<void> {
       const kadivId = kadivRows[0]?.id ?? koorId;
 
       if (koorId && bendaharaId && kadivId) {
+        const todayStr = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Jakarta',
+        }).format(new Date());
         await db.insert(financeTransactions).values([
           {
             type: 'IN',
             category: 'Kas Asisten',
             source_or_target: 'Iuran Kas Rutin Bulan Oktober 2026',
             amount: 1200000,
+            transaction_date: todayStr,
             description: 'Iuran kas rutin 24 asisten aktif @Rp50.000',
             status: 'Approved',
             requested_by: bendaharaId,
@@ -64,6 +68,7 @@ async function main(): Promise<void> {
             category: 'Pemasukan',
             source_or_target: 'Hibah Operasional Praktikum Semester Ganjil',
             amount: 3500000,
+            transaction_date: todayStr,
             description: 'Dana dukungan operasional lab dari fakultas',
             status: 'Approved',
             requested_by: koorId,
@@ -75,6 +80,7 @@ async function main(): Promise<void> {
             category: 'Pengeluaran Lab',
             source_or_target: 'Pembelian Modul SDR & Konektor SMA',
             amount: 950000,
+            transaction_date: todayStr,
             description: 'Pengadaan komponen praktikum sistem komunikasi',
             status: 'Approved',
             requested_by: kadivId,
@@ -86,6 +92,7 @@ async function main(): Promise<void> {
             category: 'Pengeluaran Proker',
             source_or_target: 'Konsumsi & Sertifikat Workshop 5G OpenRAN',
             amount: 600000,
+            transaction_date: todayStr,
             description: 'Pengajuan dana konsumsi peserta workshop',
             status: 'Pending',
             requested_by: kadivId,
@@ -95,6 +102,7 @@ async function main(): Promise<void> {
             category: 'Kas Asisten',
             source_or_target: 'Setoran Kas Asisten Divisi Riset (November)',
             amount: 350000,
+            transaction_date: todayStr,
             description: 'Setoran kolektif 7 asisten divisi riset',
             status: 'Pending',
             requested_by: kadivId,

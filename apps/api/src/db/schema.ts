@@ -145,6 +145,8 @@ export const financeTransactions = pgTable('finance_transactions', {
   proker_id: uuid('proker_id'),
   source_or_target: text('source_or_target').notNull(),
   amount: integer('amount').notNull(),
+  transaction_date: text('transaction_date').notNull(),
+  external_ref: text('external_ref').unique(),
   description: text('description'),
   proof_url: text('proof_url'),
   status: text('status').default('Pending').notNull(),
@@ -160,6 +162,55 @@ export const financeTransactions = pgTable('finance_transactions', {
 });
 
 export type FinanceTransactionRow = typeof financeTransactions.$inferSelect;
+
+export const financeDuesPeriods = pgTable('finance_dues_periods', {
+  period_key: text('period_key').primaryKey(),
+  label: text('label').notNull(),
+  start_month: text('start_month').notNull(),
+  months_count: integer('months_count').default(12).notNull(),
+  monthly_amount: integer('monthly_amount').default(15000).notNull(),
+  is_active: boolean('is_active').default(true).notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type FinanceDuesPeriodRow = typeof financeDuesPeriods.$inferSelect;
+
+export const assistantDuesPayments = pgTable(
+  'assistant_dues_payments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    assistant_id: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    period_key: text('period_key')
+      .notNull()
+      .references(() => financeDuesPeriods.period_key, { onDelete: 'cascade' }),
+    month_key: text('month_key').notNull(),
+    is_paid: boolean('is_paid').default(false).notNull(),
+    amount: integer('amount').default(15000).notNull(),
+    paid_at: timestamp('paid_at', { withTimezone: true }),
+    transaction_id: uuid('transaction_id').references(
+      () => financeTransactions.id,
+      { onDelete: 'set null' }
+    ),
+    updated_by: uuid('updated_by').references(() => assistants.id, {
+      onDelete: 'set null',
+    }),
+    updated_at: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('assistant_dues_payments_unique_idx').on(
+      table.assistant_id,
+      table.period_key,
+      table.month_key
+    ),
+  ]
+);
+
+export type AssistantDuesPaymentRow = typeof assistantDuesPayments.$inferSelect;
 
 export const prokers = pgTable('prokers', {
   id: uuid('id').defaultRandom().primaryKey(),

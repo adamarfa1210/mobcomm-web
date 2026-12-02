@@ -115,8 +115,7 @@ export function createDashboardRoutes(
         continue;
       }
 
-      const txDate =
-        tx.created_at instanceof Date ? tx.created_at : new Date(tx.created_at);
+      const txDate = new Date(`${tx.transaction_date}T00:00:00Z`);
       const inRange = range === 'ALL' || txDate >= cutoffDate;
 
       if (tx.type === 'IN') {
@@ -131,9 +130,7 @@ export function createDashboardRoutes(
       }
 
       if (inRange) {
-        const monthKey = `${txDate.getUTCFullYear()}-${String(
-          txDate.getUTCMonth() + 1
-        ).padStart(2, '0')}`;
+        const monthKey = tx.transaction_date.slice(0, 7);
         const bucket = monthlyMap.get(monthKey) ?? {
           month: monthKey,
           label: formatMonthLabel(monthKey),

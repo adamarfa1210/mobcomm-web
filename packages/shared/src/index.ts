@@ -273,12 +273,25 @@ export const FINANCE_STATUSES = ['Pending', 'Approved', 'Rejected'] as const;
 export const FinanceStatusSchema = z.enum(FINANCE_STATUSES);
 export type FinanceStatus = z.infer<typeof FinanceStatusSchema>;
 
+export const TransactionDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal transaksi wajib YYYY-MM-DD')
+  .refine((val) => {
+    const parsed = new Date(`${val}T00:00:00Z`);
+    return (
+      !Number.isNaN(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === val
+    );
+  }, 'Tanggal transaksi tidak valid');
+
 export const CreateFinanceRequestInputSchema = z.object({
   type: FinanceTypeSchema.optional(),
   category: FinanceCategorySchema,
   proker_id: z.string().uuid().optional().nullable(),
   source_or_target: z.string().trim().min(3, 'Judul pengajuan minimal 3 karakter'),
   amount: z.number().int().positive('Nominal harus lebih dari 0'),
+  transaction_date: TransactionDateSchema.optional(),
   description: z.string().trim().optional().nullable(),
   proof_url: z.string().trim().optional().nullable(),
 });
@@ -292,6 +305,7 @@ export const CreateDirectCashTransactionInputSchema = z.object({
   proker_id: z.string().uuid().optional().nullable(),
   source_or_target: z.string().trim().min(3, 'Judul transaksi minimal 3 karakter'),
   amount: z.number().int().positive('Nominal harus lebih dari 0'),
+  transaction_date: TransactionDateSchema.optional(),
   description: z.string().trim().optional().nullable(),
   proof_url: z.string().trim().optional().nullable(),
   status: z.enum(['Pending', 'Approved']).optional(),
@@ -308,6 +322,55 @@ export const RejectFinanceTransactionInputSchema = z.object({
 });
 export type RejectFinanceTransactionInput = z.infer<
   typeof RejectFinanceTransactionInputSchema
+>;
+
+export const DuesPeriodKeySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}\/\d{4}$/, 'Format periode wajib YYYY/YYYY');
+
+export const DuesMonthKeySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Format bulan wajib YYYY-MM');
+
+export const ToggleAssistantDuesInputSchema = z.object({
+  assistant_id: z.string().uuid('assistant_id tidak valid'),
+  period_key: DuesPeriodKeySchema.optional(),
+  month_key: DuesMonthKeySchema,
+  is_paid: z.boolean(),
+});
+export type ToggleAssistantDuesInput = z.infer<
+  typeof ToggleAssistantDuesInputSchema
+>;
+
+export const BulkUpdateAssistantDuesInputSchema = z.object({
+  period_key: DuesPeriodKeySchema.optional(),
+  updates: z
+    .array(
+      z.object({
+        assistant_id: z.string().uuid('assistant_id tidak valid'),
+        month_key: DuesMonthKeySchema,
+        is_paid: z.boolean(),
+      })
+    )
+    .min(1, 'Minimal 1 item pembaruan iuran')
+    .max(400, 'Maksimal 400 item pembaruan iuran per batch'),
+});
+export type BulkUpdateAssistantDuesInput = z.infer<
+  typeof BulkUpdateAssistantDuesInputSchema
+>;
+
+export const UpdateDuesPeriodInputSchema = z.object({
+  period_key: DuesPeriodKeySchema,
+  label: z.string().trim().min(3).max(120).optional(),
+  start_month: DuesMonthKeySchema.optional(),
+  months_count: z.number().int().min(1).max(24).optional(),
+  monthly_amount: z.number().int().positive().optional(),
+  is_active: z.boolean().optional(),
+});
+export type UpdateDuesPeriodInput = z.infer<
+  typeof UpdateDuesPeriodInputSchema
 >;
 
 // ============================================================================

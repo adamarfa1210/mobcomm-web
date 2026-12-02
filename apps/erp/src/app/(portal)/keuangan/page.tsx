@@ -2,6 +2,7 @@
 
 import type { FinanceCategory, FinanceType } from '@mobcomm/shared';
 import {
+  Check,
   Clock,
   FileSpreadsheet,
   Plus,
@@ -21,6 +22,7 @@ import {
   GroupedBarChart,
   type CashflowBarPoint,
 } from '@/components/ui/grouped-bar-chart';
+import { ProofViewer } from '@/components/ui/proof-viewer';
 import { SoftModal } from '@/components/ui/soft-modal';
 import {
   UnderlineTabs,
@@ -51,6 +53,8 @@ interface FinanceTransactionItem {
   proker_id: string | null;
   source_or_target: string;
   amount: number;
+  transaction_date: string;
+  running_balance: number | null;
   description: string | null;
   proof_url: string | null;
   status: 'Pending' | 'Approved' | 'Rejected';
@@ -69,10 +73,83 @@ interface FinanceTransactionItem {
   } | null;
 }
 
+interface DuesMonthColumn {
+  month_key: string;
+  label: string;
+  full_label: string;
+}
+
+interface AssistantDuesRow {
+  assistant_id: string;
+  nim: string;
+  full_name: string | null;
+  display_name: string;
+  profile_completed: boolean;
+  jabatan_name: string;
+  division_name: string | null;
+  payments: Record<
+    string,
+    {
+      is_paid: boolean;
+      amount: number;
+      paid_at: string | null;
+      transaction_id: string | null;
+    }
+  >;
+  paid_months_count: number;
+  paid_amount: number;
+  remaining_amount: number;
+}
+
+interface DuesMatrixData {
+  period: {
+    period_key: string;
+    label: string;
+    start_month: string;
+    months_count: number;
+    monthly_amount: number;
+  };
+  months: DuesMonthColumn[];
+  summary: {
+    period_key: string;
+    assistant_count: number;
+    paid_slots: number;
+    total_slots: number;
+    total_target: number;
+    total_collected: number;
+    total_remaining: number;
+  };
+  rows: AssistantDuesRow[];
+}
+
 const KEUANGAN_PAGE_TABS: readonly UnderlineTabItem[] = [
   { id: 'ringkasan', label: 'Ringkasan & Arus Kas' },
   { id: 'transaksi', label: 'Transaksi & Persetujuan' },
+  { id: 'iuran', label: 'Iuran Uang Kas' },
 ];
+
+const DUES_STATUS_TABS: readonly UnderlineTabItem[] = [
+  { id: 'ALL', label: 'Semua' },
+  { id: 'LUNAS', label: 'Lunas' },
+  { id: 'BELUM_LUNAS', label: 'Belum Lunas' },
+];
+
+function getTodayJakartaDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+  }).format(new Date());
+}
+
+function formatTransactionDate(value: string): string {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
 
 const DETAIL_MODAL_TABS: readonly UnderlineTabItem[] = [
   { id: 'info', label: 'Info Transaksi' },
@@ -123,9 +200,15 @@ export default function KasAsistenPage() {
   const [catatCategory, setCatatCategory] =
     useState<FinanceCategory>('Kas Asisten');
   const [catatAmount, setCatatAmount] = useState('');
+  const [catatDate, setCatatDate] = useState(getTodayJakartaDate);
   const [catatDescription, setCatatDescription] = useState('');
   const [catatProofFile, setCatatProofFile] = useState<File | null>(null);
   const [catatSubmitting, setCatatSubmitting] = useState(false);
+
+  // Iuran Uang Kas Tab
+  const [duesSearch, setDuesSearch] = useState('');
+  const [duesFilter, setDuesFilter] = useState<string>('ALL');
+  const [togglingCell, setTogglingCell] = useState<string | null>(null);
 
   // 15E-A / 15E-B Modal Detail Transaksi & Bukti Nota
   const [selectedTx, setSelectedTx] = useState<FinanceTransactionItem | null>(
@@ -159,6 +242,15 @@ export default function KasAsistenPage() {
     }
   );
 
+  const {
+    data: duesData,
+    isLoading: duesLoading,
+    refresh: refreshDues,
+  } = useRealtimeQuery<DuesMatrixData>('/api/finance/dues', {
+    topics: ['finance'],
+    staleTimeMs: 4000,
+  });
+
   const loading = sumLoading || txLoading;
   const summary: FinanceSummary = sumData?.summary ?? {
     total_balance: 0,
@@ -176,7 +268,62 @@ export default function KasAsistenPage() {
 
   async function loadFinanceData() {
     invalidateTopics(['finance', 'dashboard']);
-    await Promise.all([refreshSummary(), refreshTransactions()]);
+    await Promise.all([
+      refreshSummary(),
+      refreshTransactions(),
+      refreshDues(),
+    ]);
+  }
+
+  const filteredDuesRows = useMemo(() => {
+    const rows = duesData?.rows ?? [];
+    const q = duesSearch.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (duesFilter === 'LUNAS' && row.remaining_amount !== 0) return false;
+      if (duesFilter === 'BELUM_LUNAS' && row.remaining_amount === 0) {
+        return false;
+      }
+      if (q) {
+        const hay = `${row.display_name} ${row.nim} ${row.division_name ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [duesData, duesSearch, duesFilter]);
+
+  async function handleToggleDues(
+    assistantId: string,
+    monthKey: string,
+    nextPaid: boolean
+  ) {
+    if (!canCrud || !duesData) return;
+    const cellKey = `${assistantId}:${monthKey}`;
+    setTogglingCell(cellKey);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/finance/dues/toggle', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          assistant_id: assistantId,
+          period_key: duesData.period.period_key,
+          month_key: monthKey,
+          is_paid: nextPaid,
+        }),
+      });
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data.message ?? 'Gagal memperbarui status iuran kas',
+        });
+        return;
+      }
+      await loadFinanceData();
+    } finally {
+      setTogglingCell(null);
+    }
   }
 
   const txStatusTabs: readonly UnderlineTabItem[] = useMemo(() => {
@@ -256,6 +403,7 @@ export default function KasAsistenPage() {
           category: catatCategory,
           source_or_target: catatTitle.trim(),
           amount: parsedAmount,
+          transaction_date: catatDate || undefined,
           description: catatDescription.trim() || null,
           proof_url: proofUrl,
           status: 'Approved',
@@ -274,6 +422,7 @@ export default function KasAsistenPage() {
       setCatatModalOpen(false);
       setCatatTitle('');
       setCatatAmount('');
+      setCatatDate(getTodayJakartaDate());
       setCatatDescription('');
       setCatatProofFile(null);
       setFeedback({
@@ -468,7 +617,7 @@ export default function KasAsistenPage() {
             />
           </section>
         </div>
-      ) : (
+      ) : activeTab === 'transaksi' ? (
         <div className="space-y-4">
           {/* 09-B Toolbar: Search Left + Right-Aligned Underline Status Tabs */}
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -495,23 +644,25 @@ export default function KasAsistenPage() {
           </div>
 
           {/* 09-B Table */}
-          <div className="overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white">
+          <div className="min-w-0 overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white">
             <table className="w-full border-collapse text-left text-[13px]">
               <thead>
                 <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[12px] font-semibold text-[#4B5563]">
-                  <th className="px-4 py-2.5">Pengaju</th>
-                  <th className="px-4 py-2.5">Transaksi</th>
-                  <th className="px-4 py-2.5">Kategori</th>
-                  <th className="px-4 py-2.5">Nominal</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Aksi</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Tanggal</th>
+                  <th className="px-3 py-2.5">Pengaju</th>
+                  <th className="px-3 py-2.5">Transaksi</th>
+                  <th className="px-3 py-2.5">Kategori</th>
+                  <th className="px-3 py-2.5">Nominal</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Saldo</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EAECF0]">
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={8}
                       className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                     >
                       Memuat daftar transaksi kas...
@@ -520,7 +671,7 @@ export default function KasAsistenPage() {
                 ) : filteredTransactions.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={8}
                       className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                     >
                       Belum ada transaksi pada filter ini.
@@ -529,17 +680,20 @@ export default function KasAsistenPage() {
                 ) : (
                   filteredTransactions.map((tx) => (
                     <tr key={tx.id} className="hover:bg-[#F8F9FA]">
-                      <td className="px-4 py-3 font-medium whitespace-nowrap text-[#111827]">
+                      <td className="px-3 py-2.5 text-[12px] whitespace-nowrap text-[#4B5563]">
+                        {formatTransactionDate(tx.transaction_date)}
+                      </td>
+                      <td className="px-3 py-2.5 font-medium whitespace-nowrap text-[#111827]">
                         {tx.requester.full_name}
                       </td>
-                      <td className="px-4 py-3 font-medium text-[#111827]">
+                      <td className="max-w-[200px] px-3 py-2.5 font-medium text-[#111827]">
                         {tx.source_or_target}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-[#4B5563]">
+                      <td className="px-3 py-2.5 whitespace-nowrap text-[#4B5563]">
                         {tx.category}
                       </td>
                       <td
-                        className={`px-4 py-3 font-semibold whitespace-nowrap ${
+                        className={`px-3 py-2.5 font-semibold whitespace-nowrap ${
                           tx.type === 'IN'
                             ? 'text-[#15803D]'
                             : 'text-[#DC2626]'
@@ -548,7 +702,12 @@ export default function KasAsistenPage() {
                         {tx.type === 'IN' ? '+' : '-'}{' '}
                         {formatRupiah(tx.amount)}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-[12px] font-medium whitespace-nowrap text-[#374151]">
+                        {tx.running_balance !== null
+                          ? formatRupiah(tx.running_balance)
+                          : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                             tx.status === 'Approved'
@@ -561,7 +720,7 @@ export default function KasAsistenPage() {
                           {tx.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
                         {tx.status === 'Pending' && canCrud ? (
                           <div className="inline-flex items-center gap-2">
                             <button
@@ -607,6 +766,218 @@ export default function KasAsistenPage() {
                           >
                             Detail →
                           </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        /* Tab 3: Matriks Iuran Uang Kas 12 Bulan */
+        <div className="min-w-0 space-y-4">
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <div>
+                <div className="text-[12px] font-medium text-[#6B7280]">
+                  Target Iuran ({duesData?.period.period_key ?? '2026/2027'})
+                </div>
+                <div className="mt-1.5 text-[20px] font-bold tracking-tight text-[#111827]">
+                  {formatRupiah(duesData?.summary.total_target ?? 0)}
+                </div>
+                <div className="mt-1 text-[11px] text-[#6B7280]">
+                  {duesData?.summary.assistant_count ?? 0} asisten ·{' '}
+                  {formatRupiah(duesData?.period.monthly_amount ?? 15000)}/bln
+                </div>
+              </div>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+                <Users className="h-4 w-4" strokeWidth={1.75} />
+              </div>
+            </div>
+
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <div>
+                <div className="text-[12px] font-medium text-[#6B7280]">
+                  Iuran Kas Terkumpul
+                </div>
+                <div className="mt-1.5 text-[20px] font-bold tracking-tight text-[#15803D]">
+                  {formatRupiah(duesData?.summary.total_collected ?? 0)}
+                </div>
+                <div className="mt-1 text-[11px] font-medium text-[#15803D]">
+                  {duesData?.summary.paid_slots ?? 0} /{' '}
+                  {duesData?.summary.total_slots ?? 0} bulan lunas
+                </div>
+              </div>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#ECFDF5] text-[#15803D]">
+                <Wallet className="h-4 w-4" strokeWidth={1.75} />
+              </div>
+            </div>
+
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4">
+              <div>
+                <div className="text-[12px] font-medium text-[#6B7280]">
+                  Sisa Pembayaran
+                </div>
+                <div className="mt-1.5 text-[20px] font-bold tracking-tight text-[#DC2626]">
+                  {formatRupiah(duesData?.summary.total_remaining ?? 0)}
+                </div>
+                <div className="mt-1 text-[11px] text-[#6B7280]">
+                  {canCrud
+                    ? 'Centang otomatis mencatat Kas IN'
+                    : 'Mode baca (VIEW_ONLY)'}
+                </div>
+              </div>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FEF2F2] text-[#DC2626]">
+                <Clock className="h-4 w-4" strokeWidth={1.75} />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="relative w-full sm:w-[260px]">
+              <Search
+                className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#9CA3AF]"
+                strokeWidth={1.75}
+              />
+              <input
+                type="text"
+                value={duesSearch}
+                onChange={(e) => setDuesSearch(e.target.value)}
+                placeholder="Cari nama atau NIM asisten..."
+                aria-label="Cari nama atau NIM asisten"
+                className="h-9 w-full rounded-lg border border-[#D1D5DB] bg-white pr-3 pl-8 text-[12px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            <UnderlineTabs
+              tabs={DUES_STATUS_TABS}
+              activeTab={duesFilter}
+              onTabChange={setDuesFilter}
+            />
+          </div>
+
+          <div className="min-w-0 overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white">
+            <table className="w-full border-collapse text-left text-[12px]">
+              <thead>
+                <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] font-semibold text-[#4B5563]">
+                  <th className="px-3 py-2.5 whitespace-nowrap">No</th>
+                  <th className="sticky left-0 z-10 bg-[#F8F9FA] px-3 py-2.5 whitespace-nowrap">
+                    Nama Asisten
+                  </th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Divisi</th>
+                  {(duesData?.months ?? []).map((m) => (
+                    <th
+                      key={m.month_key}
+                      title={m.full_label}
+                      className="px-2 py-2.5 text-center whitespace-nowrap"
+                    >
+                      {m.label}
+                    </th>
+                  ))}
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                    Sisa
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EAECF0]">
+                {duesLoading ? (
+                  <tr>
+                    <td
+                      colSpan={(duesData?.months.length ?? 12) + 4}
+                      className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
+                    >
+                      Memuat matriks iuran uang kas...
+                    </td>
+                  </tr>
+                ) : filteredDuesRows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={(duesData?.months.length ?? 12) + 4}
+                      className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
+                    >
+                      Tidak ada asisten pada filter ini.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredDuesRows.map((row, idx) => (
+                    <tr key={row.assistant_id} className="hover:bg-[#F8F9FA]">
+                      <td className="px-3 py-2.5 text-[#6B7280]">{idx + 1}</td>
+                      <td className="sticky left-0 z-10 bg-white px-3 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 font-semibold text-[#111827]">
+                          <span>{row.display_name}</span>
+                          {!row.profile_completed ? (
+                            <span className="rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-medium text-[#B45309]">
+                              Onboarding
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[11px] text-[#6B7280]">
+                          {row.nim}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap text-[#4B5563]">
+                        {row.division_name ?? '—'}
+                      </td>
+                      {(duesData?.months ?? []).map((m) => {
+                        const cell = row.payments[m.month_key];
+                        const isPaid = Boolean(cell?.is_paid);
+                        const cellKey = `${row.assistant_id}:${m.month_key}`;
+                        const busy = togglingCell === cellKey;
+                        return (
+                          <td
+                            key={m.month_key}
+                            className="px-2 py-2.5 text-center"
+                          >
+                            {canCrud ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                aria-label={`${row.display_name} ${m.full_label}`}
+                                aria-pressed={isPaid}
+                                onClick={() =>
+                                  void handleToggleDues(
+                                    row.assistant_id,
+                                    m.month_key,
+                                    !isPaid
+                                  )
+                                }
+                                className={`inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
+                                  isPaid
+                                    ? 'border-[#15803D] bg-[#ECFDF5] text-[#15803D] hover:bg-[#D1FAE5]'
+                                    : 'border-[#D1D5DB] bg-white text-transparent hover:border-[#9CA3AF]'
+                                } disabled:opacity-50`}
+                              >
+                                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                              </button>
+                            ) : (
+                              <span
+                                className={`inline-flex h-6 w-6 items-center justify-center rounded-md border ${
+                                  isPaid
+                                    ? 'border-[#BBF7D0] bg-[#ECFDF5] text-[#15803D]'
+                                    : 'border-[#EAECF0] bg-[#F8F9FA] text-[#9CA3AF]'
+                                }`}
+                              >
+                                {isPaid ? (
+                                  <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                                ) : (
+                                  '—'
+                                )}
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        {row.remaining_amount === 0 ? (
+                          <span className="inline-flex rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#15803D]">
+                            Lunas
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-[#DC2626]">
+                            {formatRupiah(row.remaining_amount)}
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -726,6 +1097,23 @@ export default function KasAsistenPage() {
 
           <div className="flex flex-col gap-1.5">
             <label
+              htmlFor="catat-date"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Tanggal Transaksi *
+            </label>
+            <input
+              id="catat-date"
+              type="date"
+              required
+              value={catatDate}
+              onChange={(e) => setCatatDate(e.target.value)}
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
               htmlFor="catat-desc"
               className="text-[13px] font-medium text-[#111827]"
             >
@@ -810,6 +1198,7 @@ export default function KasAsistenPage() {
                   {selectedTx.source_or_target}
                 </div>
                 <div className="mt-1 text-[12px] text-[#6B7280]">
+                  {formatTransactionDate(selectedTx.transaction_date)} ·{' '}
                   {selectedTx.category} ·{' '}
                   {selectedTx.type === 'IN' ? 'Pemasukan' : 'Pengeluaran'} ·{' '}
                   <span className="font-semibold text-[#111827]">
@@ -863,10 +1252,9 @@ export default function KasAsistenPage() {
           ) : (
             <div className="flex flex-col items-center gap-3">
               {selectedTx.proof_url ? (
-                <img
-                  src={selectedTx.proof_url}
+                <ProofViewer
+                  url={selectedTx.proof_url}
                   alt="Bukti nota transaksi"
-                  className="max-h-[300px] w-full rounded-xl border border-[#E5E7EB] object-contain"
                 />
               ) : (
                 <div className="w-full rounded-xl border border-dashed border-[#D1D5DB] bg-[#F8F9FA] py-12 text-center text-[13px] text-[#6B7280]">

@@ -475,7 +475,7 @@ describe('M8 — Dynamic Sort Order Master Asisten, Admin Label Exclusion & Hide
     const toolsJson = (await toolsListRes.json()) as {
       result: { tools: Array<{ name: string }> };
     };
-    expect(toolsJson.result.tools).toHaveLength(22);
+    expect(toolsJson.result.tools).toHaveLength(23);
 
     // get_dashboard_summary excludes Admin
     const dashTool = await callMcpTool<{

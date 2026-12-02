@@ -378,7 +378,7 @@ describe('m9-mcp-domain-migration (e2e)', () => {
     const listJson = (await listRes.json()) as {
       result: { tools: Array<{ name: string }> };
     };
-    expect(listJson.result.tools).toHaveLength(22);
+    expect(listJson.result.tools).toHaveLength(23);
 
     const ctxRes = await mcpRpc(
       app,

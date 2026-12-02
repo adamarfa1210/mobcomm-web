@@ -358,6 +358,10 @@ export function registerMcpCreateTools(
           ? 'IN'
           : 'OUT');
 
+      const todayDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+      }).format(new Date());
+
       const [created] = await db
         .insert(financeTransactions)
         .values({
@@ -366,6 +370,7 @@ export function registerMcpCreateTools(
           proker_id: parsed.data.proker_id ?? null,
           source_or_target: parsed.data.source_or_target,
           amount: parsed.data.amount,
+          transaction_date: parsed.data.transaction_date ?? todayDate,
           description: parsed.data.description ?? null,
           proof_url: null,
           status: 'Pending',

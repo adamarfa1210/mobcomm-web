@@ -1,16 +1,26 @@
 import {
+  BulkUpdateAssistantDuesInputSchema,
   CreateDirectCashTransactionInputSchema,
   CreateFinanceRequestInputSchema,
   RejectFinanceTransactionInputSchema,
+  ToggleAssistantDuesInputSchema,
+  UpdateDuesPeriodInputSchema,
 } from '@mobcomm/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import {
   assistants,
+  financeDuesPeriods,
   financeTransactions,
   jabatanPositions,
 } from '../db/schema.js';
+import {
+  applyDuesUpdates,
+  DuesDomainError,
+  getDuesMatrixData,
+  getTodayJakartaDate,
+} from '../lib/finance-dues.js';
 import {
   requireAuth,
   requireJabatanPermission,
@@ -31,7 +41,10 @@ export function createFinanceRoutes(
     const rows = await db
       .select()
       .from(financeTransactions)
-      .orderBy(desc(financeTransactions.created_at));
+      .orderBy(
+        asc(financeTransactions.transaction_date),
+        asc(financeTransactions.created_at)
+      );
 
     const assistantRows = await db
       .select({
@@ -56,25 +69,39 @@ export function createFinanceRoutes(
       ])
     );
 
-    return rows.map((tx) => ({
-      ...tx,
-      requester: assistantMap.get(tx.requested_by) ?? {
-        id: tx.requested_by,
-        nim: 'Unknown',
-        full_name: 'Unknown',
-        jabatan_name: '—',
-      },
-      approver: tx.approved_by
-        ? (assistantMap.get(tx.approved_by) ?? null)
-        : null,
-    }));
+    let running = 0;
+    const withBalance = rows.map((tx) => {
+      let runningBalance: number | null = null;
+      if (tx.status === 'Approved') {
+        running += tx.type === 'IN' ? tx.amount : -tx.amount;
+        runningBalance = running;
+      }
+      return {
+        ...tx,
+        running_balance: runningBalance,
+        requester: assistantMap.get(tx.requested_by) ?? {
+          id: tx.requested_by,
+          nim: 'Unknown',
+          full_name: 'Unknown',
+          jabatan_name: '—',
+        },
+        approver: tx.approved_by
+          ? (assistantMap.get(tx.approved_by) ?? null)
+          : null,
+      };
+    });
+
+    return withBalance.reverse();
   }
 
   router.get(
     '/summary',
     requireJabatanPermission('kas.asisten', ['CRUD', 'VIEW_ONLY']),
     async (c) => {
-      const allTx = await db.select().from(financeTransactions);
+      const [allTx, duesMatrix] = await Promise.all([
+        db.select().from(financeTransactions),
+        getDuesMatrixData(db),
+      ]);
 
       let totalIncome = 0;
       let totalExpense = 0;
@@ -94,13 +121,7 @@ export function createFinanceRoutes(
           continue;
         }
 
-        const dateObj =
-          tx.created_at instanceof Date
-            ? tx.created_at
-            : new Date(tx.created_at);
-        const monthKey = `${dateObj.getUTCFullYear()}-${String(
-          dateObj.getUTCMonth() + 1
-        ).padStart(2, '0')}`;
+        const monthKey = tx.transaction_date.slice(0, 7);
         const bucket = monthlyMap.get(monthKey) ?? {
           month: monthKey,
           income: 0,
@@ -136,6 +157,17 @@ export function createFinanceRoutes(
             net_profit: totalBalance,
             pending_count: pendingCount,
           },
+          dues_summary: duesMatrix
+            ? {
+                period_key: duesMatrix.summary.period_key,
+                assistant_count: duesMatrix.summary.assistant_count,
+                paid_slots: duesMatrix.summary.paid_slots,
+                total_slots: duesMatrix.summary.total_slots,
+                dues_target: duesMatrix.summary.total_target,
+                dues_collected: duesMatrix.summary.total_collected,
+                dues_remaining: duesMatrix.summary.total_remaining,
+              }
+            : null,
           cashflow_series: cashflowSeries,
         },
         200
@@ -150,6 +182,7 @@ export function createFinanceRoutes(
       const statusFilter = (c.req.query('status') ?? '').trim();
       const categoryFilter = (c.req.query('category') ?? '').trim();
       const typeFilter = (c.req.query('type') ?? '').trim();
+      const monthFilter = (c.req.query('month') ?? '').trim();
 
       const enriched = await enrichTransactions();
       const filtered = enriched.filter((tx) => {
@@ -164,6 +197,13 @@ export function createFinanceRoutes(
           return false;
         }
         if (typeFilter && typeFilter !== 'ALL' && tx.type !== typeFilter) {
+          return false;
+        }
+        if (
+          monthFilter &&
+          monthFilter !== 'ALL' &&
+          !tx.transaction_date.startsWith(monthFilter)
+        ) {
           return false;
         }
         return true;
@@ -204,6 +244,7 @@ export function createFinanceRoutes(
           proker_id: parsed.data.proker_id ?? null,
           source_or_target: parsed.data.source_or_target,
           amount: parsed.data.amount,
+          transaction_date: parsed.data.transaction_date ?? getTodayJakartaDate(),
           description: parsed.data.description ?? null,
           proof_url: parsed.data.proof_url ?? null,
           status: initialStatus,
@@ -288,6 +329,7 @@ export function createFinanceRoutes(
           proker_id: parsed.data.proker_id ?? null,
           source_or_target: parsed.data.source_or_target,
           amount: parsed.data.amount,
+          transaction_date: parsed.data.transaction_date ?? getTodayJakartaDate(),
           description: parsed.data.description ?? null,
           proof_url: parsed.data.proof_url ?? null,
           status: 'Pending',
@@ -382,6 +424,8 @@ export function createFinanceRoutes(
           proker_id: parsed.data.proker_id ?? null,
           source_or_target: parsed.data.source_or_target,
           amount: parsed.data.amount,
+          transaction_date:
+            parsed.data.transaction_date ?? found.transaction_date,
           description: parsed.data.description ?? null,
           proof_url:
             parsed.data.proof_url !== undefined
@@ -555,6 +599,218 @@ export function createFinanceRoutes(
       });
 
       return c.json({ transaction: updated }, 200);
+    }
+  );
+
+  router.get(
+    '/dues',
+    requireJabatanPermission('kas.asisten', ['CRUD', 'VIEW_ONLY']),
+    async (c) => {
+      const periodKey = c.req.query('period')?.trim() || undefined;
+      const search = c.req.query('search')?.trim() || undefined;
+      const rawPaymentStatus = (
+        c.req.query('payment_status') ?? 'ALL'
+      ).trim();
+      const paymentStatus =
+        rawPaymentStatus === 'LUNAS' || rawPaymentStatus === 'BELUM_LUNAS'
+          ? rawPaymentStatus
+          : 'ALL';
+
+      const data = await getDuesMatrixData(db, {
+        periodKey,
+        search,
+        paymentStatus,
+      });
+
+      if (!data) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Periode iuran kas tidak ditemukan' },
+          404
+        );
+      }
+
+      return c.json(data, 200);
+    }
+  );
+
+  router.put(
+    '/dues/toggle',
+    requireJabatanPermission('kas.asisten', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = ToggleAssistantDuesInputSchema.safeParse(body);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Input iuran kas tidak valid',
+          },
+          400
+        );
+      }
+
+      try {
+        const result = await applyDuesUpdates(db, {
+          periodKey: parsed.data.period_key,
+          updates: [
+            {
+              assistant_id: parsed.data.assistant_id,
+              month_key: parsed.data.month_key,
+              is_paid: parsed.data.is_paid,
+            },
+          ],
+          actorId: auth.assistant.id,
+        });
+
+        await auditService.record({
+          entity_type: 'assistant_dues',
+          entity_id: `${parsed.data.assistant_id}:${parsed.data.month_key}`,
+          action: 'TOGGLE_ASSISTANT_DUES',
+          performed_by: auth.assistant.nim,
+          details: {
+            period_key: result.period_key,
+            month_key: parsed.data.month_key,
+            is_paid: parsed.data.is_paid,
+            created_transactions: result.created_transactions,
+            reversed_transactions: result.reversed_transactions,
+          },
+        });
+
+        return c.json(result, 200);
+      } catch (err) {
+        if (err instanceof DuesDomainError) {
+          return c.json(
+            { error: err.code, message: err.message },
+            err.status
+          );
+        }
+        throw err;
+      }
+    }
+  );
+
+  router.put(
+    '/dues/bulk',
+    requireJabatanPermission('kas.asisten', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = BulkUpdateAssistantDuesInputSchema.safeParse(body);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ??
+              'Input pembaruan massal iuran kas tidak valid',
+          },
+          400
+        );
+      }
+
+      try {
+        const result = await applyDuesUpdates(db, {
+          periodKey: parsed.data.period_key,
+          updates: parsed.data.updates,
+          actorId: auth.assistant.id,
+        });
+
+        await auditService.record({
+          entity_type: 'assistant_dues',
+          entity_id: result.period_key,
+          action: 'BULK_UPDATE_ASSISTANT_DUES',
+          performed_by: auth.assistant.nim,
+          details: {
+            period_key: result.period_key,
+            updated_count: result.updated_count,
+            created_transactions: result.created_transactions,
+            reversed_transactions: result.reversed_transactions,
+          },
+        });
+
+        return c.json(result, 200);
+      } catch (err) {
+        if (err instanceof DuesDomainError) {
+          return c.json(
+            { error: err.code, message: err.message },
+            err.status
+          );
+        }
+        throw err;
+      }
+    }
+  );
+
+  router.patch(
+    '/dues/period',
+    requireJabatanPermission('kas.asisten', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = UpdateDuesPeriodInputSchema.safeParse(body);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ??
+              'Konfigurasi periode iuran kas tidak valid',
+          },
+          400
+        );
+      }
+
+      const existing = await db
+        .select()
+        .from(financeDuesPeriods)
+        .where(eq(financeDuesPeriods.period_key, parsed.data.period_key));
+
+      const now = new Date();
+      let saved;
+      if (existing[0]) {
+        const [updated] = await db
+          .update(financeDuesPeriods)
+          .set({
+            label: parsed.data.label ?? existing[0].label,
+            start_month: parsed.data.start_month ?? existing[0].start_month,
+            months_count: parsed.data.months_count ?? existing[0].months_count,
+            monthly_amount:
+              parsed.data.monthly_amount ?? existing[0].monthly_amount,
+            is_active: parsed.data.is_active ?? existing[0].is_active,
+            updated_at: now,
+          })
+          .where(eq(financeDuesPeriods.period_key, parsed.data.period_key))
+          .returning();
+        saved = updated;
+      } else {
+        const [created] = await db
+          .insert(financeDuesPeriods)
+          .values({
+            period_key: parsed.data.period_key,
+            label:
+              parsed.data.label ??
+              `Uang Kas Mobcomm ${parsed.data.period_key}`,
+            start_month:
+              parsed.data.start_month ??
+              `${parsed.data.period_key.slice(0, 4)}-06`,
+            months_count: parsed.data.months_count ?? 12,
+            monthly_amount: parsed.data.monthly_amount ?? 15000,
+            is_active: parsed.data.is_active ?? false,
+          })
+          .returning();
+        saved = created;
+      }
+
+      await auditService.record({
+        entity_type: 'finance_dues_period',
+        entity_id: parsed.data.period_key,
+        action: 'UPSERT_FINANCE_DUES_PERIOD',
+        performed_by: auth.assistant.nim,
+      });
+
+      return c.json({ period: saved }, 200);
     }
   );
 

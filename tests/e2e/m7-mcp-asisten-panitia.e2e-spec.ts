@@ -608,7 +608,7 @@ describe('M7 — Atomic MCP Tools (Import NIM, Divisi & Panitia Proker) & Transp
       result: { tools: Array<{ name: string }> };
     };
     const toolNames = listJson.result.tools.map((t) => t.name);
-    expect(toolNames).toHaveLength(22);
+    expect(toolNames).toHaveLength(23);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         'list_jabatan',

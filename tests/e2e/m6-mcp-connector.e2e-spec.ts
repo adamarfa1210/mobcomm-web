@@ -618,6 +618,7 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
       created_by: koorRow!.id,
     });
     await db.insert(financeTransactions).values({
+      transaction_date: '2026-11-30',
       type: 'IN',
       category: 'Kas Asisten',
       source_or_target: 'Iuran Lab',

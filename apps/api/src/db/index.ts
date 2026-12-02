@@ -275,6 +275,8 @@ export async function applySchemaMigrations(
       proker_id UUID,
       source_or_target TEXT NOT NULL,
       amount INTEGER NOT NULL,
+      transaction_date TEXT,
+      external_ref TEXT,
       description TEXT,
       proof_url TEXT,
       status TEXT NOT NULL DEFAULT 'Pending',
@@ -283,6 +285,85 @@ export async function applySchemaMigrations(
       approved_by UUID REFERENCES assistants(id) ON DELETE SET NULL,
       approved_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE finance_transactions
+    ADD COLUMN IF NOT EXISTS transaction_date TEXT;
+  `);
+
+  await dbInstance.execute(sql`
+    UPDATE finance_transactions
+    SET transaction_date = to_char(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')
+    WHERE transaction_date IS NULL;
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE finance_transactions
+    ALTER COLUMN transaction_date SET NOT NULL;
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE finance_transactions
+    ADD COLUMN IF NOT EXISTS external_ref TEXT;
+  `);
+
+  await dbInstance.execute(sql`
+    DROP INDEX IF EXISTS finance_transactions_external_ref_idx;
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS finance_transactions_external_ref_idx
+    ON finance_transactions(external_ref);
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS finance_dues_periods (
+      period_key TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      start_month TEXT NOT NULL,
+      months_count INTEGER NOT NULL DEFAULT 12,
+      monthly_amount INTEGER NOT NULL DEFAULT 15000,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO finance_dues_periods (
+      period_key,
+      label,
+      start_month,
+      months_count,
+      monthly_amount,
+      is_active
+    )
+    VALUES (
+      '2026/2027',
+      'Uang Kas Mobcomm 2026/2027',
+      '2026-06',
+      12,
+      15000,
+      TRUE
+    )
+    ON CONFLICT (period_key) DO NOTHING;
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS assistant_dues_payments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      period_key TEXT NOT NULL REFERENCES finance_dues_periods(period_key) ON DELETE CASCADE,
+      month_key TEXT NOT NULL,
+      is_paid BOOLEAN NOT NULL DEFAULT FALSE,
+      amount INTEGER NOT NULL DEFAULT 15000,
+      paid_at TIMESTAMPTZ,
+      transaction_id UUID REFERENCES finance_transactions(id) ON DELETE SET NULL,
+      updated_by UUID REFERENCES assistants(id) ON DELETE SET NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT assistant_dues_payments_unique_idx UNIQUE (assistant_id, period_key, month_key)
     );
   `);
 
