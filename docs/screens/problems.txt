@@ -22,3 +22,5 @@
 [FIXED] /settings | desktop-1280 | Force-revoke MCP token confirmation modal showed literal markdown backticks around /mcp -> Replaced literal backticks with <code>/mcp</code> element
 [FIXED] /keuangan | desktop-1280 | 8-column Transaksi & Persetujuan table overflowed card wrapper clipping Aksi/Detail buttons -> Tightened cell padding (px-3 py-2.5) and capped description width (max-w-[200px])
 [FIXED] /keuangan | desktop-1280 & mobile-390 | Weekly/monthly group divider row & 8-column table overflowed slightly on 1280px and clipped divider subtotal/badge on 390px mobile scroll -> Tightened cells to px-2.5 and made colSpan divider button sticky left within mobile viewport width
+[FIXED] /proker/[id] | desktop-1280 | Kanban card due_date wrapped onto two lines alongside Menunggu ACC Progres badge -> Added shrink-0 and whitespace-nowrap to due_date label and clock icon
+[FIXED] /proker/[id]/panitia | desktop-1280 | Proker subnav briefly flashed Settings tab during initial loading state before access flags resolved -> Changed Settings tab visibility in ProkerSubnav to fail closed until access.can_view_settings resolves true

@@ -427,11 +427,11 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
     };
     expect(nabilaView.tasks).toHaveLength(1);
     expect(nabilaView.tasks[0]?.id).toBe(taskAcara1Id);
-    // BUG-011: Other division's tasks must not leak in progress_by_division[].tasks
+    // M12: With proker.progress.visibility = OWN_DIVISION, other divisions are completely omitted from progress_by_division
     const sponsorProg = nabilaView.progress_by_division.find(
       (p) => p.division.id === divSponsorId
     );
-    expect(sponsorProg?.tasks).toHaveLength(0);
+    expect(sponsorProg).toBeUndefined();
 
     // Nabila tries direct status update -> 403 Forbidden (must submit progress approval)
     const directDenied = await app.request(

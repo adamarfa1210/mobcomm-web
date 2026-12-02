@@ -1,4 +1,5 @@
 import {
+  ALL_DIVISIONS_SENTINEL,
   CreateProkerSlotInputSchema,
   CreateProkerTaskInputSchema,
   DirectUpdateTaskStatusInputSchema,
@@ -7,8 +8,8 @@ import {
   SubmitTaskProgressInputSchema,
   UpdateProkerInfoInputSchema,
   UpdateProkerStatusInputSchema,
+  UpdateTaskDueDateInputSchema,
   UpsertProkerMemberInputSchema,
-  type ProkerRole,
 } from '@mobcomm/shared';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -19,11 +20,15 @@ import {
   labDivisions,
   prokerDivisions,
   prokerMembers,
-  prokerRolePermissions,
   prokers,
   prokerTasks,
   taskStatusRequests,
 } from '../db/schema.js';
+import {
+  ALL_DIVISIONS_BADGE,
+  resolveProkerMemberAccess,
+  type ProkerMemberAccess,
+} from '../lib/proker-access.js';
 import {
   requireAuth,
   requireJabatanPermission,
@@ -31,23 +36,6 @@ import {
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
-
-function mapDisplayRoleToProkerRoleKey(
-  displayRole: string | null
-): ProkerRole | null {
-  switch (displayRole) {
-    case 'Penanggung Jawab':
-      return 'PENANGGUNG_JAWAB';
-    case 'Inti':
-      return 'INTI';
-    case 'Kepala Divisi':
-      return 'KEPALA_DIVISI';
-    case 'Staff Divisi':
-      return 'STAFF_DIVISI';
-    default:
-      return null;
-  }
-}
 
 export function createProkersRoutes(
   db: AppDatabase
@@ -60,79 +48,33 @@ export function createProkersRoutes(
   async function resolveMemberAccess(
     prokerId: string,
     leadAssistantId: string,
-    auth: AuthenticatedContext
-  ) {
-    const memberRows = await db
-      .select()
-      .from(prokerMembers)
-      .where(
-        and(
-          eq(prokerMembers.proker_id, prokerId),
-          eq(prokerMembers.assistant_id, auth.assistant.id)
-        )
-      );
-
-    const member = memberRows[0] ?? null;
-    const isLead = leadAssistantId === auth.assistant.id;
-    const effectiveDisplayRole = isLead
-      ? 'Penanggung Jawab'
-      : (member?.proker_role ?? null);
-    const roleKey = mapDisplayRoleToProkerRoleKey(effectiveDisplayRole);
-
-    const rolePerms = await db.select().from(prokerRolePermissions);
-    let panitiaAccess: string | null = null;
-    let kanbanAccess: string | null = null;
-
-    if (roleKey) {
-      for (const rp of rolePerms) {
-        if (rp.proker_role === roleKey && rp.rule_key === 'proker.panitia') {
-          panitiaAccess = rp.access_level;
-        }
-        if (rp.proker_role === roleKey && rp.rule_key === 'proker.kanban') {
-          kanbanAccess = rp.access_level;
-        }
-      }
-    }
-
-    const canManagePanitia = panitiaAccess === 'CRUD';
-    const canCreateTask =
-      kanbanAccess === 'CREATE_AND_APPROVE' ||
-      kanbanAccess === 'MANAGE_DIVISION_TASKS';
-    const canDirectChangeStatus =
-      kanbanAccess === 'CREATE_AND_APPROVE' ||
-      kanbanAccess === 'MANAGE_DIVISION_TASKS';
-    const canApproveProgress =
-      kanbanAccess === 'CREATE_AND_APPROVE' ||
-      kanbanAccess === 'MANAGE_DIVISION_TASKS';
-    const canHideOrDeleteTask =
-      kanbanAccess === 'CREATE_AND_APPROVE' ||
-      kanbanAccess === 'MANAGE_DIVISION_TASKS';
-    const canViewAllDivisions =
-      kanbanAccess === 'CREATE_AND_APPROVE' ||
-      auth.permissions['proker.manager'] === 'ALLOWED';
-
-    return {
-      member,
-      effectiveDisplayRole,
-      roleKey,
-      panitiaAccess,
-      kanbanAccess,
-      canManagePanitia,
-      canCreateTask,
-      canDirectChangeStatus,
-      canApproveProgress,
-      canHideOrDeleteTask,
-      canViewAllDivisions,
-    };
+    auth: AuthenticatedContext,
+    divisions?: ReadonlyArray<{ id: string }>
+  ): Promise<ProkerMemberAccess> {
+    const divs =
+      divisions ??
+      (await db
+        .select({ id: prokerDivisions.id })
+        .from(prokerDivisions)
+        .where(eq(prokerDivisions.proker_id, prokerId)));
+    return resolveProkerMemberAccess({
+      db,
+      prokerId,
+      leadAssistantId,
+      assistantId: auth.assistant.id,
+      jabatanPermissions: auth.permissions,
+      divisions: divs,
+    });
   }
 
   function isDivisionRestrictedOutOfScope(
-    access: Awaited<ReturnType<typeof resolveMemberAccess>>,
-    targetDivisionId: string
+    access: ProkerMemberAccess,
+    targetDivisionId: string | null
   ): boolean {
     return (
       access.kanbanAccess === 'MANAGE_DIVISION_TASKS' &&
-      access.member?.proker_division_id !== targetDivisionId
+      (!targetDivisionId ||
+        access.member?.proker_division_id !== targetDivisionId)
     );
   }
 
@@ -419,14 +361,13 @@ export function createProkersRoutes(
     );
   });
 
-  // Least-privilege assistant directory for Proker Manager & Panitia management (BUG-010)
+  // Least-privilege assistant directory for Proker Manager & Panitia management (BUG-010, M12)
   router.get('/candidates', async (c) => {
     const auth = c.get('auth');
     const masterAsistenLevel = auth.permissions['master.asisten'];
     const canViaJabatan =
       auth.permissions['proker.manager'] === 'ALLOWED' ||
-      masterAsistenLevel === 'CRUD' ||
-      masterAsistenLevel === 'VIEW_ONLY';
+      masterAsistenLevel === 'CRUD';
 
     let allowed = canViaJabatan;
     if (!allowed) {
@@ -441,13 +382,26 @@ export function createProkersRoutes(
 
     if (!allowed) {
       const memberRows = await db
-        .select({ proker_role: prokerMembers.proker_role })
+        .select({
+          proker_id: prokerMembers.proker_id,
+          lead_assistant_id: prokers.lead_assistant_id,
+        })
         .from(prokerMembers)
+        .innerJoin(prokers, eq(prokerMembers.proker_id, prokers.id))
         .where(eq(prokerMembers.assistant_id, auth.assistant.id));
-      allowed = memberRows.some(
-        (m) =>
-          m.proker_role === 'Penanggung Jawab' || m.proker_role === 'Inti'
-      );
+
+      for (const m of memberRows) {
+        const access = await resolveMemberAccess(
+          m.proker_id,
+          m.lead_assistant_id,
+          auth,
+          []
+        );
+        if (access.canAddPanitia || access.canManagePanitia) {
+          allowed = true;
+          break;
+        }
+      }
     }
 
     if (!allowed) {
@@ -519,17 +473,18 @@ export function createProkersRoutes(
       );
     }
 
-    const access = await resolveMemberAccess(
-      prokerId,
-      proker.lead_assistant_id,
-      auth
-    );
-
     const divisions = await db
       .select()
       .from(prokerDivisions)
       .where(eq(prokerDivisions.proker_id, prokerId))
       .orderBy(asc(prokerDivisions.name));
+
+    const access = await resolveMemberAccess(
+      prokerId,
+      proker.lead_assistant_id,
+      auth,
+      divisions
+    );
 
     const divisionMap = new Map(divisions.map((d) => [d.id, d]));
 
@@ -546,10 +501,12 @@ export function createProkersRoutes(
       ])
     );
 
-    const rawMembers = await db
-      .select()
-      .from(prokerMembers)
-      .where(eq(prokerMembers.proker_id, prokerId));
+    const rawMembers = access.canViewPanitia
+      ? await db
+          .select()
+          .from(prokerMembers)
+          .where(eq(prokerMembers.proker_id, prokerId))
+      : [];
 
     const members = rawMembers.map((m) => ({
       id: m.id,
@@ -576,39 +533,72 @@ export function createProkersRoutes(
       .from(taskStatusRequests)
       .orderBy(desc(taskStatusRequests.created_at));
 
-    const visibleTasks = rawTasks
-      .filter((task) => {
-        if (!access.canHideOrDeleteTask && task.is_hidden) {
-          return false;
-        }
-        if (!access.canViewAllDivisions) {
-          const userDivisionId = access.member?.proker_division_id;
-          if (!userDivisionId || task.target_division_id !== userDivisionId) {
-            return false;
-          }
-        }
-        return true;
-      })
-      .map((task) => {
-        const taskReqs = rawRequests
-          .filter((r) => r.task_id === task.id)
-          .map((r) => ({
-            ...r,
-            requester_name:
-              assistantMap.get(r.requested_by)?.full_name ?? 'Asisten',
-            reviewer_name: r.reviewed_by
-              ? (assistantMap.get(r.reviewed_by)?.full_name ?? null)
-              : null,
-          }));
+    const canSeeHiddenTask = (task: typeof rawTasks[number]): boolean => {
+      if (!task.is_hidden) return true;
+      if (task.is_all_divisions) return access.canManageAllDivisionsTask;
+      return (
+        access.canHideOrDeleteTask &&
+        (access.canViewAllDivisionsKanban ||
+          task.target_division_id === access.member?.proker_division_id)
+      );
+    };
 
-        return {
-          ...task,
-          division: divisionMap.get(task.target_division_id) ?? null,
-          creator_name:
-            assistantMap.get(task.created_by)?.full_name ?? 'Asisten',
-          status_requests: taskReqs,
-        };
-      });
+    const mapTaskDto = (task: typeof rawTasks[number]) => {
+      const taskReqs = rawRequests
+        .filter((r) => r.task_id === task.id)
+        .map((r) => ({
+          ...r,
+          requester_name:
+            assistantMap.get(r.requested_by)?.full_name ?? 'Asisten',
+          reviewer_name: r.reviewed_by
+            ? (assistantMap.get(r.reviewed_by)?.full_name ?? null)
+            : null,
+        }));
+
+      return {
+        ...task,
+        division: task.is_all_divisions
+          ? ALL_DIVISIONS_BADGE
+          : task.target_division_id
+            ? (divisionMap.get(task.target_division_id) ?? null)
+            : null,
+        creator_name:
+          assistantMap.get(task.created_by)?.full_name ?? 'Asisten',
+        status_requests: taskReqs,
+      };
+    };
+
+    const userDivisionId = access.member?.proker_division_id ?? null;
+
+    const visibleTasks = !access.canViewKanban
+      ? []
+      : rawTasks
+          .filter((task) => {
+            if (!canSeeHiddenTask(task)) return false;
+            if (!access.canViewAllDivisionsKanban) {
+              if (task.is_all_divisions) return true;
+              if (!userDivisionId || task.target_division_id !== userDivisionId) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .map(mapTaskDto);
+
+    const calendarTasks = !access.canViewCalendar
+      ? []
+      : rawTasks
+          .filter((task) => {
+            if (task.is_hidden) return false;
+            if (!access.canViewAllDivisionsCalendar) {
+              if (task.is_all_divisions) return true;
+              if (!userDivisionId || task.target_division_id !== userDivisionId) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .map(mapTaskDto);
 
     const pendingTaskIdSet = new Set(
       rawRequests
@@ -616,9 +606,15 @@ export function createProkersRoutes(
         .map((r) => r.task_id)
     );
 
-    const progressByDivision = divisions.map((div) => {
+    const visibleProgressDivisions = !access.canViewProgress
+      ? []
+      : access.canViewAllDivisionsProgress
+        ? divisions
+        : divisions.filter((div) => div.id === userDivisionId);
+
+    const progressByDivision = visibleProgressDivisions.map((div) => {
       const divTasks = rawTasks.filter(
-        (t) => t.target_division_id === div.id && !t.is_hidden
+        (t) => !t.is_all_divisions && t.target_division_id === div.id && !t.is_hidden
       );
       const doneTasks = divTasks.filter((t) => t.status === 'Done');
       const divMembers = members.filter(
@@ -631,12 +627,10 @@ export function createProkersRoutes(
       const pendingProgressCount = divTasks.filter((t) =>
         pendingTaskIdSet.has(t.id)
       ).length;
-      const canSeeDivTasks =
-        access.canViewAllDivisions ||
-        access.member?.proker_division_id === div.id;
 
       return {
         division: div,
+        is_all_divisions: false,
         total_tasks: divTasks.length,
         done_tasks: doneTasks.length,
         percentage:
@@ -646,16 +640,62 @@ export function createProkersRoutes(
         member_count: divMembers.length,
         lead_name: divLead?.full_name ?? null,
         pending_progress_count: pendingProgressCount,
-        tasks: canSeeDivTasks
-          ? divTasks.map((t) => ({
-              ...t,
-              division: div,
-              creator_name:
-                assistantMap.get(t.created_by)?.full_name ?? 'Asisten',
-            }))
-          : [],
+        tasks: divTasks.map((t) => ({
+          ...t,
+          division: div,
+          creator_name:
+            assistantMap.get(t.created_by)?.full_name ?? 'Asisten',
+          status_requests: rawRequests
+            .filter((r) => r.task_id === t.id)
+            .map((r) => ({
+              ...r,
+              requester_name:
+                assistantMap.get(r.requested_by)?.full_name ?? 'Asisten',
+              reviewer_name: r.reviewed_by
+                ? (assistantMap.get(r.reviewed_by)?.full_name ?? null)
+                : null,
+            })),
+        })),
       };
     });
+
+    if (access.canViewProgress) {
+      const allDivTasks = rawTasks.filter(
+        (t) => t.is_all_divisions && !t.is_hidden
+      );
+      if (allDivTasks.length > 0) {
+        const doneAllDiv = allDivTasks.filter((t) => t.status === 'Done');
+        const pendingAllDivCount = allDivTasks.filter((t) =>
+          pendingTaskIdSet.has(t.id)
+        ).length;
+        progressByDivision.unshift({
+          division: { ...ALL_DIVISIONS_BADGE, proker_id: prokerId },
+          is_all_divisions: true,
+          total_tasks: allDivTasks.length,
+          done_tasks: doneAllDiv.length,
+          percentage: Math.round((doneAllDiv.length / allDivTasks.length) * 100),
+          member_count: members.length,
+          lead_name: 'Lintas Divisi (Semua Panitia)',
+          pending_progress_count: pendingAllDivCount,
+          tasks: allDivTasks.map((t) => ({
+            ...t,
+            division: { ...ALL_DIVISIONS_BADGE, proker_id: prokerId },
+            creator_name:
+              assistantMap.get(t.created_by)?.full_name ?? 'Asisten',
+            status_requests: rawRequests
+              .filter((r) => r.task_id === t.id)
+              .map((r) => ({
+                ...r,
+                requester_name:
+                  assistantMap.get(r.requested_by)?.full_name ?? 'Asisten',
+                reviewer_name: r.reviewed_by
+                  ? (assistantMap.get(r.reviewed_by)?.full_name ?? null)
+                  : null,
+              })),
+          })),
+        });
+      }
+    }
 
     return c.json(
       {
@@ -670,16 +710,34 @@ export function createProkersRoutes(
         divisions,
         members,
         tasks: visibleTasks,
+        calendar_tasks: calendarTasks,
         progress_by_division: progressByDivision,
         current_member_access: {
           proker_role: access.effectiveDisplayRole,
           proker_division_id: access.member?.proker_division_id ?? null,
+          can_view_panitia: access.canViewPanitia,
           can_manage_panitia: access.canManagePanitia,
+          can_add_panitia: access.canAddPanitia,
+          can_view_kanban: access.canViewKanban,
+          can_view_all_divisions_kanban: access.canViewAllDivisionsKanban,
+          can_view_all_divisions: access.canViewAllDivisionsKanban,
           can_create_task: access.canCreateTask,
+          allowed_task_division_ids: access.allowedTaskDivisionIds,
           can_direct_change_status: access.canDirectChangeStatus,
           can_approve_progress: access.canApproveProgress,
           can_hide_or_delete_task: access.canHideOrDeleteTask,
-          can_view_all_divisions: access.canViewAllDivisions,
+          can_submit_progress: access.canSubmitProgress,
+          can_create_all_divisions_task: access.canCreateAllDivisionsTask,
+          can_manage_all_divisions_task: access.canManageAllDivisionsTask,
+          can_submit_all_divisions_task: access.canSubmitAllDivisionsTask,
+          can_view_progress: access.canViewProgress,
+          can_view_all_divisions_progress: access.canViewAllDivisionsProgress,
+          can_manage_progress: access.canManageProgress,
+          can_view_calendar: access.canViewCalendar,
+          can_view_all_divisions_calendar: access.canViewAllDivisionsCalendar,
+          can_manage_calendar: access.canManageCalendar,
+          can_view_settings: access.canViewSettings,
+          can_manage_settings: access.canManageSettings,
         },
       },
       200
@@ -719,7 +777,7 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (!access.canManagePanitia) {
+    if (!access.canManagePanitia && !access.canManageSettings) {
       return c.json(
         {
           error: 'FORBIDDEN',
@@ -787,15 +845,6 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (!access.canManagePanitia) {
-      return c.json(
-        {
-          error: 'FORBIDDEN',
-          message: 'Tidak memiliki izin mengelola kepanitiaan proker',
-        },
-        403
-      );
-    }
 
     const body = await c.req.json().catch(() => null);
     const parsed = UpsertProkerMemberInputSchema.safeParse(body);
@@ -808,6 +857,36 @@ export function createProkersRoutes(
             'Input kepanitiaan proker tidak valid',
         },
         400
+      );
+    }
+
+    const existingMemberRows = await db
+      .select({ id: prokerMembers.id })
+      .from(prokerMembers)
+      .where(
+        and(
+          eq(prokerMembers.proker_id, prokerId),
+          eq(prokerMembers.assistant_id, parsed.data.assistant_id)
+        )
+      );
+    const isExistingMember = Boolean(existingMemberRows[0]);
+
+    if (isExistingMember && !access.canManagePanitia) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message: 'Tidak memiliki izin mengubah role atau divisi panitia proker',
+        },
+        403
+      );
+    }
+    if (!isExistingMember && !access.canAddPanitia) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message: 'Role Proker Anda tidak memiliki izin menambah panitia baru',
+        },
+        403
       );
     }
 
@@ -1016,36 +1095,66 @@ export function createProkersRoutes(
       );
     }
 
-    const divRows = await db
-      .select()
-      .from(prokerDivisions)
-      .where(
-        and(
-          eq(prokerDivisions.id, parsed.data.target_division_id),
-          eq(prokerDivisions.proker_id, prokerId)
-        )
-      );
+    const isAllDivisions =
+      parsed.data.is_all_divisions === true ||
+      parsed.data.target_division_id === ALL_DIVISIONS_SENTINEL;
 
-    if (!divRows[0]) {
-      return c.json(
-        {
-          error: 'INVALID_DIVISION',
-          message: 'Divisi tujuan tugas tidak terdaftar pada proker ini',
-        },
-        400
-      );
-    }
+    let resolvedTargetDivisionId: string | null = null;
 
-    if (
-      isDivisionRestrictedOutOfScope(access, parsed.data.target_division_id)
-    ) {
-      return c.json(
-        {
-          error: 'FORBIDDEN_DIVISION',
-          message: 'Kepala Divisi hanya dapat menambah task untuk divisinya sendiri',
-        },
-        403
-      );
+    if (isAllDivisions) {
+      if (!access.canCreateAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Role Proker Anda tidak memiliki izin membuat jobdesk Semua Divisi',
+          },
+          403
+        );
+      }
+    } else {
+      const targetDivId = parsed.data.target_division_id;
+      if (!targetDivId || targetDivId === ALL_DIVISIONS_SENTINEL) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message: 'Divisi tujuan tugas wajib dipilih',
+          },
+          400
+        );
+      }
+
+      const divRows = await db
+        .select()
+        .from(prokerDivisions)
+        .where(
+          and(
+            eq(prokerDivisions.id, targetDivId),
+            eq(prokerDivisions.proker_id, prokerId)
+          )
+        );
+
+      if (!divRows[0]) {
+        return c.json(
+          {
+            error: 'INVALID_DIVISION',
+            message: 'Divisi tujuan tugas tidak terdaftar pada proker ini',
+          },
+          400
+        );
+      }
+
+      if (isDivisionRestrictedOutOfScope(access, targetDivId)) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Kepala Divisi hanya dapat menambah task untuk divisinya sendiri',
+          },
+          403
+        );
+      }
+      resolvedTargetDivisionId = targetDivId;
     }
 
     const [created] = await db
@@ -1053,7 +1162,8 @@ export function createProkersRoutes(
       .values({
         proker_id: prokerId,
         title: parsed.data.title,
-        target_division_id: parsed.data.target_division_id,
+        target_division_id: resolvedTargetDivisionId,
+        is_all_divisions: isAllDivisions,
         description: parsed.data.description ?? null,
         image_urls: parsed.data.image_urls ?? [],
         external_links: parsed.data.external_links ?? [],
@@ -1072,7 +1182,8 @@ export function createProkersRoutes(
       details: {
         proker_id: prokerId,
         title: parsed.data.title,
-        target_division_id: parsed.data.target_division_id,
+        is_all_divisions: isAllDivisions,
+        target_division_id: resolvedTargetDivisionId,
       },
     });
 
@@ -1113,16 +1224,6 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (!access.canDirectChangeStatus) {
-      return c.json(
-        {
-          error: 'APPROVAL_REQUIRED',
-          message:
-            'Role Proker Anda wajib mengajukan perubahan status melalui formulir progres approval',
-        },
-        403
-      );
-    }
 
     const body = await c.req.json().catch(() => null);
     const parsed = DirectUpdateTaskStatusInputSchema.safeParse(body);
@@ -1148,14 +1249,46 @@ export function createProkersRoutes(
       return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
     }
 
-    if (isDivisionRestrictedOutOfScope(access, existingTask.target_division_id)) {
-      return c.json(
-        {
-          error: 'FORBIDDEN_DIVISION',
-          message: 'Kepala Divisi hanya dapat mengubah status task divisinya sendiri',
-        },
-        403
-      );
+    if (existingTask.is_all_divisions) {
+      if (!access.canManageAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'APPROVAL_REQUIRED',
+            message:
+              'Role Proker Anda tidak memiliki izin mengubah status task Semua Divisi secara langsung',
+          },
+          403
+        );
+      }
+    } else {
+      const canDirectOrProgressAcc =
+        access.canDirectChangeStatus ||
+        (access.canManageProgress && parsed.data.status === 'Done');
+      if (!canDirectOrProgressAcc) {
+        return c.json(
+          {
+            error: 'APPROVAL_REQUIRED',
+            message:
+              'Role Proker Anda wajib mengajukan perubahan status melalui formulir progres approval',
+          },
+          403
+        );
+      }
+      if (
+        isDivisionRestrictedOutOfScope(access, existingTask.target_division_id) ||
+        (!access.canDirectChangeStatus &&
+          !access.canViewAllDivisionsProgress &&
+          access.member?.proker_division_id !== existingTask.target_division_id)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Kepala Divisi hanya dapat mengubah status task divisinya sendiri',
+          },
+          403
+        );
+      }
     }
 
     const [updated] = await db
@@ -1237,17 +1370,41 @@ export function createProkersRoutes(
       return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
     }
 
-    if (
-      !access.canViewAllDivisions &&
-      access.member?.proker_division_id !== task.target_division_id
-    ) {
-      return c.json(
-        {
-          error: 'FORBIDDEN_DIVISION',
-          message: 'Anda hanya dapat mengajukan progres untuk task divisi Anda sendiri',
-        },
-        403
-      );
+    if (task.is_all_divisions) {
+      if (!access.canSubmitAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Jobdesk Semua Divisi bersifat View Only (Reminder) untuk Role Proker Anda',
+          },
+          403
+        );
+      }
+    } else {
+      if (!access.canSubmitProgress) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Role Proker Anda hanya memiliki akses Lihat Saja (View Only) pada Kanban',
+          },
+          403
+        );
+      }
+      if (
+        !access.canViewAllDivisionsKanban &&
+        access.member?.proker_division_id !== task.target_division_id
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Anda hanya dapat mengajukan progres untuk task divisi Anda sendiri',
+          },
+          403
+        );
+      }
     }
 
     const body = await c.req.json().catch(() => null);
@@ -1325,16 +1482,6 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (!access.canApproveProgress) {
-      return c.json(
-        {
-          error: 'FORBIDDEN',
-          message:
-            'Role Proker Anda tidak memiliki izin memberikan ACC progres task',
-        },
-        403
-      );
-    }
 
     const reqRows = await db
       .select({
@@ -1360,14 +1507,38 @@ export function createProkersRoutes(
 
     const { statusReq, task: foundTask } = matched;
 
-    if (isDivisionRestrictedOutOfScope(access, foundTask.target_division_id)) {
-      return c.json(
-        {
-          error: 'FORBIDDEN_DIVISION',
-          message: 'Kepala Divisi hanya dapat menyetujui progres task divisinya sendiri',
-        },
-        403
-      );
+    if (foundTask.is_all_divisions) {
+      if (!access.canManageAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Role Proker Anda tidak memiliki izin memberikan ACC pada task Semua Divisi',
+          },
+          403
+        );
+      }
+    } else {
+      if (!access.canApproveProgress && !access.canManageProgress) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Role Proker Anda tidak memiliki izin memberikan ACC progres task',
+          },
+          403
+        );
+      }
+      if (isDivisionRestrictedOutOfScope(access, foundTask.target_division_id)) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Kepala Divisi hanya dapat menyetujui progres task divisinya sendiri',
+          },
+          403
+        );
+      }
     }
 
     if (statusReq.approval_status !== 'PENDING') {
@@ -1458,15 +1629,6 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (!access.canHideOrDeleteTask) {
-      return c.json(
-        {
-          error: 'FORBIDDEN',
-          message: 'Tidak memiliki izin menyembunyikan task',
-        },
-        403
-      );
-    }
 
     const existing = await db
       .select()
@@ -1479,14 +1641,36 @@ export function createProkersRoutes(
       return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
     }
 
-    if (isDivisionRestrictedOutOfScope(access, existing[0].target_division_id)) {
-      return c.json(
-        {
-          error: 'FORBIDDEN_DIVISION',
-          message: 'Kepala Divisi hanya dapat menyembunyikan task divisinya sendiri',
-        },
-        403
-      );
+    if (existing[0].is_all_divisions) {
+      if (!access.canManageAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Tidak memiliki izin menyembunyikan task Semua Divisi',
+          },
+          403
+        );
+      }
+    } else {
+      if (!access.canHideOrDeleteTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Tidak memiliki izin menyembunyikan task',
+          },
+          403
+        );
+      }
+      if (isDivisionRestrictedOutOfScope(access, existing[0].target_division_id)) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Kepala Divisi hanya dapat menyembunyikan task divisinya sendiri',
+          },
+          403
+        );
+      }
     }
 
     const body = (await c.req.json().catch(() => null)) as {
@@ -1543,15 +1727,6 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (!access.canHideOrDeleteTask) {
-      return c.json(
-        {
-          error: 'FORBIDDEN',
-          message: 'Tidak memiliki izin menghapus task',
-        },
-        403
-      );
-    }
 
     const existing = await db
       .select()
@@ -1564,14 +1739,36 @@ export function createProkersRoutes(
       return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
     }
 
-    if (isDivisionRestrictedOutOfScope(access, existing[0].target_division_id)) {
-      return c.json(
-        {
-          error: 'FORBIDDEN_DIVISION',
-          message: 'Kepala Divisi hanya dapat menghapus task divisinya sendiri',
-        },
-        403
-      );
+    if (existing[0].is_all_divisions) {
+      if (!access.canManageAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Tidak memiliki izin menghapus task Semua Divisi',
+          },
+          403
+        );
+      }
+    } else {
+      if (!access.canHideOrDeleteTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Tidak memiliki izin menghapus task',
+          },
+          403
+        );
+      }
+      if (isDivisionRestrictedOutOfScope(access, existing[0].target_division_id)) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_DIVISION',
+            message:
+              'Kepala Divisi hanya dapat menghapus task divisinya sendiri',
+          },
+          403
+        );
+      }
     }
 
     await db
@@ -1592,6 +1789,124 @@ export function createProkersRoutes(
     });
 
     return c.json({ status: 'deleted' }, 200);
+  });
+
+  // 10E: Calendar Proker — Update task due date (requires proker.calendar.manage = MANAGE)
+  router.patch('/:id/tasks/:taskId/due-date', requireUuidParam('taskId'), async (c) => {
+    const auth = c.get('auth');
+    const prokerId = c.req.param('id');
+    const taskId = c.req.param('taskId');
+
+    const prokerRows = await db
+      .select()
+      .from(prokers)
+      .where(eq(prokers.id, prokerId));
+    const proker = prokerRows[0];
+
+    if (!proker) {
+      return c.json(
+        { error: 'NOT_FOUND', message: 'Program kerja tidak ditemukan' },
+        404
+      );
+    }
+
+    if (proker.status === 'PAUSED') {
+      return c.json(
+        {
+          error: 'PROKER_PAUSED',
+          message: 'Proker sedang Paused (read-only)',
+        },
+        409
+      );
+    }
+
+    const access = await resolveMemberAccess(
+      prokerId,
+      proker.lead_assistant_id,
+      auth
+    );
+    if (!access.canManageCalendar) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message:
+            'Role Proker Anda tidak memiliki izin mengelola jadwal tenggat pada Calendar Proker',
+        },
+        403
+      );
+    }
+
+    const existing = await db
+      .select()
+      .from(prokerTasks)
+      .where(
+        and(eq(prokerTasks.id, taskId), eq(prokerTasks.proker_id, prokerId))
+      );
+    if (!existing[0]) {
+      return c.json({ error: 'NOT_FOUND', message: 'Task tidak ditemukan' }, 404);
+    }
+
+    if (existing[0].is_all_divisions) {
+      if (!access.canManageAllDivisionsTask) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Tidak memiliki izin mengubah tenggat task Semua Divisi',
+          },
+          403
+        );
+      }
+    } else if (
+      !access.canViewAllDivisionsCalendar &&
+      access.member?.proker_division_id !== existing[0].target_division_id
+    ) {
+      return c.json(
+        {
+          error: 'FORBIDDEN_DIVISION',
+          message:
+            'Anda hanya dapat mengubah jadwal task divisi Anda sendiri',
+        },
+        403
+      );
+    }
+
+    const body = await c.req.json().catch(() => null);
+    const parsed = UpdateTaskDueDateInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'VALIDATION_ERROR',
+          message:
+            parsed.error.issues[0]?.message ?? 'Format tanggal tenggat tidak valid',
+        },
+        400
+      );
+    }
+
+    const [updated] = await db
+      .update(prokerTasks)
+      .set({
+        due_date: parsed.data.due_date,
+        updated_at: new Date(),
+      })
+      .where(
+        and(eq(prokerTasks.id, taskId), eq(prokerTasks.proker_id, prokerId))
+      )
+      .returning();
+
+    await auditService.record({
+      entity_type: 'proker_task',
+      entity_id: taskId,
+      action: 'UPDATE_PROKER_TASK_DUE_DATE',
+      performed_by: auth.assistant.nim,
+      details: {
+        proker_id: prokerId,
+        due_date: parsed.data.due_date,
+      },
+    });
+
+    return c.json({ task: updated }, 200);
   });
 
   // 10F-A: Settings — Update Proker Info
@@ -1617,10 +1932,7 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (
-      !access.canManagePanitia &&
-      auth.permissions['proker.manager'] !== 'ALLOWED'
-    ) {
+    if (!access.canManageSettings) {
       return c.json(
         {
           error: 'FORBIDDEN',
@@ -1684,10 +1996,7 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (
-      !access.canManagePanitia &&
-      auth.permissions['proker.manager'] !== 'ALLOWED'
-    ) {
+    if (!access.canManageSettings) {
       return c.json(
         {
           error: 'FORBIDDEN',
@@ -1752,10 +2061,7 @@ export function createProkersRoutes(
       proker.lead_assistant_id,
       auth
     );
-    if (
-      !access.canManagePanitia &&
-      auth.permissions['proker.manager'] !== 'ALLOWED'
-    ) {
+    if (!access.canManageSettings) {
       return c.json(
         {
           error: 'FORBIDDEN',

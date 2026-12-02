@@ -8,7 +8,10 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
-import { ProkerSubnav } from '@/components/proker/proker-subnav';
+import {
+  ProkerSubnav,
+  type ProkerSubnavAccessFlags,
+} from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 import { uploadMediaFile } from '@/lib/upload-media';
@@ -63,6 +66,7 @@ export default function DetailProkerSettingsPage() {
 
   const {
     data: prokerDetail,
+    isLoading: loading,
     refresh: refreshProkerSettings,
   } = useRealtimeQuery<{
     proker: {
@@ -75,10 +79,19 @@ export default function DetailProkerSettingsPage() {
     };
     members: Array<{ id: string }>;
     divisions: ProkerDivision[];
+    current_member_access?: ProkerSubnavAccessFlags & {
+      can_manage_settings?: boolean;
+    };
   }>(`/api/prokers/${prokerId}`, {
     topics: ['prokers'],
     staleTimeMs: 4000,
   });
+
+  const canViewSettings =
+    prokerDetail?.current_member_access?.can_view_settings !== false;
+  const canManageSettings = Boolean(
+    prokerDetail?.current_member_access?.can_manage_settings
+  );
 
   useEffect(() => {
     if (!prokerDetail) return;
@@ -257,9 +270,27 @@ export default function DetailProkerSettingsPage() {
         startDate={startDate || null}
         endDate={endDate || null}
         memberCount={memberCount}
+        access={prokerDetail?.current_member_access}
       />
 
-      {feedback ? (
+      {!loading && prokerDetail && !canViewSettings ? (
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-8 text-center">
+          <p className="text-[14px] font-semibold text-[#111827]">
+            Akses Settings Proker Dibatasi
+          </p>
+          <p className="mt-1 text-[13px] text-[#6B7280]">
+            Role Proker Anda tidak memiliki izin untuk mengakses pengaturan program kerja ini.
+          </p>
+        </div>
+      ) : (
+        <>
+          {!loading && prokerDetail && !canManageSettings ? (
+            <div className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7]/60 px-4 py-2.5 text-[12px] font-medium text-[#B45309]">
+              Mode Lihat Saja (View Only): Anda dapat melihat informasi proker tetapi tidak dapat mengubah data, status, atau menghapus proker.
+            </div>
+          ) : null}
+
+          {feedback ? (
         <div
           className={`rounded-lg px-4 py-2.5 text-[13px] font-medium ${
             feedback.type === 'success'
@@ -328,19 +359,21 @@ export default function DetailProkerSettingsPage() {
                   <div className="text-[11px] text-[#6B7280]">
                     Ditampilkan pada kartu /proker · Format JPG/WebP maks. 2 MB
                   </div>
-                  <label
-                    htmlFor="settings-cover-file"
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
-                  >
-                    {uploadingCover ? 'Mengunggah...' : 'Ganti Foto Cover'}
-                    <input
-                      id="settings-cover-file"
-                      type="file"
-                      accept="image/*"
-                      onChange={handleCoverUpload}
-                      className="hidden"
-                    />
-                  </label>
+                  {canManageSettings ? (
+                    <label
+                      htmlFor="settings-cover-file"
+                      className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
+                    >
+                      {uploadingCover ? 'Mengunggah...' : 'Ganti Foto Cover'}
+                      <input
+                        id="settings-cover-file"
+                        type="file"
+                        accept="image/*"
+                        onChange={handleCoverUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  ) : null}
                 </div>
               </div>
 
@@ -355,9 +388,10 @@ export default function DetailProkerSettingsPage() {
                   id="set-proker-name"
                   type="text"
                   required
+                  disabled={!canManageSettings}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827] disabled:bg-[#F3F4F6]"
                 />
               </div>
 
@@ -371,9 +405,10 @@ export default function DetailProkerSettingsPage() {
                 <textarea
                   id="set-proker-desc"
                   rows={3}
+                  disabled={!canManageSettings}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
+                  className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827] disabled:bg-[#F3F4F6]"
                 />
               </div>
 
@@ -387,9 +422,10 @@ export default function DetailProkerSettingsPage() {
                 <input
                   id="set-proker-start"
                   type="date"
+                  disabled={!canManageSettings}
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827] disabled:bg-[#F3F4F6]"
                 />
               </div>
 
@@ -403,9 +439,10 @@ export default function DetailProkerSettingsPage() {
                 <input
                   id="set-proker-end"
                   type="date"
+                  disabled={!canManageSettings}
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827] disabled:bg-[#F3F4F6]"
                 />
               </div>
 
@@ -428,26 +465,30 @@ export default function DetailProkerSettingsPage() {
                       <X className="h-3 w-3 opacity-60" strokeWidth={2} />
                     </span>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => setDivModalOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#D1D5DB] bg-[#F8F9FA] px-3 py-1 text-[12px] font-semibold text-[#111827] hover:bg-[#F3F4F6]"
-                  >
-                    <Plus className="h-3 w-3" strokeWidth={2} />
-                    <span>Divisi</span>
-                  </button>
+                  {canManageSettings ? (
+                    <button
+                      type="button"
+                      onClick={() => setDivModalOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#D1D5DB] bg-[#F8F9FA] px-3 py-1 text-[12px] font-semibold text-[#111827] hover:bg-[#F3F4F6]"
+                    >
+                      <Plus className="h-3 w-3" strokeWidth={2} />
+                      <span>Divisi</span>
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
-              <div className="mt-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex h-10 items-center justify-center rounded-[10px] bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
-                >
-                  {saving ? 'Menyimpan...' : 'Simpan Perubahan Proker'}
-                </button>
-              </div>
+              {canManageSettings ? (
+                <div className="mt-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex h-10 items-center justify-center rounded-[10px] bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+                  >
+                    {saving ? 'Menyimpan...' : 'Simpan Perubahan Proker'}
+                  </button>
+                </div>
+              ) : null}
             </form>
           ) : (
             <div className="flex flex-col gap-7">
@@ -465,6 +506,7 @@ export default function DetailProkerSettingsPage() {
                   </label>
                   <select
                     id="set-proker-status"
+                    disabled={!canManageSettings}
                     value={status}
                     onChange={(e) =>
                       setStatus(
@@ -475,7 +517,7 @@ export default function DetailProkerSettingsPage() {
                           | 'DIBATALKAN'
                       )
                     }
-                    className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+                    className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827] disabled:bg-[#F3F4F6]"
                   >
                     <option value="BERJALAN">Berjalan</option>
                     <option value="PAUSED">Paused (Kanban Read-Only)</option>
@@ -489,37 +531,43 @@ export default function DetailProkerSettingsPage() {
                   </p>
                 </div>
 
-                <div>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="flex h-10 items-center justify-center rounded-[10px] bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
-                  >
-                    {saving ? 'Memperbarui...' : 'Simpan Perubahan Status'}
-                  </button>
-                </div>
+                {canManageSettings ? (
+                  <div>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="flex h-10 items-center justify-center rounded-[10px] bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+                    >
+                      {saving ? 'Memperbarui...' : 'Simpan Perubahan Status'}
+                    </button>
+                  </div>
+                ) : null}
               </form>
 
-              <div className="space-y-3 border-t border-[#E5E7EB] pt-5">
-                <h3 className="text-[15px] font-bold text-[#DC2626]">
-                  Hapus Program Kerja
-                </h3>
-                <p className="text-[12px] text-[#6B7280]">
-                  Menghapus proker akan membuang seluruh board Kanban, panitia,
-                  agenda kalender, dan riwayat task secara permanen.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setDeleteModalOpen(true)}
-                  className="inline-flex h-10 items-center justify-center rounded-[10px] bg-[#DC2626] px-5 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
-                >
-                  Delete Proker Permanen
-                </button>
-              </div>
+              {canManageSettings ? (
+                <div className="space-y-3 border-t border-[#E5E7EB] pt-5">
+                  <h3 className="text-[15px] font-bold text-[#DC2626]">
+                    Hapus Program Kerja
+                  </h3>
+                  <p className="text-[12px] text-[#6B7280]">
+                    Menghapus proker akan membuang seluruh board Kanban, panitia,
+                    agenda kalender, dan riwayat task secara permanen.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteModalOpen(true)}
+                    className="inline-flex h-10 items-center justify-center rounded-[10px] bg-[#DC2626] px-5 text-[13px] font-semibold text-white hover:bg-[#B91C1C]"
+                  >
+                    Delete Proker Permanen
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
         </div>
       </div>
+        </>
+      )}
 
       {/* 15P Modal Tambah Divisi */}
       <SoftModal

@@ -159,7 +159,8 @@ export function registerMcpCreateTools(
         .values({
           proker_id,
           title: parsed.data.title,
-          target_division_id: parsed.data.target_division_id,
+          target_division_id: division.id,
+          is_all_divisions: false,
           description: parsed.data.description ?? null,
           image_urls: [],
           external_links: parsed.data.external_links ?? [],
@@ -250,15 +251,32 @@ export function registerMcpCreateTools(
         return mcpToolError('NOT_FOUND', 'Task tidak ditemukan', 404);
       }
 
-      if (
-        !access.canViewAllDivisions &&
-        access.member?.proker_division_id !== task.target_division_id
-      ) {
-        return mcpToolError(
-          'FORBIDDEN_DIVISION',
-          'Anda hanya dapat mengajukan progres untuk task divisi Anda sendiri',
-          403
-        );
+      if (task.is_all_divisions) {
+        if (!access.canSubmitAllDivisionsTask) {
+          return mcpToolError(
+            'FORBIDDEN',
+            'Jobdesk Semua Divisi bersifat View Only (Reminder) untuk Role Proker Anda',
+            403
+          );
+        }
+      } else {
+        if (!access.canSubmitProgress) {
+          return mcpToolError(
+            'FORBIDDEN',
+            'Role Proker Anda hanya memiliki akses Lihat Saja (View Only) pada Kanban',
+            403
+          );
+        }
+        if (
+          !access.canViewAllDivisions &&
+          access.member?.proker_division_id !== task.target_division_id
+        ) {
+          return mcpToolError(
+            'FORBIDDEN_DIVISION',
+            'Anda hanya dapat mengajukan progres untuk task divisi Anda sendiri',
+            403
+          );
+        }
       }
 
       const parsed = SubmitTaskProgressInputSchema.safeParse({

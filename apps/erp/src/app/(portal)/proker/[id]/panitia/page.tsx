@@ -4,7 +4,10 @@ import type { ProkerMemberRole } from '@mobcomm/shared';
 import { Pencil, Plus, Search, UserPlus, UserX } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { ProkerSubnav } from '@/components/proker/proker-subnav';
+import {
+  ProkerSubnav,
+  type ProkerSubnavAccessFlags,
+} from '@/components/proker/proker-subnav';
 import { getInitials } from '@/components/ui/avatar-stack';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
@@ -74,6 +77,8 @@ export default function DetailProkerPanitiaPage() {
 
   // 15M Modal Tambah / Edit Panitia Proker
   const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [memberModalMode, setMemberModalMode] = useState<'add' | 'edit'>('add');
+  const [memberModalError, setMemberModalError] = useState<string | null>(null);
   const [selectedAssistantId, setSelectedAssistantId] = useState('');
   const [selectedRole, setSelectedRole] =
     useState<ProkerMemberRole>('Staff Divisi');
@@ -99,24 +104,33 @@ export default function DetailProkerPanitiaPage() {
     };
     divisions: ProkerDivision[];
     members: ProkerMemberItem[];
-    current_member_access?: {
+    current_member_access?: ProkerSubnavAccessFlags & {
       can_manage_panitia?: boolean;
+      can_add_panitia?: boolean;
     };
   }>(`/api/prokers/${prokerId}`, {
     topics: ['prokers'],
     staleTimeMs: 4000,
   });
 
+  const canViewPanitia =
+    prokerData?.current_member_access?.can_view_panitia !== false;
   const canManagePanitia = Boolean(
     prokerData?.current_member_access?.can_manage_panitia
+  );
+  const canAddPanitia = Boolean(
+    prokerData?.current_member_access?.can_add_panitia
   );
 
   const { data: assistantsData } = useRealtimeQuery<{
     assistants: AssistantOption[];
-  }>(canManagePanitia ? '/api/prokers/candidates' : null, {
-    topics: ['assistants', 'prokers'],
-    staleTimeMs: 10000,
-  });
+  }>(
+    canAddPanitia || canManagePanitia ? '/api/prokers/candidates' : null,
+    {
+      topics: ['assistants', 'prokers'],
+      staleTimeMs: 10000,
+    }
+  );
 
   const prokerName = prokerData?.proker.name ?? 'Program Kerja';
   const prokerStatus = prokerData?.proker.status ?? 'BERJALAN';
@@ -178,9 +192,20 @@ export default function DetailProkerPanitiaPage() {
   const roleRequiresDivision =
     selectedRole === 'Kepala Divisi' || selectedRole === 'Staff Divisi';
 
+  const selectableAssistants = useMemo(() => {
+    if (memberModalMode === 'edit') return assistants;
+    const existingIds = new Set(members.map((m) => m.assistant_id));
+    const nonMembers = assistants.filter((a) => !existingIds.has(a.id));
+    return nonMembers.length > 0 ? nonMembers : assistants;
+  }, [assistants, members, memberModalMode]);
+
   function openAddMemberModal() {
-    if (assistants[0]) {
-      setSelectedAssistantId(assistants[0].id);
+    setMemberModalMode('add');
+    setMemberModalError(null);
+    const existingIds = new Set(members.map((m) => m.assistant_id));
+    const firstNew = assistants.find((a) => !existingIds.has(a.id)) ?? assistants[0];
+    if (firstNew) {
+      setSelectedAssistantId(firstNew.id);
     }
     setSelectedRole('Staff Divisi');
     if (divisions[0]) {
@@ -190,6 +215,8 @@ export default function DetailProkerPanitiaPage() {
   }
 
   function openEditMemberModal(item: ProkerMemberItem) {
+    setMemberModalMode('edit');
+    setMemberModalError(null);
     setSelectedAssistantId(item.assistant_id);
     setSelectedRole(item.proker_role ?? 'Staff Divisi');
     setSelectedDivisionId(
@@ -200,11 +227,11 @@ export default function DetailProkerPanitiaPage() {
 
   async function handleSaveMember() {
     setFeedback(null);
+    setMemberModalError(null);
     if (roleRequiresDivision && !selectedDivisionId) {
-      setFeedback({
-        type: 'error',
-        text: 'Kepala Divisi dan Staff Divisi wajib memilih Divisi Proker',
-      });
+      setMemberModalError(
+        'Kepala Divisi dan Staff Divisi wajib memilih Divisi Proker'
+      );
       return;
     }
 
@@ -225,10 +252,9 @@ export default function DetailProkerPanitiaPage() {
 
       const data = (await res.json()) as { message?: string };
       if (!res.ok) {
-        setFeedback({
-          type: 'error',
-          text: data.message ?? 'Gagal menyimpan data panitia proker',
-        });
+        setMemberModalError(
+          data.message ?? 'Gagal menyimpan data panitia proker'
+        );
         return;
       }
 
@@ -283,11 +309,23 @@ export default function DetailProkerPanitiaPage() {
         prokerStatus={prokerStatus}
         startDate={startDate}
         endDate={endDate}
-        memberCount={members.length}
+        memberCount={canViewPanitia ? members.length : undefined}
+        access={prokerData?.current_member_access}
       />
 
-      {/* Filter Bar + CTA (10C) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {!loading && prokerData && !canViewPanitia ? (
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-8 text-center">
+          <p className="text-[14px] font-semibold text-[#111827]">
+            Akses Tab Panitia Dibatasi
+          </p>
+          <p className="mt-1 text-[13px] text-[#6B7280]">
+            Role Proker Anda tidak memiliki izin untuk melihat daftar kepanitiaan proker ini.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Filter Bar + CTA (10C) */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2.5">
           <div className="relative min-w-[210px] flex-1 sm:max-w-[260px]">
             <Search
@@ -342,15 +380,17 @@ export default function DetailProkerPanitiaPage() {
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddMemberModal}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#1E242B] px-3.5 text-[12px] font-semibold text-white hover:bg-[#111827]"
-        >
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>Tambah Panitia</span>
-        </button>
-      </div>
+          {canAddPanitia ? (
+            <button
+              type="button"
+              onClick={openAddMemberModal}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#1E242B] px-3.5 text-[12px] font-semibold text-white hover:bg-[#111827]"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Tambah Panitia</span>
+            </button>
+          ) : null}
+        </div>
 
       {feedback ? (
         <div
@@ -374,14 +414,16 @@ export default function DetailProkerPanitiaPage() {
                 <th className="px-4 py-2.5">Role Proker</th>
                 <th className="px-4 py-2.5">Divisi Proker</th>
                 <th className="px-4 py-2.5">Kontak WhatsApp</th>
-                <th className="px-4 py-2.5 text-right">Aksi</th>
+                {canManagePanitia ? (
+                  <th className="px-4 py-2.5 text-right">Aksi</th>
+                ) : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAECF0]">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={canManagePanitia ? 5 : 4}
                     className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                   >
                     Memuat daftar panitia...
@@ -390,7 +432,7 @@ export default function DetailProkerPanitiaPage() {
               ) : paginatedMembers.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={canManagePanitia ? 5 : 4}
                     className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                   >
                     Belum ada anggota panitia yang sesuai filter.
@@ -440,26 +482,28 @@ export default function DetailProkerPanitiaPage() {
                     <td className="px-4 py-3 whitespace-nowrap text-[#4B5563]">
                       {item.whatsapp_number ?? '—'}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditMemberModal(item)}
-                          aria-label={`Edit panitia ${item.full_name}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRemoveTarget(item)}
-                          aria-label={`Keluarkan panitia ${item.full_name}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#DC2626] hover:bg-[#FEF2F2]"
-                        >
-                          <UserX className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        </button>
-                      </div>
-                    </td>
+                    {canManagePanitia ? (
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditMemberModal(item)}
+                            aria-label={`Edit panitia ${item.full_name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRemoveTarget(item)}
+                            aria-label={`Keluarkan panitia ${item.full_name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#DC2626] hover:bg-[#FEF2F2]"
+                          >
+                            <UserX className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}
@@ -506,6 +550,11 @@ export default function DetailProkerPanitiaPage() {
         }
       >
         <div className="flex flex-col gap-4">
+          {memberModalError ? (
+            <div className="rounded-lg bg-[#FEF2F2] px-3.5 py-2 text-[12px] font-medium text-[#DC2626]">
+              {memberModalError}
+            </div>
+          ) : null}
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="panitia-assistant"
@@ -515,11 +564,12 @@ export default function DetailProkerPanitiaPage() {
             </label>
             <select
               id="panitia-assistant"
+              disabled={memberModalMode === 'edit'}
               value={selectedAssistantId}
               onChange={(e) => setSelectedAssistantId(e.target.value)}
-              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827] disabled:bg-[#F3F4F6]"
             >
-              {assistants.map((a) => (
+              {selectableAssistants.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.full_name ?? a.nim}
                 </option>
@@ -609,6 +659,8 @@ export default function DetailProkerPanitiaPage() {
           akan dihapus dari daftar panitia program kerja ini.
         </p>
       </SoftModal>
+        </>
+      )}
     </div>
   );
 }

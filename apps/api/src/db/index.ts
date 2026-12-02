@@ -408,7 +408,8 @@ export async function applySchemaMigrations(
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       proker_id UUID NOT NULL REFERENCES prokers(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
-      target_division_id UUID NOT NULL REFERENCES proker_divisions(id) ON DELETE CASCADE,
+      target_division_id UUID REFERENCES proker_divisions(id) ON DELETE CASCADE,
+      is_all_divisions BOOLEAN NOT NULL DEFAULT FALSE,
       description TEXT,
       image_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
       external_links JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -419,6 +420,32 @@ export async function applySchemaMigrations(
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE proker_tasks
+    ADD COLUMN IF NOT EXISTS is_all_divisions BOOLEAN NOT NULL DEFAULT FALSE;
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE proker_tasks
+    ALTER COLUMN target_division_id DROP NOT NULL;
+  `);
+
+  await dbInstance.execute(sql`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'proker_tasks_division_scope_chk'
+      ) THEN
+        ALTER TABLE proker_tasks
+        ADD CONSTRAINT proker_tasks_division_scope_chk
+        CHECK (
+          (is_all_divisions = TRUE AND target_division_id IS NULL) OR
+          (is_all_divisions = FALSE AND target_division_id IS NOT NULL)
+        );
+      END IF;
+    END $$;
   `);
 
   await dbInstance.execute(sql`
@@ -584,6 +611,18 @@ export async function applySchemaMigrations(
     FROM jabatan_positions
     ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
   `);
+
+  for (const rolePerm of DEFAULT_PROKER_ROLE_PERMISSIONS) {
+    await dbInstance
+      .insert(schema.prokerRolePermissions)
+      .values(rolePerm)
+      .onConflictDoNothing({
+        target: [
+          schema.prokerRolePermissions.proker_role,
+          schema.prokerRolePermissions.rule_key,
+        ],
+      });
+  }
 }
 
 export interface DefaultDivisionSeedItem {
@@ -792,46 +831,53 @@ export const DEFAULT_PROKER_ROLE_PERMISSIONS: ReadonlyArray<{
   rule_key: string;
   access_level: string;
 }> = [
-  {
-    proker_role: 'PENANGGUNG_JAWAB',
-    rule_key: 'proker.panitia',
-    access_level: 'CRUD',
-  },
-  {
-    proker_role: 'PENANGGUNG_JAWAB',
-    rule_key: 'proker.kanban',
-    access_level: 'CREATE_AND_APPROVE',
-  },
-  {
-    proker_role: 'INTI',
-    rule_key: 'proker.panitia',
-    access_level: 'CRUD',
-  },
-  {
-    proker_role: 'INTI',
-    rule_key: 'proker.kanban',
-    access_level: 'CREATE_AND_APPROVE',
-  },
-  {
-    proker_role: 'KEPALA_DIVISI',
-    rule_key: 'proker.panitia',
-    access_level: 'VIEW_ONLY',
-  },
-  {
-    proker_role: 'KEPALA_DIVISI',
-    rule_key: 'proker.kanban',
-    access_level: 'MANAGE_DIVISION_TASKS',
-  },
-  {
-    proker_role: 'STAFF_DIVISI',
-    rule_key: 'proker.panitia',
-    access_level: 'VIEW_ONLY',
-  },
-  {
-    proker_role: 'STAFF_DIVISI',
-    rule_key: 'proker.kanban',
-    access_level: 'SUBMIT_PROGRESS',
-  },
+  // Penanggung Jawab (Ketua Pelaksana)
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.panitia', access_level: 'CRUD' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.panitia.add', access_level: 'ALLOWED' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.kanban.visibility', access_level: 'ALL_DIVISIONS' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.kanban', access_level: 'CREATE_AND_APPROVE' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.kanban.all_divisions_task', access_level: 'MANAGE_AND_ACC' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.progress.visibility', access_level: 'ALL_DIVISIONS' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.progress.manage', access_level: 'MANAGE' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.calendar.visibility', access_level: 'ALL_DIVISIONS' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.calendar.manage', access_level: 'MANAGE' },
+  { proker_role: 'PENANGGUNG_JAWAB', rule_key: 'proker.settings', access_level: 'CRUD' },
+
+  // Inti (Sekretaris / Bendahara Proker)
+  { proker_role: 'INTI', rule_key: 'proker.panitia', access_level: 'CRUD' },
+  { proker_role: 'INTI', rule_key: 'proker.panitia.add', access_level: 'ALLOWED' },
+  { proker_role: 'INTI', rule_key: 'proker.kanban.visibility', access_level: 'ALL_DIVISIONS' },
+  { proker_role: 'INTI', rule_key: 'proker.kanban', access_level: 'CREATE_AND_APPROVE' },
+  { proker_role: 'INTI', rule_key: 'proker.kanban.all_divisions_task', access_level: 'MANAGE_AND_ACC' },
+  { proker_role: 'INTI', rule_key: 'proker.progress.visibility', access_level: 'ALL_DIVISIONS' },
+  { proker_role: 'INTI', rule_key: 'proker.progress.manage', access_level: 'MANAGE' },
+  { proker_role: 'INTI', rule_key: 'proker.calendar.visibility', access_level: 'ALL_DIVISIONS' },
+  { proker_role: 'INTI', rule_key: 'proker.calendar.manage', access_level: 'MANAGE' },
+  { proker_role: 'INTI', rule_key: 'proker.settings', access_level: 'CRUD' },
+
+  // Kepala Divisi
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.panitia', access_level: 'VIEW_ONLY' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.panitia.add', access_level: 'DENIED' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.kanban.visibility', access_level: 'OWN_DIVISION' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.kanban', access_level: 'MANAGE_DIVISION_TASKS' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.kanban.all_divisions_task', access_level: 'SUBMIT_PROGRESS' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.progress.visibility', access_level: 'OWN_DIVISION' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.progress.manage', access_level: 'MANAGE' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.calendar.visibility', access_level: 'OWN_DIVISION' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.calendar.manage', access_level: 'MANAGE' },
+  { proker_role: 'KEPALA_DIVISI', rule_key: 'proker.settings', access_level: 'HIDDEN' },
+
+  // Staff Divisi
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.panitia', access_level: 'VIEW_ONLY' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.panitia.add', access_level: 'DENIED' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.kanban.visibility', access_level: 'OWN_DIVISION' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.kanban', access_level: 'SUBMIT_PROGRESS' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.kanban.all_divisions_task', access_level: 'VIEW_ONLY' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.progress.visibility', access_level: 'OWN_DIVISION' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.progress.manage', access_level: 'VIEW_ONLY' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.calendar.visibility', access_level: 'OWN_DIVISION' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.calendar.manage', access_level: 'VIEW_ONLY' },
+  { proker_role: 'STAFF_DIVISI', rule_key: 'proker.settings', access_level: 'HIDDEN' },
 ];
 
 export async function seedDefaultRbacAndUsers(

@@ -5,6 +5,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { prefetchRouteData } from '@/lib/realtime-cache';
 
+export interface ProkerSubnavAccessFlags {
+  can_view_panitia?: boolean;
+  can_view_progress?: boolean;
+  can_view_calendar?: boolean;
+  can_view_settings?: boolean;
+}
+
 export interface ProkerSubnavProps {
   prokerId: string;
   prokerName: string;
@@ -12,6 +19,7 @@ export interface ProkerSubnavProps {
   startDate?: string | null;
   endDate?: string | null;
   memberCount?: number;
+  access?: ProkerSubnavAccessFlags | null;
 }
 
 export function getProkerStatusDotColor(status: string): string {
@@ -77,6 +85,7 @@ export function ProkerSubnav({
   startDate,
   endDate,
   memberCount,
+  access,
 }: ProkerSubnavProps) {
   const pathname = usePathname();
   const baseHref = `/proker/${prokerId}`;
@@ -88,11 +97,27 @@ export function ProkerSubnav({
       label:
         typeof memberCount === 'number' ? `Panitia (${memberCount})` : 'Panitia',
       suffix: '/panitia',
+      visible: access?.can_view_panitia !== false,
     },
-    { id: 'progress', label: 'Progress', suffix: '/progress' },
-    { id: 'calendar', label: 'Calendar', suffix: '/calendar' },
-    { id: 'settings', label: 'Settings', suffix: '/settings' },
-  ] as const;
+    {
+      id: 'progress',
+      label: 'Progress',
+      suffix: '/progress',
+      visible: access?.can_view_progress !== false,
+    },
+    {
+      id: 'calendar',
+      label: 'Calendar',
+      suffix: '/calendar',
+      visible: access?.can_view_calendar !== false,
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      suffix: '/settings',
+      visible: Boolean(access?.can_view_settings),
+    },
+  ].filter((item) => item.visible);
 
   return (
     <div className="space-y-4">

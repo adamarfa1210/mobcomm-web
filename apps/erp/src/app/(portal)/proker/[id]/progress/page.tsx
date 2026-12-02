@@ -3,9 +3,12 @@
 import { ArrowRight, CheckCircle2, ClipboardList } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { ProkerSubnav } from '@/components/proker/proker-subnav';
+import {
+  ProkerSubnav,
+  type ProkerSubnavAccessFlags,
+} from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
-import { useRealtimeQuery } from '@/lib/realtime-cache';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -19,7 +22,9 @@ interface DivisionTaskItem {
   description: string | null;
   due_date: string | null;
   status: 'Pending' | 'On Progress' | 'Done';
+  is_all_divisions?: boolean;
   creator_name: string;
+  status_requests?: Array<{ id: string; approval_status: string }>;
 }
 
 interface DivisionProgressSummary {
@@ -45,8 +50,14 @@ export default function DetailProkerProgressPage() {
   const [selectedTask, setSelectedTask] = useState<DivisionTaskItem | null>(
     null
   );
+  const [accSubmitting, setAccSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
-  const { data: prokerData, isLoading: loading } = useRealtimeQuery<{
+  const {
+    data: prokerData,
+    isLoading: loading,
+    refresh: refreshProker,
+  } = useRealtimeQuery<{
     proker: {
       name: string;
       status: string;
@@ -55,10 +66,57 @@ export default function DetailProkerProgressPage() {
     };
     members: Array<{ id: string }>;
     progress_by_division: DivisionProgressSummary[];
+    current_member_access?: ProkerSubnavAccessFlags & {
+      can_manage_progress?: boolean;
+      can_manage_all_divisions_task?: boolean;
+    };
   }>(`/api/prokers/${prokerId}`, {
     topics: ['prokers'],
     staleTimeMs: 4000,
   });
+
+  const canViewProgress =
+    prokerData?.current_member_access?.can_view_progress !== false;
+  const canManageProgress = Boolean(
+    prokerData?.current_member_access?.can_manage_progress
+  );
+  const canManageAllDivisionsTask = Boolean(
+    prokerData?.current_member_access?.can_manage_all_divisions_task
+  );
+  const isPaused = prokerData?.proker.status === 'PAUSED';
+
+  async function handleAccTaskDone(task: DivisionTaskItem) {
+    setAccSubmitting(true);
+    setModalError(null);
+    try {
+      const pendingReq = task.status_requests?.find(
+        (r) => r.approval_status === 'PENDING'
+      );
+      const url = pendingReq
+        ? `/api/prokers/${prokerId}/progress-requests/${pendingReq.id}/approve`
+        : `/api/prokers/${prokerId}/tasks/${task.id}/status`;
+      const method = pendingReq ? 'POST' : 'PATCH';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: pendingReq ? undefined : JSON.stringify({ status: 'Done' }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setModalError(data?.message ?? 'Gagal menyetujui task ke Done');
+        return;
+      }
+      setSelectedTask(null);
+      setSelectedDivSummary(null);
+      invalidateTopics(['prokers', 'dashboard']);
+      await refreshProker();
+    } finally {
+      setAccSubmitting(false);
+    }
+  }
 
   const prokerName = prokerData?.proker.name ?? 'Program Kerja';
   const prokerStatus = prokerData?.proker.status ?? 'BERJALAN';
@@ -90,6 +148,7 @@ export default function DetailProkerProgressPage() {
         startDate={startDate}
         endDate={endDate}
         memberCount={memberCount}
+        access={prokerData?.current_member_access}
       />
 
       {loading ? (
@@ -99,6 +158,15 @@ export default function DetailProkerProgressPage() {
             <div className="h-[196px] animate-pulse rounded-xl border border-[#E5E7EB] bg-[#F8F9FA]" />
             <div className="h-[196px] animate-pulse rounded-xl border border-[#E5E7EB] bg-[#F8F9FA]" />
           </div>
+        </div>
+      ) : prokerData && !canViewProgress ? (
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-8 text-center">
+          <p className="text-[14px] font-semibold text-[#111827]">
+            Akses Tab Progress Dibatasi
+          </p>
+          <p className="mt-1 text-[13px] text-[#6B7280]">
+            Role Proker Anda tidak memiliki izin untuk melihat ringkasan progres divisi.
+          </p>
         </div>
       ) : (
         <>
@@ -314,19 +382,46 @@ export default function DetailProkerProgressPage() {
         subtitle={prokerName}
         icon={<CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />}
         iconTone="green"
-        onClose={() => setSelectedTask(null)}
+        onClose={() => {
+          setSelectedTask(null);
+          setModalError(null);
+        }}
         footer={
-          <button
-            type="button"
-            onClick={() => setSelectedTask(null)}
-            className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
-          >
-            Kembali ke Ringkasan
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTask(null);
+                setModalError(null);
+              }}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Kembali ke Ringkasan
+            </button>
+            {selectedTask &&
+            canManageProgress &&
+            !isPaused &&
+            selectedTask.status !== 'Done' &&
+            (!selectedTask.is_all_divisions || canManageAllDivisionsTask) ? (
+              <button
+                type="button"
+                disabled={accSubmitting}
+                onClick={() => void handleAccTaskDone(selectedTask)}
+                className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-4 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+              >
+                {accSubmitting ? 'Memproses...' : 'ACC ke Done'}
+              </button>
+            ) : null}
+          </>
         }
       >
         {selectedTask ? (
           <div className="flex flex-col gap-3 text-[13px]">
+            {modalError ? (
+              <div className="rounded-lg bg-[#FEF2F2] px-3 py-2 text-[12px] font-medium text-[#DC2626]">
+                {modalError}
+              </div>
+            ) : null}
             <div className="text-[16px] font-bold text-[#111827]">
               {selectedTask.title}
             </div>

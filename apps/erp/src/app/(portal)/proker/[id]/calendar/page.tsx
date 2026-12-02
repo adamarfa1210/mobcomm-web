@@ -3,9 +3,12 @@
 import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { ProkerSubnav } from '@/components/proker/proker-subnav';
+import {
+  ProkerSubnav,
+  type ProkerSubnavAccessFlags,
+} from '@/components/proker/proker-subnav';
 import { SoftModal } from '@/components/ui/soft-modal';
-import { useRealtimeQuery } from '@/lib/realtime-cache';
+import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
   id: string;
@@ -20,7 +23,8 @@ interface ProkerTaskCalendarItem {
   due_date: string | null;
   status: 'Pending' | 'On Progress' | 'Done';
   creator_name: string;
-  target_division_id: string;
+  target_division_id: string | null;
+  is_all_divisions?: boolean;
   division: ProkerDivision | null;
 }
 
@@ -92,8 +96,15 @@ export default function DetailProkerCalendarPage() {
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] =
     useState<ProkerTaskCalendarItem | null>(null);
+  const [dueDateDraft, setDueDateDraft] = useState('');
+  const [dueDateSaving, setDueDateSaving] = useState(false);
+  const [dueDateError, setDueDateError] = useState<string | null>(null);
 
-  const { data: prokerData, isLoading: loading } = useRealtimeQuery<{
+  const {
+    data: prokerData,
+    isLoading: loading,
+    refresh: refreshProker,
+  } = useRealtimeQuery<{
     proker: {
       name: string;
       status: string;
@@ -103,25 +114,84 @@ export default function DetailProkerCalendarPage() {
     divisions: ProkerDivision[];
     members: Array<{ id: string }>;
     tasks: ProkerTaskCalendarItem[];
+    calendar_tasks?: ProkerTaskCalendarItem[];
+    current_member_access?: ProkerSubnavAccessFlags & {
+      can_view_all_divisions_calendar?: boolean;
+      can_manage_calendar?: boolean;
+      can_manage_all_divisions_task?: boolean;
+    };
   }>(`/api/prokers/${prokerId}`, {
     topics: ['prokers'],
     staleTimeMs: 4000,
   });
 
+  const canViewCalendar =
+    prokerData?.current_member_access?.can_view_calendar !== false;
+  const canViewAllDivisionsCalendar = Boolean(
+    prokerData?.current_member_access?.can_view_all_divisions_calendar
+  );
+  const canManageCalendar = Boolean(
+    prokerData?.current_member_access?.can_manage_calendar
+  );
+  const canManageAllDivisionsTask = Boolean(
+    prokerData?.current_member_access?.can_manage_all_divisions_task
+  );
+
   const prokerName = prokerData?.proker.name ?? 'Program Kerja';
   const prokerStatus = prokerData?.proker.status ?? 'BERJALAN';
+  const isPaused = prokerStatus === 'PAUSED';
   const startDate = prokerData?.proker.start_date ?? null;
   const endDate = prokerData?.proker.end_date ?? null;
   const memberCount = prokerData?.members.length ?? 0;
   const divisions = useMemo(() => prokerData?.divisions ?? [], [prokerData]);
-  const tasks = useMemo(() => prokerData?.tasks ?? [], [prokerData]);
+  const tasks = useMemo(
+    () => prokerData?.calendar_tasks ?? prokerData?.tasks ?? [],
+    [prokerData]
+  );
+
+  function openTaskModal(task: ProkerTaskCalendarItem) {
+    setSelectedTask(task);
+    setDueDateDraft(task.due_date ?? '');
+    setDueDateError(null);
+  }
+
+  async function handleSaveDueDate() {
+    if (!selectedTask) return;
+    setDueDateSaving(true);
+    setDueDateError(null);
+    try {
+      const res = await fetch(
+        `/api/prokers/${prokerId}/tasks/${selectedTask.id}/due-date`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ due_date: dueDateDraft || null }),
+        }
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setDueDateError(data?.message ?? 'Gagal menyimpan tenggat waktu task');
+        return;
+      }
+      setSelectedTask(null);
+      invalidateTopics(['prokers', 'dashboard']);
+      await refreshProker();
+    } finally {
+      setDueDateSaving(false);
+    }
+  }
 
   const filteredTasks = useMemo(() => {
-    return tasks.filter(
-      (t) =>
-        divisionFilter === 'ALL' || t.target_division_id === divisionFilter
-    );
-  }, [tasks, divisionFilter]);
+    if (!canViewAllDivisionsCalendar) return tasks;
+    return tasks.filter((t) => {
+      if (divisionFilter === 'ALL') return true;
+      if (divisionFilter === 'ALL_DIVISIONS') return Boolean(t.is_all_divisions);
+      return t.target_division_id === divisionFilter;
+    });
+  }, [tasks, divisionFilter, canViewAllDivisionsCalendar]);
 
   const gridCells = useMemo(
     () => buildMonthGrid(viewYear, viewMonth),
@@ -168,12 +238,22 @@ export default function DetailProkerCalendarPage() {
         startDate={startDate}
         endDate={endDate}
         memberCount={memberCount}
+        access={prokerData?.current_member_access}
       />
 
       {loading ? (
         <div className="grid gap-5 lg:grid-cols-12">
           <div className="h-[400px] animate-pulse rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] lg:col-span-8" />
           <div className="h-[400px] animate-pulse rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] lg:col-span-4" />
+        </div>
+      ) : prokerData && !canViewCalendar ? (
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-8 text-center">
+          <p className="text-[14px] font-semibold text-[#111827]">
+            Akses Tab Calendar Dibatasi
+          </p>
+          <p className="mt-1 text-[13px] text-[#6B7280]">
+            Role Proker Anda tidak memiliki izin untuk melihat agenda kalender proker.
+          </p>
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-12">
@@ -205,19 +285,22 @@ export default function DetailProkerCalendarPage() {
                 </span>
               </div>
 
-              <select
-                aria-label="Filter Divisi Kalender"
-                value={divisionFilter}
-                onChange={(e) => setDivisionFilter(e.target.value)}
-                className="h-8 rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-medium text-[#111827]"
-              >
-                <option value="ALL">Semua Divisi</option>
-                {divisions.map((div) => (
-                  <option key={div.id} value={div.id}>
-                    {div.name}
-                  </option>
-                ))}
-              </select>
+              {canViewAllDivisionsCalendar ? (
+                <select
+                  aria-label="Filter Divisi Kalender"
+                  value={divisionFilter}
+                  onChange={(e) => setDivisionFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-medium text-[#111827]"
+                >
+                  <option value="ALL">Semua Divisi (Filter)</option>
+                  <option value="ALL_DIVISIONS">Tugas Semua Divisi</option>
+                  {divisions.map((div) => (
+                    <option key={div.id} value={div.id}>
+                      {div.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white">
@@ -370,7 +453,7 @@ export default function DetailProkerCalendarPage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSelectedTask(t)}
+                        onClick={() => openTaskModal(t)}
                         className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline"
                       >
                         <span>Buka Detail Task</span>
@@ -394,17 +477,37 @@ export default function DetailProkerCalendarPage() {
         iconTone="blue"
         onClose={() => setSelectedTask(null)}
         footer={
-          <button
-            type="button"
-            onClick={() => setSelectedTask(null)}
-            className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
-          >
-            Tutup
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setSelectedTask(null)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Tutup
+            </button>
+            {selectedTask &&
+            canManageCalendar &&
+            !isPaused &&
+            (!selectedTask.is_all_divisions || canManageAllDivisionsTask) ? (
+              <button
+                type="button"
+                disabled={dueDateSaving}
+                onClick={() => void handleSaveDueDate()}
+                className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-4 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+              >
+                {dueDateSaving ? 'Menyimpan...' : 'Simpan Tenggat'}
+              </button>
+            ) : null}
+          </>
         }
       >
         {selectedTask ? (
           <div className="flex flex-col gap-3 text-[13px]">
+            {dueDateError ? (
+              <div className="rounded-lg bg-[#FEF2F2] px-3 py-2 text-[12px] font-medium text-[#DC2626]">
+                {dueDateError}
+              </div>
+            ) : null}
             <div className="text-[16px] font-bold text-[#111827]">
               {selectedTask.title}
             </div>
@@ -415,6 +518,25 @@ export default function DetailProkerCalendarPage() {
             <p className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] p-3 text-[#4B5563]">
               {selectedTask.description ?? 'Tidak ada deskripsi tambahan.'}
             </p>
+            {canManageCalendar &&
+            !isPaused &&
+            (!selectedTask.is_all_divisions || canManageAllDivisionsTask) ? (
+              <div className="flex flex-col gap-1.5 border-t border-[#F3F4F6] pt-2">
+                <label
+                  htmlFor="calendar-due-date"
+                  className="text-[12px] font-semibold text-[#111827]"
+                >
+                  Atur Ulang Tenggat Waktu
+                </label>
+                <input
+                  id="calendar-due-date"
+                  type="date"
+                  value={dueDateDraft}
+                  onChange={(e) => setDueDateDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+                />
+              </div>
+            ) : null}
             <div className="border-t border-[#F3F4F6] pt-2 text-[12px] text-[#6B7280]">
               Pembuat: {selectedTask.creator_name}
             </div>

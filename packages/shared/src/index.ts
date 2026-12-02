@@ -85,20 +85,63 @@ export const PROKER_ROLES = [
 export const ProkerRoleSchema = z.enum(PROKER_ROLES);
 export type ProkerRole = z.infer<typeof ProkerRoleSchema>;
 
-export const PROKER_RULE_KEYS = ['proker.panitia', 'proker.kanban'] as const;
+export const PROKER_RULE_KEYS = [
+  'proker.panitia',
+  'proker.panitia.add',
+  'proker.kanban.visibility',
+  'proker.kanban',
+  'proker.kanban.all_divisions_task',
+  'proker.progress.visibility',
+  'proker.progress.manage',
+  'proker.calendar.visibility',
+  'proker.calendar.manage',
+  'proker.settings',
+] as const;
 export const ProkerRuleKeySchema = z.enum(PROKER_RULE_KEYS);
 export type ProkerRuleKey = z.infer<typeof ProkerRuleKeySchema>;
 
 export const PROKER_ACCESS_LEVELS = [
   'CRUD',
   'VIEW_ONLY',
+  'HIDDEN',
+  'ALLOWED',
+  'DENIED',
+  'ALL_DIVISIONS',
+  'OWN_DIVISION',
   'CREATE_AND_APPROVE',
   'MANAGE_DIVISION_TASKS',
   'SUBMIT_PROGRESS',
+  'MANAGE_AND_ACC',
+  'MANAGE',
 ] as const;
 
 export const ProkerAccessLevelSchema = z.enum(PROKER_ACCESS_LEVELS);
 export type ProkerAccessLevel = z.infer<typeof ProkerAccessLevelSchema>;
+
+export const PROKER_RULE_ALLOWED_LEVELS: Record<
+  ProkerRuleKey,
+  readonly ProkerAccessLevel[]
+> = {
+  'proker.panitia': ['CRUD', 'VIEW_ONLY', 'HIDDEN'],
+  'proker.panitia.add': ['ALLOWED', 'DENIED'],
+  'proker.kanban.visibility': ['ALL_DIVISIONS', 'OWN_DIVISION', 'HIDDEN'],
+  'proker.kanban': [
+    'CREATE_AND_APPROVE',
+    'MANAGE_DIVISION_TASKS',
+    'SUBMIT_PROGRESS',
+    'VIEW_ONLY',
+  ],
+  'proker.kanban.all_divisions_task': [
+    'MANAGE_AND_ACC',
+    'SUBMIT_PROGRESS',
+    'VIEW_ONLY',
+  ],
+  'proker.progress.visibility': ['ALL_DIVISIONS', 'OWN_DIVISION', 'HIDDEN'],
+  'proker.progress.manage': ['MANAGE', 'VIEW_ONLY'],
+  'proker.calendar.visibility': ['ALL_DIVISIONS', 'OWN_DIVISION', 'HIDDEN'],
+  'proker.calendar.manage': ['MANAGE', 'VIEW_ONLY'],
+  'proker.settings': ['CRUD', 'VIEW_ONLY', 'HIDDEN'],
+};
 
 export const JABATAN_CATEGORIES = [
   'INTI',
@@ -452,17 +495,50 @@ export type UpsertProkerMemberInput = z.infer<
   typeof UpsertProkerMemberInputSchema
 >;
 
-// 15K: Create Kanban Task (assigned strictly to Division, never to Role)
-export const CreateProkerTaskInputSchema = z.object({
-  title: z.string().trim().min(2, 'Nama tugas minimal 2 karakter'),
-  target_division_id: z.string().uuid('Divisi tujuan tugas wajib dipilih'),
-  description: z.string().trim().optional().nullable(),
-  image_urls: z.array(z.string().trim()).optional().default([]),
-  external_links: z.array(z.string().trim()).optional().default([]),
-  due_date: z.string().trim().optional().nullable(),
-  status: ProkerTaskStatusSchema.optional().default('Pending'),
-});
+export const ALL_DIVISIONS_SENTINEL = 'ALL_DIVISIONS' as const;
+
+// 15K: Create Kanban Task (assigned to Division or built-in "Semua Divisi", never to Role)
+export const CreateProkerTaskInputSchema = z
+  .object({
+    title: z.string().trim().min(2, 'Nama tugas minimal 2 karakter'),
+    target_division_id: z
+      .union([
+        z.string().uuid('Divisi tujuan tugas wajib dipilih'),
+        z.literal(ALL_DIVISIONS_SENTINEL),
+      ])
+      .nullable()
+      .optional(),
+    is_all_divisions: z.boolean().optional().default(false),
+    description: z.string().trim().optional().nullable(),
+    image_urls: z.array(z.string().trim()).optional().default([]),
+    external_links: z.array(z.string().trim()).optional().default([]),
+    due_date: z.string().trim().optional().nullable(),
+    status: ProkerTaskStatusSchema.optional().default('Pending'),
+  })
+  .superRefine((data, ctx) => {
+    const wantsAll =
+      data.is_all_divisions === true ||
+      data.target_division_id === ALL_DIVISIONS_SENTINEL;
+    if (!wantsAll && !data.target_division_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Divisi tujuan tugas wajib dipilih',
+        path: ['target_division_id'],
+      });
+    }
+  });
 export type CreateProkerTaskInput = z.infer<typeof CreateProkerTaskInputSchema>;
+
+export const UpdateTaskDueDateInputSchema = z.object({
+  due_date: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tenggat wajib YYYY-MM-DD')
+    .nullable(),
+});
+export type UpdateTaskDueDateInput = z.infer<
+  typeof UpdateTaskDueDateInputSchema
+>;
 
 // Direct Task status change (for Penanggung Jawab / Inti / Kepala Divisi)
 export const DirectUpdateTaskStatusInputSchema = z.object({

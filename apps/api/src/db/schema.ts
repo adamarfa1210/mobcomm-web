@@ -275,9 +275,11 @@ export const prokerTasks = pgTable('proker_tasks', {
     .notNull()
     .references(() => prokers.id, { onDelete: 'cascade' }),
   title: text('title').notNull(),
-  target_division_id: uuid('target_division_id')
-    .notNull()
-    .references(() => prokerDivisions.id, { onDelete: 'cascade' }),
+  target_division_id: uuid('target_division_id').references(
+    () => prokerDivisions.id,
+    { onDelete: 'cascade' }
+  ),
+  is_all_divisions: boolean('is_all_divisions').default(false).notNull(),
   description: text('description'),
   image_urls: jsonb('image_urls').$type<string[]>().default([]).notNull(),
   external_links: jsonb('external_links').$type<string[]>().default([]).notNull(),

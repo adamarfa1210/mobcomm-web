@@ -145,13 +145,156 @@ const PROKER_ROLE_LABELS: Record<ProkerRole, string> = {
   STAFF_DIVISI: 'Staff Divisi',
 };
 
+interface ProkerRuleGroup {
+  groupTitle: string;
+  rules: ReadonlyArray<{
+    ruleKey: ProkerRuleKey;
+    title: string;
+    defaultFallback: ProkerAccessLevel;
+    options: ReadonlyArray<{ value: ProkerAccessLevel; label: string }>;
+  }>;
+}
+
+const PROKER_RULE_GROUPS: readonly ProkerRuleGroup[] = [
+  {
+    groupTitle: 'Panitia Proker (/proker/[id]/panitia)',
+    rules: [
+      {
+        ruleKey: 'proker.panitia',
+        title: 'Master Panitia — Akses Halaman, Edit & Keluarkan Anggota',
+        defaultFallback: 'VIEW_ONLY',
+        options: [
+          { value: 'CRUD', label: 'CRUD Penuh (Edit & Keluarkan)' },
+          { value: 'VIEW_ONLY', label: 'Lihat Saja (View Only)' },
+          { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan Tab)' },
+        ],
+      },
+      {
+        ruleKey: 'proker.panitia.add',
+        title: 'Tombol "+ Tambah Panitia" (Tambah Anggota Baru)',
+        defaultFallback: 'DENIED',
+        options: [
+          { value: 'ALLOWED', label: 'Diizinkan (+ Tambah Panitia)' },
+          { value: 'DENIED', label: 'Tidak Diizinkan' },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: 'Kanban & Jobdesk (/proker/[id])',
+    rules: [
+      {
+        ruleKey: 'proker.kanban.visibility',
+        title: 'Visibilitas Papan Kanban & Filter Divisi',
+        defaultFallback: 'OWN_DIVISION',
+        options: [
+          { value: 'ALL_DIVISIONS', label: 'Lihat Semua Divisi' },
+          { value: 'OWN_DIVISION', label: 'Hanya Divisi Sendiri' },
+          { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan Board)' },
+        ],
+      },
+      {
+        ruleKey: 'proker.kanban',
+        title: 'Task Kanban & ACC Progres (Penugasan Per Divisi)',
+        defaultFallback: 'SUBMIT_PROGRESS',
+        options: [
+          { value: 'CREATE_AND_APPROVE', label: 'Buat Task & ACC Progres' },
+          { value: 'MANAGE_DIVISION_TASKS', label: 'Kelola Task Divisi' },
+          { value: 'SUBMIT_PROGRESS', label: 'Ajukan Perubahan Status' },
+          { value: 'VIEW_ONLY', label: 'Lihat Saja (View Only)' },
+        ],
+      },
+      {
+        ruleKey: 'proker.kanban.all_divisions_task',
+        title: 'Jobdesk Kategori "Semua Divisi" (Opsi Default Proker)',
+        defaultFallback: 'VIEW_ONLY',
+        options: [
+          { value: 'MANAGE_AND_ACC', label: 'Kelola & ACC Task Semua Divisi' },
+          {
+            value: 'SUBMIT_PROGRESS',
+            label: 'Bisa Ajukan Perubahan Status / ACC',
+          },
+          { value: 'VIEW_ONLY', label: 'View Only (Reminder Saja)' },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: 'Progress Jobdesk (/proker/[id]/progress — 2 Lapisan)',
+    rules: [
+      {
+        ruleKey: 'proker.progress.visibility',
+        title: 'Lapisan 1 — Visibilitas Kartu & Divisi Lain',
+        defaultFallback: 'OWN_DIVISION',
+        options: [
+          { value: 'ALL_DIVISIONS', label: 'Lihat Semua Divisi' },
+          { value: 'OWN_DIVISION', label: 'Hanya Divisi Sendiri' },
+          { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan Tab)' },
+        ],
+      },
+      {
+        ruleKey: 'proker.progress.manage',
+        title: 'Lapisan 2 — Hak Kelola & ACC dari Ringkasan Progress',
+        defaultFallback: 'VIEW_ONLY',
+        options: [
+          { value: 'MANAGE', label: 'Kelola & ACC Tugas' },
+          { value: 'VIEW_ONLY', label: 'Lihat Saja (View Only)' },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: 'Calendar Proker (/proker/[id]/calendar — 2 Lapisan)',
+    rules: [
+      {
+        ruleKey: 'proker.calendar.visibility',
+        title: 'Lapisan 1 — Visibilitas Agenda & Filter Divisi',
+        defaultFallback: 'OWN_DIVISION',
+        options: [
+          { value: 'ALL_DIVISIONS', label: 'Lihat Semua Divisi' },
+          { value: 'OWN_DIVISION', label: 'Hanya Divisi Sendiri' },
+          { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan Tab)' },
+        ],
+      },
+      {
+        ruleKey: 'proker.calendar.manage',
+        title: 'Lapisan 2 — Hak Kelola Tenggat Agenda Task',
+        defaultFallback: 'VIEW_ONLY',
+        options: [
+          { value: 'MANAGE', label: 'Kelola Tenggat Agenda' },
+          { value: 'VIEW_ONLY', label: 'Lihat Saja (View Only)' },
+        ],
+      },
+    ],
+  },
+  {
+    groupTitle: 'Settings Proker (/proker/[id]/settings)',
+    rules: [
+      {
+        ruleKey: 'proker.settings',
+        title: 'Akses Pengaturan, Divisi, Status & Hapus Proker',
+        defaultFallback: 'HIDDEN',
+        options: [
+          { value: 'CRUD', label: 'Kelola Penuh (CRUD & Hapus)' },
+          { value: 'VIEW_ONLY', label: 'Lihat Saja (View Only)' },
+          { value: 'HIDDEN', label: 'Tidak Diizinkan (Sembunyikan Tab)' },
+        ],
+      },
+    ],
+  },
+];
+
 function getSelectSemanticTextClass(value: string): string {
   switch (value) {
     case 'CRUD':
     case 'ALLOWED':
     case 'CREATE_AND_APPROVE':
+    case 'ALL_DIVISIONS':
+    case 'MANAGE_AND_ACC':
+    case 'MANAGE':
       return 'text-[#15803D]';
     case 'MANAGE_DIVISION_TASKS':
+    case 'OWN_DIVISION':
       return 'text-[#2563EB]';
     case 'VIEW_ONLY':
     case 'SUBMIT_PROGRESS':
@@ -478,15 +621,13 @@ export default function SettingsRbacPage() {
 
   function getProkerPermissionLevel(
     role: ProkerRole,
-    ruleKey: ProkerRuleKey
+    ruleKey: ProkerRuleKey,
+    fallback: ProkerAccessLevel = 'VIEW_ONLY'
   ): ProkerAccessLevel {
     const found = prokerPermissions.find(
       (p) => p.proker_role === role && p.rule_key === ruleKey
     );
-    return (
-      found?.access_level ??
-      (ruleKey === 'proker.panitia' ? 'VIEW_ONLY' : 'SUBMIT_PROGRESS')
-    );
+    return found?.access_level ?? fallback;
   }
 
   async function handleUpdateJabatanPermission(
@@ -549,6 +690,7 @@ export default function SettingsRbacPage() {
       return;
     }
 
+    invalidateTopics(['prokers', 'settings']);
     await loadRbac();
     setFeedback({
       type: 'success',
@@ -1329,142 +1471,91 @@ export default function SettingsRbacPage() {
             </div>
           ) : null}
 
-          {/* 07-D: Panitia & Kanban (Role Proker) */}
+          {/* 07-D: Panitia, Kanban, Progress, Calendar & Settings (Role Proker) */}
           {!loading && activeSection === 'proker-role' ? (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <h2 className="text-[15px] font-bold text-[#111827]">
-                Program Kerja — Role Proker (Panitia &amp; Kanban)
+                Program Kerja — Role Proker (Panitia, Kanban &amp; Fitur)
               </h2>
 
-              <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedRule((prev) =>
-                      prev === 'proker.panitia' ? '' : 'proker.panitia'
-                    )
-                  }
-                  className="flex w-full items-center justify-between px-4 py-3.5 text-left hover:bg-[#F8F9FA]"
-                >
-                  <span className="text-[13px] font-bold text-[#111827]">
-                    Master Panitia (CRUD Divisi, Anggota &amp; Role Proker)
-                  </span>
-                  {expandedRule === 'proker.panitia' ? (
-                    <ChevronDown className="h-4 w-4 text-[#4B5563]" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 text-[#6B7280]" />
-                  )}
-                </button>
-                {expandedRule === 'proker.panitia' ? (
-                  <div className="divide-y divide-[#EAECF0] border-t border-[#EAECF0] px-4">
-                    {(Object.keys(PROKER_ROLE_LABELS) as ProkerRole[]).map(
-                      (role) => {
-                        const level = getProkerPermissionLevel(
-                          role,
-                          'proker.panitia'
-                        );
-                        return (
-                          <div
-                            key={role}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3"
-                          >
-                            <span className="text-[13px] font-medium text-[#111827]">
-                              {PROKER_ROLE_LABELS[role]}
-                            </span>
-                            <select
-                              aria-label={`Izin panitia ${role}`}
-                              value={level}
-                              onChange={(e) =>
-                                void handleUpdateProkerPermission(
-                                  role,
-                                  'proker.panitia',
-                                  e.target.value as ProkerAccessLevel
-                                )
-                              }
-                              className={`h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold sm:w-[240px] ${getSelectSemanticTextClass(
-                                level
-                              )}`}
-                            >
-                              <option value="CRUD">CRUD Penuh</option>
-                              <option value="VIEW_ONLY">
-                                Lihat Saja (View Only)
-                              </option>
-                            </select>
-                          </div>
-                        );
-                      }
-                    )}
+              {PROKER_RULE_GROUPS.map((group) => (
+                <div key={group.groupTitle} className="space-y-2.5">
+                  <div className="text-[11px] font-semibold tracking-wider text-[#6B7280] uppercase">
+                    {group.groupTitle}
                   </div>
-                ) : null}
-              </div>
-
-              <div className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedRule((prev) =>
-                      prev === 'proker.kanban' ? '' : 'proker.kanban'
-                    )
-                  }
-                  className="flex w-full items-center justify-between px-4 py-3.5 text-left hover:bg-[#F8F9FA]"
-                >
-                  <span className="text-[13px] font-bold text-[#111827]">
-                    Task Kanban &amp; ACC Progres (Penugasan Per Divisi)
-                  </span>
-                  {expandedRule === 'proker.kanban' ? (
-                    <ChevronDown className="h-4 w-4 text-[#4B5563]" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 text-[#6B7280]" />
-                  )}
-                </button>
-                {expandedRule === 'proker.kanban' ? (
-                  <div className="divide-y divide-[#EAECF0] border-t border-[#EAECF0] px-4">
-                    {(Object.keys(PROKER_ROLE_LABELS) as ProkerRole[]).map(
-                      (role) => {
-                        const level = getProkerPermissionLevel(
-                          role,
-                          'proker.kanban'
-                        );
-                        return (
-                          <div
-                            key={role}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3"
-                          >
-                            <span className="text-[13px] font-medium text-[#111827]">
-                              {PROKER_ROLE_LABELS[role]}
-                            </span>
-                            <select
-                              aria-label={`Izin kanban ${role}`}
-                              value={level}
-                              onChange={(e) =>
-                                void handleUpdateProkerPermission(
-                                  role,
-                                  'proker.kanban',
-                                  e.target.value as ProkerAccessLevel
-                                )
-                              }
-                              className={`h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold sm:w-[240px] ${getSelectSemanticTextClass(
-                                level
-                              )}`}
-                            >
-                              <option value="CREATE_AND_APPROVE">
-                                Buat Task &amp; ACC Progres
-                              </option>
-                              <option value="MANAGE_DIVISION_TASKS">
-                                Kelola Task Divisi
-                              </option>
-                              <option value="SUBMIT_PROGRESS">
-                                Ajukan Perubahan Status
-                              </option>
-                              <option value="VIEW_ONLY">Lihat Saja</option>
-                            </select>
+                  {group.rules.map((rule) => {
+                    const isExpanded = expandedRule === rule.ruleKey;
+                    return (
+                      <div
+                        key={rule.ruleKey}
+                        className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedRule((prev) =>
+                              prev === rule.ruleKey ? '' : rule.ruleKey
+                            )
+                          }
+                          className="flex w-full items-center justify-between px-4 py-3.5 text-left hover:bg-[#F8F9FA]"
+                        >
+                          <span className="text-[13px] font-bold text-[#111827]">
+                            {rule.title}
+                          </span>
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-[#4B5563]" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-[#6B7280]" />
+                          )}
+                        </button>
+                        {isExpanded ? (
+                          <div className="divide-y divide-[#EAECF0] border-t border-[#EAECF0] px-4">
+                            {(
+                              Object.keys(PROKER_ROLE_LABELS) as ProkerRole[]
+                            ).map((role) => {
+                              const level = getProkerPermissionLevel(
+                                role,
+                                rule.ruleKey,
+                                rule.defaultFallback
+                              );
+                              return (
+                                <div
+                                  key={role}
+                                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                                >
+                                  <span className="text-[13px] font-medium text-[#111827]">
+                                    {PROKER_ROLE_LABELS[role]}
+                                  </span>
+                                  <select
+                                    aria-label={`Izin ${rule.ruleKey} ${role}`}
+                                    value={level}
+                                    onChange={(e) =>
+                                      void handleUpdateProkerPermission(
+                                        role,
+                                        rule.ruleKey,
+                                        e.target.value as ProkerAccessLevel
+                                      )
+                                    }
+                                    className={`h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold sm:w-[270px] ${getSelectSemanticTextClass(
+                                      level
+                                    )}`}
+                                  >
+                                    {rule.options.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      }
-                    )}
-                  </div>
-                ) : null}
-              </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           ) : null}
 

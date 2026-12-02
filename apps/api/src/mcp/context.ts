@@ -1,21 +1,25 @@
 import type {
   JabatanAccessLevel,
   JabatanRuleKey,
-  ProkerRole,
 } from '@mobcomm/shared';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db/index.js';
 import {
   agentTokens,
   assistants,
   jabatanPermissions,
   jabatanPositions,
+  prokerDivisions,
   prokerMembers,
   prokerRolePermissions,
   type AgentTokenRow,
   type AssistantRow,
   type JabatanPositionRow,
 } from '../db/schema.js';
+import {
+  ALL_DIVISIONS_BADGE,
+  resolveProkerMemberAccess,
+} from '../lib/proker-access.js';
 import { hashSessionToken } from '../middleware/auth.js';
 import { AuditLogService } from '../services/audit.service.js';
 import type {
@@ -181,72 +185,49 @@ export function getProkerKanbanLevel(
   return rolePerms?.['proker.kanban'] ?? null;
 }
 
-function mapDisplayRoleToProkerRoleKey(
-  displayRole: string | null
-): ProkerRole | null {
-  switch (displayRole) {
-    case 'Penanggung Jawab':
-      return 'PENANGGUNG_JAWAB';
-    case 'Inti':
-      return 'INTI';
-    case 'Kepala Divisi':
-      return 'KEPALA_DIVISI';
-    case 'Staff Divisi':
-      return 'STAFF_DIVISI';
-    default:
-      return null;
-  }
-}
-
 export async function resolveProkerActorAccess(
   db: AppDatabase,
   prokerId: string,
   leadAssistantId: string,
   actor: McpActorContext
 ) {
-  const memberRows = await db
-    .select()
-    .from(prokerMembers)
-    .where(
-      and(
-        eq(prokerMembers.proker_id, prokerId),
-        eq(prokerMembers.assistant_id, actor.assistant.id)
-      )
-    );
+  const divisions = await db
+    .select({ id: prokerDivisions.id })
+    .from(prokerDivisions)
+    .where(eq(prokerDivisions.proker_id, prokerId));
 
-  const member = memberRows[0] ?? null;
-  const isLead = leadAssistantId === actor.assistant.id;
-  const effectiveDisplayRole = isLead
-    ? 'Penanggung Jawab'
-    : (member?.proker_role ?? null);
-  const roleKey = mapDisplayRoleToProkerRoleKey(effectiveDisplayRole);
-  const rolePerms = roleKey ? actor.prokerRolePermissions.get(roleKey) : null;
-  const panitiaAccess = rolePerms?.['proker.panitia'] ?? null;
-  const kanbanAccess = rolePerms?.['proker.kanban'] ?? null;
+  const preloadedRolePerms: Array<{
+    proker_role: string;
+    rule_key: string;
+    access_level: string;
+  }> = [];
+  for (const [role, rules] of actor.prokerRolePermissions.entries()) {
+    for (const [ruleKey, accessLevel] of Object.entries(rules)) {
+      preloadedRolePerms.push({
+        proker_role: role,
+        rule_key: ruleKey,
+        access_level: accessLevel,
+      });
+    }
+  }
 
-  const canManagePanitia = panitiaAccess === 'CRUD';
-  const canCreateTask =
-    kanbanAccess === 'CREATE_AND_APPROVE' ||
-    kanbanAccess === 'MANAGE_DIVISION_TASKS';
-  const canHideOrDeleteTask =
-    kanbanAccess === 'CREATE_AND_APPROVE' ||
-    kanbanAccess === 'MANAGE_DIVISION_TASKS';
-  const canViewAllDivisions =
-    kanbanAccess === 'CREATE_AND_APPROVE' ||
-    actor.permissions['proker.manager'] === 'ALLOWED';
+  const resolved = await resolveProkerMemberAccess({
+    db,
+    prokerId,
+    leadAssistantId,
+    assistantId: actor.assistant.id,
+    jabatanPermissions: actor.permissions,
+    divisions,
+    preloadedRolePerms,
+  });
 
   return {
-    member,
-    effectiveDisplayRole,
-    roleKey,
-    panitiaAccess,
-    kanbanAccess,
-    canManagePanitia,
-    canCreateTask,
-    canHideOrDeleteTask,
-    canViewAllDivisions,
+    ...resolved,
+    canViewAllDivisions: resolved.canViewAllDivisionsKanban,
   };
 }
+
+export { ALL_DIVISIONS_BADGE };
 
 export function mcpToolSuccess(data: unknown) {
   return {

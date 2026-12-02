@@ -2,6 +2,7 @@ import {
   CreateDivisionInputSchema,
   CreateJabatanInputSchema,
   JABATAN_RULE_KEYS,
+  PROKER_RULE_ALLOWED_LEVELS,
   ReorderItemsInputSchema,
   UpdateDivisionInputSchema,
   UpdateJabatanInputSchema,
@@ -742,6 +743,17 @@ export function createSettingsRoutes(
             message:
               parsed.error.issues[0]?.message ??
               'Input perubahan izin role proker tidak valid',
+          },
+          400
+        );
+      }
+
+      const allowedLevels = PROKER_RULE_ALLOWED_LEVELS[parsed.data.rule_key];
+      if (!allowedLevels.includes(parsed.data.access_level)) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message: `Level akses ${parsed.data.access_level} tidak valid untuk aturan ${parsed.data.rule_key}`,
           },
           400
         );

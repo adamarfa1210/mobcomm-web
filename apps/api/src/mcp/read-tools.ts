@@ -416,28 +416,43 @@ export function registerMcpReadTools(
 
       const divisionMap = new Map(divisions.map((d) => [d.id, d]));
 
-      const visibleTasks = rawTasks
-        .filter((task) => {
-          if (!access.canHideOrDeleteTask && task.is_hidden) return false;
-          if (!access.canViewAllDivisions) {
-            const userDivisionId = access.member?.proker_division_id;
-            if (!userDivisionId || task.target_division_id !== userDivisionId) {
-              return false;
-            }
-          }
-          return true;
-        })
-        .map((task) => ({
-          id: task.id,
-          title: task.title,
-          description: task.description,
-          status: task.status,
-          due_date: task.due_date,
-          is_hidden: task.is_hidden,
-          target_division_id: task.target_division_id,
-          division: divisionMap.get(task.target_division_id) ?? null,
-          created_at: task.created_at,
-        }));
+      const visibleTasks = !access.canViewKanban
+        ? []
+        : rawTasks
+            .filter((task) => {
+              if (!task.is_hidden) {
+                if (!access.canViewAllDivisions) {
+                  if (task.is_all_divisions) return true;
+                  const userDivisionId = access.member?.proker_division_id;
+                  if (!userDivisionId || task.target_division_id !== userDivisionId) {
+                    return false;
+                  }
+                }
+                return true;
+              }
+              if (task.is_all_divisions) return access.canManageAllDivisionsTask;
+              return (
+                access.canHideOrDeleteTask &&
+                (access.canViewAllDivisions ||
+                  task.target_division_id === access.member?.proker_division_id)
+              );
+            })
+            .map((task) => ({
+              id: task.id,
+              title: task.title,
+              description: task.description,
+              status: task.status,
+              due_date: task.due_date,
+              is_hidden: task.is_hidden,
+              is_all_divisions: task.is_all_divisions,
+              target_division_id: task.target_division_id,
+              division: task.is_all_divisions
+                ? { id: 'ALL_DIVISIONS', name: 'Semua Divisi', color: '#475569' }
+                : task.target_division_id
+                  ? (divisionMap.get(task.target_division_id) ?? null)
+                  : null,
+              created_at: task.created_at,
+            }));
 
       return mcpToolSuccess({
         proker: {
