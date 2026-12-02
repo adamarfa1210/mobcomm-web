@@ -63,24 +63,25 @@
 ## Rincian Subtugas Detail Per Slice
 
 ### Slice `M13a` — Domain Helper Kuota, Tarif Mid-Period & RBAC Settings Period
-- [ ] **`M13a.1`** Perbaiki perhitungan `remaining_amount` & `target_amount` di `apps/api/src/lib/finance-dues.ts` agar perubahan `monthly_amount` di tengah periode hanya berlaku untuk bulan yang belum lunas (`unpaidMonthsCount * period.monthly_amount`), sedangkan bulan historis yang sudah lunas mempertahankan `rec.amount`.
-- [ ] **`M13a.2`** Tambahkan helper domain `getAssistantDuesStatus`, `validateKasAsistenRequest`, dan `allocateDuesOnApproval` di `apps/api/src/lib/finance-dues.ts`.
-- [ ] **`M13a.3`** Tambahkan endpoint `GET /api/finance/dues/my-status` (`kas.pengajuan = ALLOWED`) dan `GET /api/finance/dues/period` (`settings.access = ALLOWED`), serta ubah guard `PATCH /api/finance/dues/period` ke `settings.access = ALLOWED`.
+- [x] **`M13a.1`** Perbaiki perhitungan `remaining_amount` & `target_amount` di `apps/api/src/lib/finance-dues.ts` agar perubahan `monthly_amount` di tengah periode hanya berlaku untuk bulan yang belum lunas (`unpaidMonthsCount * period.monthly_amount`), sedangkan bulan historis yang sudah lunas mempertahankan `rec.amount`.
+- [x] **`M13a.2`** Tambahkan helper domain `getAssistantDuesStatus`, `validateKasAsistenRequest`, dan `allocateDuesOnApproval` di `apps/api/src/lib/finance-dues.ts`.
+- [x] **`M13a.3`** Tambahkan endpoint `GET /api/finance/dues/my-status` (`kas.pengajuan = ALLOWED`) dan `GET /api/finance/dues/period` (`settings.access = ALLOWED`), serta ubah guard `PATCH /api/finance/dues/period` ke `settings.access = ALLOWED`.
 
 ### Slice `M13b` — Validasi Pengajuan, Auto-Checklist ACC & Multi-Month Uncheck
-- [ ] **`M13b.1`** Terapkan `validateKasAsistenRequest` pada `POST /api/finance/requests`, `PATCH /api/finance/requests/:id/resubmit` (`apps/api/src/routes/finance.routes.ts`), dan `create_finance_request` (`apps/api/src/mcp/create-tools.ts`).
-- [ ] **`M13b.2`** Bungkus `POST /api/finance/transactions/:id/approve` dalam transaksi DB atomik: bila `category === 'Kas Asisten' && type === 'IN'`, panggil `allocateDuesOnApproval` untuk otomatis mencentang `N` checkbox paling awal yang kosong dan menautkan `transaction_id`.
-- [ ] **`M13b.3`** Perbarui logika uncheck (`is_paid: false`) di `applyDuesUpdates`: jika `transaction_id` dipakai oleh lebih dari 1 bulan lunas, kurangi `finance_transactions.amount` sebesar `prev.amount` (hapus hanya jika sisa `<= 0` atau hanya 1 bulan tertaut).
+- [x] **`M13b.1`** Terapkan `validateKasAsistenRequest` pada `POST /api/finance/requests`, `PATCH /api/finance/requests/:id/resubmit` (`apps/api/src/routes/finance.routes.ts`), dan `create_finance_request` (`apps/api/src/mcp/create-tools.ts`).
+- [x] **`M13b.2`** Bungkus `POST /api/finance/transactions/:id/approve` dalam transaksi DB atomik: bila `category === 'Kas Asisten' && type === 'IN'`, panggil `allocateDuesOnApproval` untuk otomatis mencentang `N` checkbox paling awal yang kosong dan menautkan `transaction_id`.
+- [x] **`M13b.3`** Perbarui logika uncheck (`is_paid: false`) di `applyDuesUpdates`: jika `transaction_id` dipakai oleh lebih dari 1 bulan lunas, kurangi `finance_transactions.amount` sebesar `prev.amount` (hapus hanya jika sisa `<= 0` atau hanya 1 bulan tertaut).
 
 ### Slice `M13c` — Frontend UI `/settings` & `/keuangan/pengajuan`
-- [ ] **`M13c.1`** Tambahkan kartu **Pengaturan Nominal Uang Kas** pada section `Kas Asisten` (`07-E1`) di `apps/erp/src/app/(portal)/settings/page.tsx` yang memuat `GET /api/finance/dues/period` dan menyimpan via `PATCH /api/finance/dues/period`.
-- [ ] **`M13c.2`** Perbarui `apps/erp/src/app/(portal)/keuangan/pengajuan/page.tsx` (`15S` & `15T`): muat `GET /api/finance/dues/my-status`, tampilkan **dropdown jumlah bulan** (`1 Bulan` s/d `max_request_months`) saat kategori `Kas Asisten` dipilih, kunci nominal sesuai kelipatan tarif aktif, tampilkan pratinjau bulan yang akan tercentang, dan tampilkan peringatan/disable bila akun `Admin` atau kuota habis.
+- [x] **`M13c.1`** Tambahkan kartu **Pengaturan Nominal Uang Kas** pada section `Kas Asisten` (`07-E1`) di `apps/erp/src/app/(portal)/settings/page.tsx` yang memuat `GET /api/finance/dues/period` dan menyimpan via `PATCH /api/finance/dues/period`.
+- [x] **`M13c.2`** Perbarui `apps/erp/src/app/(portal)/keuangan/pengajuan/page.tsx` (`15S` & `15T`): muat `GET /api/finance/dues/my-status`, tampilkan **dropdown jumlah bulan** (`1 Bulan` s/d `max_request_months`) saat kategori `Kas Asisten` dipilih, kunci nominal sesuai kelipatan tarif aktif, tampilkan pratinjau bulan yang akan tercentang, dan tampilkan peringatan/disable bila akun `Admin` atau kuota habis.
 
 ### Slice `M13d` — E2E Tests, Quality Gate, Browser QA & Production Deploy
-- [ ] **`M13d.1`** Buat `tests/e2e/m13-dues-request-auto-check-settings.e2e-spec.ts` (happy path pengajuan 1 & multi-bulan → ACC auto-checklist berurutan dari bulan awal kosong, penolakan non-kelipatan / melebihi sisa / pending hold / Admin `400`, RBAC `settings.access` `403` untuk Bendahara, perubahan tarif mid-period tidak mengubah historis, multi-month uncheck) dan selaraskan nominal uji `Kas Asisten` di `tests/e2e/m2-keuangan-kas.e2e-spec.ts`.
-- [ ] **`M13d.2`** Jalankan `unit`, `lint`, `typecheck`, `build`, dan full `test:e2e` pada PostgreSQL nyata.
-- [ ] **`M13d.3`** Jalankan Browser Visual & Interactive QA lokal (Desktop `1280x800` & Mobile `390x844`) pada `/settings`, `/keuangan/pengajuan`, dan `/keuangan`.
-- [ ] **`M13d.4`** Commit, push ke `origin/main`, deploy `api` & `erp` ke VM `112` (`proxmox-access-rules.md`), dan sinkronkan status `done` pada dokumen milestone & roadmap.
+- [x] **`M13d.1`** Buat `tests/e2e/m13-dues-request-auto-check-settings.e2e-spec.ts` (happy path pengajuan 1 & multi-bulan → ACC auto-checklist berurutan dari bulan awal kosong, penolakan non-kelipatan / melebihi sisa / pending hold / Admin `400`, RBAC `settings.access` `403` untuk Bendahara, perubahan tarif mid-period tidak mengubah historis, multi-month uncheck) dan selaraskan nominal uji `Kas Asisten` di `tests/e2e/m2-keuangan-kas.e2e-spec.ts`.
+- [x] **`M13d.2`** Jalankan `unit`, `lint`, `typecheck`, `build`, dan full `test:e2e` pada PostgreSQL nyata.
+- [x] **`M13d.3`** Jalankan Browser Visual & Interactive QA lokal (Desktop `1280x800` & Mobile `390x844`) pada `/settings`, `/keuangan/pengajuan`, dan `/keuangan`.
+- [x] **`M13d.4`** Commit, push ke `origin/main`, deploy `api` & `erp` ke VM `112` (`proxmox-access-rules.md`), dan sinkronkan status `done` pada dokumen milestone & roadmap.
+- [x] **`M13d.5`** Bersihkan transaksi testing pra-M13 milik akun uji `konto` (`1010100`, `+Rp 15.000` Approved) serta transaksi `Rejected` milik `Daffa Hilmi` (`101012400227`, `+Rp 15.000` Rejected) di database produksi VM `112`, dan verifikasi rekonsiliasi saldo kembali ke `Rp 2.169.436`.
 
 ---
 
