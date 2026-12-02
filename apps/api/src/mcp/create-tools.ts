@@ -25,6 +25,10 @@ import {
   taskStatusRequests,
 } from '../db/schema.js';
 import {
+  DuesDomainError,
+  validateKasAsistenRequest,
+} from '../lib/finance-dues.js';
+import {
   hasJabatanAccess,
   mcpToolError,
   mcpToolSuccess,
@@ -357,6 +361,20 @@ export function registerMcpCreateTools(
         parsed.data.category === 'Pemasukan'
           ? 'IN'
           : 'OUT');
+
+      if (parsed.data.category === 'Kas Asisten' && inferredType === 'IN') {
+        try {
+          await validateKasAsistenRequest(db, {
+            assistantId: actor.assistant.id,
+            amount: parsed.data.amount,
+          });
+        } catch (err) {
+          if (err instanceof DuesDomainError) {
+            return mcpToolError(err.code, err.message, err.status);
+          }
+          throw err;
+        }
+      }
 
       const todayDate = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Jakarta',

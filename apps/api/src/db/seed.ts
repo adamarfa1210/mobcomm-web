@@ -100,10 +100,10 @@ async function main(): Promise<void> {
           {
             type: 'IN',
             category: 'Kas Asisten',
-            source_or_target: 'Setoran Kas Asisten Divisi Riset (November)',
-            amount: 350000,
+            source_or_target: 'Iuran Kas Asisten 3 Bulan (Dimas)',
+            amount: 45000,
             transaction_date: todayStr,
-            description: 'Setoran kolektif 7 asisten divisi riset',
+            description: 'Setoran iuran kas 3 bulan',
             status: 'Pending',
             requested_by: kadivId,
           },

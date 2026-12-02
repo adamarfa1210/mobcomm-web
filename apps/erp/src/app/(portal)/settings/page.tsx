@@ -18,6 +18,7 @@ import {
   Layers,
   Plus,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -236,6 +237,10 @@ export default function SettingsRbacPage() {
     useState<AdminMcpTokenDto | null>(null);
   const [revokingMcpSubmitting, setRevokingMcpSubmitting] = useState(false);
 
+  // Pengaturan Nominal Uang Kas (07-E1)
+  const [duesAmountInput, setDuesAmountInput] = useState('15000');
+  const [duesPeriodSaving, setDuesPeriodSaving] = useState(false);
+
   const {
     data: rbacData,
     isLoading: rbacLoading,
@@ -277,6 +282,77 @@ export default function SettingsRbacPage() {
     }
   );
   const adminMcpTokens = mcpTokensData?.tokens ?? [];
+
+  const {
+    data: duesPeriodData,
+    isLoading: duesPeriodLoading,
+    refresh: refreshDuesPeriod,
+  } = useRealtimeQuery<{
+    period: {
+      period_key: string;
+      label: string;
+      start_month: string;
+      months_count: number;
+      monthly_amount: number;
+      is_active: boolean;
+    };
+  }>(canAccessSettings ? '/api/finance/dues/period' : null, {
+    topics: ['finance', 'settings'],
+    staleTimeMs: 4000,
+  });
+
+  useEffect(() => {
+    if (duesPeriodData?.period?.monthly_amount !== undefined) {
+      setDuesAmountInput(String(duesPeriodData.period.monthly_amount));
+    }
+  }, [duesPeriodData?.period?.monthly_amount]);
+
+  async function handleSaveDuesPeriod(e: React.FormEvent) {
+    e.preventDefault();
+    if (!duesPeriodData?.period) return;
+
+    const parsedAmount = Number(duesAmountInput.replace(/[^0-9]/g, ''));
+    if (!Number.isInteger(parsedAmount) || parsedAmount < 1000) {
+      setFeedback({
+        type: 'error',
+        text: 'Nominal iuran kas per bulan minimal Rp 1.000',
+      });
+      return;
+    }
+
+    setDuesPeriodSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/finance/dues/period', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          period_key: duesPeriodData.period.period_key,
+          monthly_amount: parsedAmount,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal menyimpan nominal iuran kas',
+        });
+        return;
+      }
+
+      invalidateTopics(['finance', 'dashboard', 'settings']);
+      await refreshDuesPeriod();
+      setFeedback({
+        type: 'success',
+        text: `Nominal iuran kas periode ${duesPeriodData.period.period_key} diperbarui menjadi Rp ${parsedAmount.toLocaleString('id-ID')}/bulan.`,
+      });
+    } finally {
+      setDuesPeriodSaving(false);
+    }
+  }
 
   async function handleAdminRevokeMcpToken() {
     if (!revokingMcpToken) return;
@@ -1396,8 +1472,80 @@ export default function SettingsRbacPage() {
           {!loading && activeSection === 'kas-asisten' ? (
             <div className="space-y-4">
               <h2 className="text-[15px] font-bold text-[#111827]">
-                Kas Asisten — Hak Akses CRUD &amp; Saldo
+                Kas Asisten — Nominal Iuran &amp; Hak Akses
               </h2>
+
+              <form
+                onSubmit={handleSaveDuesPeriod}
+                className="rounded-xl border border-[#E5E7EB] bg-white p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F3F4F6] pb-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#ECFDF5] text-[#15803D]">
+                      <Wallet className="h-4 w-4" strokeWidth={1.75} />
+                    </div>
+                    <div>
+                      <h3 className="text-[13px] font-bold text-[#111827]">
+                        Pengaturan Nominal Uang Kas Bulanan
+                      </h3>
+                      <p className="mt-0.5 text-[12px] text-[#6B7280]">
+                        {duesPeriodData?.period
+                          ? `Periode Aktif ${duesPeriodData.period.period_key} (${duesPeriodData.period.months_count} bulan · ${duesPeriodData.period.label})`
+                          : 'Memuat periode aktif...'}
+                      </p>
+                    </div>
+                  </div>
+                  {duesPeriodData?.period ? (
+                    <span className="rounded-full bg-[#F3F4F6] px-2.5 py-1 text-[11px] font-semibold text-[#374151]">
+                      Tarif Saat Ini: Rp{' '}
+                      {duesPeriodData.period.monthly_amount.toLocaleString(
+                        'id-ID'
+                      )}
+                      /bln
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="mt-3.5 flex flex-col gap-3 sm:flex-row sm:items-end">
+                  <div className="flex-1">
+                    <label
+                      htmlFor="settings-dues-amount"
+                      className="mb-1.5 block text-[12px] font-semibold text-[#111827]"
+                    >
+                      Nominal Fixed per Bulan (Rp)
+                    </label>
+                    <input
+                      id="settings-dues-amount"
+                      type="number"
+                      min={1000}
+                      step={500}
+                      disabled={duesPeriodLoading || duesPeriodSaving}
+                      value={duesAmountInput}
+                      onChange={(e) => setDuesAmountInput(e.target.value)}
+                      placeholder="Contoh: 15000"
+                      className="h-9 w-full rounded-lg border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827] focus:border-[#2563EB] focus:outline-none disabled:bg-[#F9FAFB]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={
+                      duesPeriodLoading ||
+                      duesPeriodSaving ||
+                      !duesPeriodData?.period
+                    }
+                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-[#1E242B] px-4 text-[12px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+                  >
+                    {duesPeriodSaving ? 'Menyimpan...' : 'Simpan Nominal Kas'}
+                  </button>
+                </div>
+
+                <p className="mt-2.5 text-[11px] text-[#6B7280]">
+                  Berlaku untuk pengajuan kategori Kas Asisten &amp; centang
+                  baru ke depan. Riwayat bulan yang sudah lunas sebelumnya
+                  tetap memakai nominal historis.
+                </p>
+              </form>
+
               {renderJabatanRuleAccordion({
                 ruleKey: 'kas.asisten',
                 title: 'Akses Halaman Kas Asisten (/keuangan) & Visibilitas Sidebar',

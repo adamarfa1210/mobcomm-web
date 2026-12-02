@@ -54,6 +54,8 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
   beforeEach(async () => {
     await db.execute(sql`
       TRUNCATE TABLE
+        assistant_dues_payments,
+        finance_dues_periods,
         finance_transactions,
         password_reset_requests,
         sessions,
@@ -66,6 +68,7 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
       RESTART IDENTITY CASCADE;
     `);
     await seedDefaultRbacAndUsers(db);
+    await applySchemaMigrations(db);
     rateLimiter = new SlidingWindowRateLimiter(10, 60_000);
   });
 
@@ -138,9 +141,9 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
       },
       body: JSON.stringify({
         category: 'Kas Asisten',
-        source_or_target: 'Iuran Kas Divisi Acara Bulan November',
-        amount: 250000,
-        description: 'Setoran 5 asisten divisi acara',
+        source_or_target: 'Iuran Kas Dimas 3 Bulan',
+        amount: 45000,
+        description: 'Setoran iuran kas 3 bulan',
         proof_url: media.publicUrl,
       }),
     });
@@ -250,7 +253,7 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
     const dimasCookie = await loginCookie(app, '1101210105', 'Password123!');
     const bendaharaCookie = await loginCookie(app, '1101210088', 'Password123!');
 
-    // Create 1 income request (Kas Asisten 500.000) and 1 expense request (Pengeluaran Proker 200.000)
+    // Create 1 income request (Kas Asisten 150.000 = 10 months) and 1 expense request (Pengeluaran Proker 60.000)
     const req1Res = await app.request('/api/finance/requests', {
       method: 'POST',
       headers: {
@@ -259,8 +262,8 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
       },
       body: JSON.stringify({
         category: 'Kas Asisten',
-        source_or_target: 'Iuran Kas Asisten Semester Ganjil',
-        amount: 500000,
+        source_or_target: 'Iuran Kas Asisten 10 Bulan',
+        amount: 150000,
       }),
     });
     const tx1Id = ((await req1Res.json()) as { transaction: { id: string } })
@@ -276,7 +279,7 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
         category: 'Pengeluaran Proker',
         proker_id: '00000000-0000-4000-8000-000000000001',
         source_or_target: 'Sewa Sound System Seminar',
-        amount: 200000,
+        amount: 60000,
       }),
     });
     const tx2Id = ((await req2Res.json()) as { transaction: { id: string } })
@@ -359,7 +362,7 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
     );
     expect(reReject2.status).toBe(409);
 
-    // Verify summary & cashflow chart reflect ONLY Approved tx1 (500.000)
+    // Verify summary & cashflow chart reflect ONLY Approved tx1 (150.000)
     const summaryRes = await app.request('/api/finance/summary', {
       headers: { Cookie: bendaharaCookie },
     });
@@ -375,15 +378,15 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
       cashflow_series: Array<{ month: string; income: number; expense: number }>;
     };
 
-    expect(summaryJson.summary.total_balance).toBe(500000);
-    expect(summaryJson.summary.total_income).toBe(500000);
+    expect(summaryJson.summary.total_balance).toBe(150000);
+    expect(summaryJson.summary.total_income).toBe(150000);
     expect(summaryJson.summary.total_expense).toBe(0);
-    expect(summaryJson.summary.kas_asisten_collected).toBe(500000);
+    expect(summaryJson.summary.kas_asisten_collected).toBe(150000);
     expect(summaryJson.summary.pending_count).toBe(0);
     expect(summaryJson.cashflow_series).toHaveLength(1);
-    expect(summaryJson.cashflow_series[0]?.income).toBe(500000);
+    expect(summaryJson.cashflow_series[0]?.income).toBe(150000);
 
-    // Dimas resubmits rejected tx2 via 15T -> returns to Pending -> Bendahara approves -> balance becomes 300.000
+    // Dimas resubmits rejected tx2 via 15T -> returns to Pending -> Bendahara approves -> balance becomes 90.000
     const resubmitRes = await app.request(
       `/api/finance/requests/${tx2Id}/resubmit`,
       {
@@ -395,7 +398,7 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
         body: JSON.stringify({
           category: 'Pengeluaran Proker',
           source_or_target: 'Sewa Sound System Seminar (Revisi Nota)',
-          amount: 200000,
+          amount: 60000,
           proof_url: '/uploads/finance-proofs/revisi.webp',
         }),
       }
@@ -421,9 +424,9 @@ describe('M2 — Keuangan, Kas Asisten & Approval Workflow E2E (Real PostgreSQL)
         total_expense: number;
       };
     };
-    expect(summaryAfter.summary.total_balance).toBe(300000);
-    expect(summaryAfter.summary.total_income).toBe(500000);
-    expect(summaryAfter.summary.total_expense).toBe(200000);
+    expect(summaryAfter.summary.total_balance).toBe(90000);
+    expect(summaryAfter.summary.total_income).toBe(150000);
+    expect(summaryAfter.summary.total_expense).toBe(60000);
   });
 
   it('Scenario 4: Regression BUG-002 (GET /api/finance/requests scoped to requester & resubmit forbids non-owner with 403)', async () => {

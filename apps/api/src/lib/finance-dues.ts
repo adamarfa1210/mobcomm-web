@@ -10,6 +10,8 @@ import {
   type FinanceDuesPeriodRow,
 } from '../db/schema.js';
 
+export type DbOrTx = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete'>;
+
 const MONTH_SHORT_ID = [
   'Jan',
   'Feb',
@@ -113,7 +115,7 @@ export interface DuesMatrixResponse {
 }
 
 export async function resolveDuesPeriod(
-  db: AppDatabase,
+  db: DbOrTx,
   periodKey?: string
 ): Promise<FinanceDuesPeriodRow | null> {
   if (periodKey) {
@@ -184,7 +186,7 @@ export async function getDuesMatrixData(
       for (const m of months) {
         const rec = paymentMap.get(`${assistant.id}:${m.month_key}`);
         const isPaid = Boolean(rec?.is_paid);
-        const amount = rec?.amount ?? period.monthly_amount;
+        const amount = isPaid ? (rec?.amount ?? period.monthly_amount) : period.monthly_amount;
         if (isPaid) {
           paidMonthsCount += 1;
           paidAmount += amount;
@@ -197,8 +199,8 @@ export async function getDuesMatrixData(
         };
       }
 
-      const targetAmount = months.length * period.monthly_amount;
-      const remainingAmount = Math.max(0, targetAmount - paidAmount);
+      const unpaidMonthsCount = Math.max(0, months.length - paidMonthsCount);
+      const remainingAmount = unpaidMonthsCount * period.monthly_amount;
       const displayName = assistant.full_name?.trim() || assistant.nim;
 
       return {
@@ -229,7 +231,7 @@ export async function getDuesMatrixData(
     totalRemaining += row.remaining_amount;
   }
 
-  const totalTarget = allRows.length * months.length * period.monthly_amount;
+  const totalTarget = totalCollected + totalRemaining;
   const searchLower = (options.search ?? '').trim().toLowerCase();
   const statusFilter = options.paymentStatus ?? 'ALL';
 
@@ -263,7 +265,7 @@ export async function getDuesMatrixData(
 
 export class DuesDomainError extends Error {
   constructor(
-    public readonly status: 400 | 404,
+    public readonly status: 400 | 404 | 409,
     public readonly code: string,
     message: string
   ) {
@@ -406,6 +408,10 @@ export async function applyDuesUpdates(
           createdTransactions += 1;
         }
 
+        const nextAmount = prev?.is_paid
+          ? (prev.amount ?? period.monthly_amount)
+          : period.monthly_amount;
+
         const [upserted] = await tx
           .insert(assistantDuesPayments)
           .values({
@@ -413,7 +419,7 @@ export async function applyDuesUpdates(
             period_key: period.period_key,
             month_key: u.month_key,
             is_paid: true,
-            amount: prev?.amount ?? period.monthly_amount,
+            amount: nextAmount,
             paid_at: prev?.paid_at ?? now,
             transaction_id: nextTxId,
             updated_by: params.actorId,
@@ -427,6 +433,7 @@ export async function applyDuesUpdates(
             ],
             set: {
               is_paid: true,
+              amount: nextAmount,
               paid_at: prev?.paid_at ?? now,
               transaction_id: nextTxId,
               updated_by: params.actorId,
@@ -438,10 +445,38 @@ export async function applyDuesUpdates(
         if (upserted) existingMap.set(key, upserted);
         updatedCount += 1;
       } else {
-        if (prev?.transaction_id) {
-          await tx
-            .delete(financeTransactions)
-            .where(eq(financeTransactions.id, prev.transaction_id));
+        if (prev?.is_paid && prev?.transaction_id) {
+          const otherLinkedPaid = Array.from(existingMap.values()).filter(
+            (p) =>
+              p.is_paid &&
+              p.transaction_id === prev.transaction_id &&
+              `${p.assistant_id}:${p.month_key}` !== key
+          );
+
+          if (otherLinkedPaid.length > 0) {
+            const [linkedTx] = await tx
+              .select()
+              .from(financeTransactions)
+              .where(eq(financeTransactions.id, prev.transaction_id));
+            if (linkedTx) {
+              const reducedAmount =
+                linkedTx.amount - (prev.amount ?? period.monthly_amount);
+              if (reducedAmount > 0) {
+                await tx
+                  .update(financeTransactions)
+                  .set({ amount: reducedAmount })
+                  .where(eq(financeTransactions.id, prev.transaction_id));
+              } else {
+                await tx
+                  .delete(financeTransactions)
+                  .where(eq(financeTransactions.id, prev.transaction_id));
+              }
+            }
+          } else {
+            await tx
+              .delete(financeTransactions)
+              .where(eq(financeTransactions.id, prev.transaction_id));
+          }
           reversedTransactions += 1;
         }
 
@@ -452,7 +487,7 @@ export async function applyDuesUpdates(
             period_key: period.period_key,
             month_key: u.month_key,
             is_paid: false,
-            amount: prev?.amount ?? period.monthly_amount,
+            amount: period.monthly_amount,
             paid_at: null,
             transaction_id: null,
             updated_by: params.actorId,
@@ -466,6 +501,7 @@ export async function applyDuesUpdates(
             ],
             set: {
               is_paid: false,
+              amount: period.monthly_amount,
               paid_at: null,
               transaction_id: null,
               updated_by: params.actorId,
@@ -486,4 +522,295 @@ export async function applyDuesUpdates(
       reversed_transactions: reversedTransactions,
     };
   });
+}
+
+export interface AssistantDuesStatusResponse {
+  eligible: boolean;
+  ineligible_reason: string | null;
+  period: FinanceDuesPeriodRow;
+  months: DuesMonthColumn[];
+  paid_months_count: number;
+  unpaid_months: DuesMonthColumn[];
+  pending_months_count: number;
+  available_months: DuesMonthColumn[];
+  max_request_months: number;
+  max_request_amount: number;
+}
+
+export async function getAssistantDuesStatus(
+  db: DbOrTx,
+  assistantId: string,
+  options: { periodKey?: string; excludePendingTxId?: string } = {}
+): Promise<AssistantDuesStatusResponse> {
+  const period = await resolveDuesPeriod(db, options.periodKey);
+  if (!period) {
+    throw new DuesDomainError(
+      404,
+      'PERIOD_NOT_FOUND',
+      'Periode iuran kas aktif tidak ditemukan'
+    );
+  }
+
+  const [assistantRow] = await db
+    .select({
+      assistant: assistants,
+      jabatan: jabatanPositions,
+    })
+    .from(assistants)
+    .innerJoin(
+      jabatanPositions,
+      eq(assistants.jabatan_id, jabatanPositions.id)
+    )
+    .where(eq(assistants.id, assistantId));
+
+  if (!assistantRow) {
+    throw new DuesDomainError(
+      404,
+      'ASSISTANT_NOT_FOUND',
+      'Data asisten tidak ditemukan'
+    );
+  }
+
+  let eligible = true;
+  let ineligibleReason: string | null = null;
+  if (assistantRow.assistant.status !== 'Aktif') {
+    eligible = false;
+    ineligibleReason =
+      'Hanya akun asisten berstatus Aktif yang dapat mengajukan iuran uang kas.';
+  } else if (assistantRow.jabatan.exclude_from_count) {
+    eligible = false;
+    ineligibleReason = `Jabatan ${assistantRow.jabatan.name} dikecualikan dari daftar iuran uang kas.`;
+  }
+
+  const months = generatePeriodMonths(period.start_month, period.months_count);
+
+  const [paymentRows, pendingTxRows] = await Promise.all([
+    db
+      .select()
+      .from(assistantDuesPayments)
+      .where(
+        and(
+          eq(assistantDuesPayments.assistant_id, assistantId),
+          eq(assistantDuesPayments.period_key, period.period_key),
+          eq(assistantDuesPayments.is_paid, true)
+        )
+      ),
+    db
+      .select()
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.requested_by, assistantId),
+          eq(financeTransactions.category, 'Kas Asisten'),
+          eq(financeTransactions.type, 'IN'),
+          eq(financeTransactions.status, 'Pending')
+        )
+      ),
+  ]);
+
+  const paidMonthKeys = new Set(paymentRows.map((p) => p.month_key));
+  const unpaidMonths = months.filter((m) => !paidMonthKeys.has(m.month_key));
+
+  const pendingMonthsCount = pendingTxRows
+    .filter((tx) => tx.id !== options.excludePendingTxId)
+    .reduce(
+      (sum, tx) =>
+        sum + Math.max(1, Math.ceil(tx.amount / period.monthly_amount)),
+      0
+    );
+
+  const availableMonths = eligible
+    ? unpaidMonths.slice(pendingMonthsCount)
+    : [];
+  const maxRequestMonths = availableMonths.length;
+  const maxRequestAmount = maxRequestMonths * period.monthly_amount;
+
+  return {
+    eligible,
+    ineligible_reason: ineligibleReason,
+    period,
+    months,
+    paid_months_count: paidMonthKeys.size,
+    unpaid_months: unpaidMonths,
+    pending_months_count: pendingMonthsCount,
+    available_months: availableMonths,
+    max_request_months: maxRequestMonths,
+    max_request_amount: maxRequestAmount,
+  };
+}
+
+export async function validateKasAsistenRequest(
+  db: DbOrTx,
+  params: {
+    assistantId: string;
+    amount: number;
+    excludePendingTxId?: string;
+  }
+): Promise<{
+  period: FinanceDuesPeriodRow;
+  requested_months: number;
+  target_months: DuesMonthColumn[];
+}> {
+  const status = await getAssistantDuesStatus(db, params.assistantId, {
+    excludePendingTxId: params.excludePendingTxId,
+  });
+
+  if (!status.eligible) {
+    throw new DuesDomainError(
+      400,
+      'INELIGIBLE_DUES_REQUESTER',
+      status.ineligible_reason ??
+        'Akun Anda tidak termasuk dalam daftar iuran uang kas'
+    );
+  }
+
+  if (status.max_request_months <= 0) {
+    throw new DuesDomainError(
+      400,
+      'DUES_FULLY_COVERED',
+      'Seluruh bulan iuran uang kas periode ini sudah lunas atau sedang menunggu persetujuan Bendahara'
+    );
+  }
+
+  const tariff = status.period.monthly_amount;
+  if (params.amount < tariff || params.amount % tariff !== 0) {
+    throw new DuesDomainError(
+      400,
+      'INVALID_DUES_AMOUNT',
+      `Nominal pengajuan Kas Asisten harus Rp ${tariff.toLocaleString('id-ID')} atau kelipatannya`
+    );
+  }
+
+  const requestedMonths = params.amount / tariff;
+  if (requestedMonths > status.max_request_months) {
+    throw new DuesDomainError(
+      400,
+      'DUES_QUOTA_EXCEEDED',
+      `Jumlah pengajuan (${requestedMonths} bulan) melebihi sisa kuota yang dapat dibayar (${status.max_request_months} bulan · maks Rp ${status.max_request_amount.toLocaleString('id-ID')})`
+    );
+  }
+
+  return {
+    period: status.period,
+    requested_months: requestedMonths,
+    target_months: status.available_months.slice(0, requestedMonths),
+  };
+}
+
+export async function allocateDuesOnApproval(
+  tx: DbOrTx,
+  params: {
+    transactionId: string;
+    requesterId: string;
+    amount: number;
+    approverId: string;
+    approvedAt: Date;
+  }
+): Promise<{
+  period_key: string;
+  marked_months: string[];
+}> {
+  const period = await resolveDuesPeriod(tx);
+  if (!period) {
+    throw new DuesDomainError(
+      409,
+      'PERIOD_NOT_FOUND',
+      'Periode iuran kas aktif tidak ditemukan'
+    );
+  }
+
+  const [requesterRow] = await tx
+    .select({
+      assistant: assistants,
+      jabatan: jabatanPositions,
+    })
+    .from(assistants)
+    .innerJoin(
+      jabatanPositions,
+      eq(assistants.jabatan_id, jabatanPositions.id)
+    )
+    .where(eq(assistants.id, params.requesterId));
+
+  if (
+    !requesterRow ||
+    requesterRow.assistant.status !== 'Aktif' ||
+    requesterRow.jabatan.exclude_from_count
+  ) {
+    throw new DuesDomainError(
+      409,
+      'INELIGIBLE_DUES_REQUESTER',
+      'Pengaju bukan asisten aktif non-Admin yang tercatat di iuran uang kas'
+    );
+  }
+
+  const tariff = period.monthly_amount;
+  if (params.amount < tariff || params.amount % tariff !== 0) {
+    throw new DuesDomainError(
+      409,
+      'TARIFF_MISMATCH',
+      `Nominal pengajuan (Rp ${params.amount.toLocaleString('id-ID')}) tidak sesuai tarif uang kas aktif (Rp ${tariff.toLocaleString('id-ID')}/bulan). Silakan tolak pengajuan agar pengaju mengajukan ulang.`
+    );
+  }
+
+  const slotsNeeded = params.amount / tariff;
+  const months = generatePeriodMonths(period.start_month, period.months_count);
+
+  const paidRows = await tx
+    .select()
+    .from(assistantDuesPayments)
+    .where(
+      and(
+        eq(assistantDuesPayments.assistant_id, params.requesterId),
+        eq(assistantDuesPayments.period_key, period.period_key),
+        eq(assistantDuesPayments.is_paid, true)
+      )
+    );
+
+  const paidSet = new Set(paidRows.map((p) => p.month_key));
+  const unpaidMonths = months.filter((m) => !paidSet.has(m.month_key));
+
+  if (unpaidMonths.length < slotsNeeded) {
+    throw new DuesDomainError(
+      409,
+      'DUES_QUOTA_EXCEEDED',
+      `Sisa bulan belum lunas milik pengaju tinggal ${unpaidMonths.length} bulan, tidak mencukupi untuk ${slotsNeeded} bulan.`
+    );
+  }
+
+  const targetMonths = unpaidMonths.slice(0, slotsNeeded);
+  for (const month of targetMonths) {
+    await tx
+      .insert(assistantDuesPayments)
+      .values({
+        assistant_id: params.requesterId,
+        period_key: period.period_key,
+        month_key: month.month_key,
+        is_paid: true,
+        amount: tariff,
+        paid_at: params.approvedAt,
+        transaction_id: params.transactionId,
+        updated_by: params.approverId,
+        updated_at: params.approvedAt,
+      })
+      .onConflictDoUpdate({
+        target: [
+          assistantDuesPayments.assistant_id,
+          assistantDuesPayments.period_key,
+          assistantDuesPayments.month_key,
+        ],
+        set: {
+          is_paid: true,
+          amount: tariff,
+          paid_at: params.approvedAt,
+          transaction_id: params.transactionId,
+          updated_by: params.approverId,
+          updated_at: params.approvedAt,
+        },
+      });
+  }
+
+  return {
+    period_key: period.period_key,
+    marked_months: targetMonths.map((m) => m.month_key),
+  };
 }

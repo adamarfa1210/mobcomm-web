@@ -41,6 +41,8 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M9` | MCP Production Domain Migration (`erp.mobcommlab.my.id`), OAuth HTTPS Hardening & Connector Sync | [m9-mcp-domain-migration.md](./plan/m9-mcp-domain-migration.md) | `in-progress` | `no` |
 | `M10` | Sinkronisasi Keuangan Bendahara (Tab `MASTER` & Matriks `UANG KAS` 12 Bulan) | [m10-finance-cashbook-dues-matrix.md](./plan/m10-finance-cashbook-dues-matrix.md) | `done` | `yes` |
 | `M11` | Security Pentesting & Hardening (`erp.mobcommlab.my.id` — 2 Fase: Audit → Remediasi, Non-MCP) | [m11-security-pentest-hardening.md](./plan/m11-security-pentest-hardening.md) | `planned` | `no` |
+| `M12` | Hardening RBAC Proker Granular (Panitia, Kanban, Progress 2-Lapisan, Calendar 2-Lapisan, Settings) & Opsi Default "Semua Divisi" | [m12-proker-rbac-granular-all-divisions.md](./plan/m12-proker-rbac-granular-all-divisions.md) | `planned` | `no` |
+| `M13` | Mekanisme Pengajuan Uang Kas Fixed/Kelipatan, Auto-Checklist ACC & Settings Nominal Iuran | [m13-dues-request-auto-check-settings.md](./plan/m13-dues-request-auto-check-settings.md) | `in_progress` | `no` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

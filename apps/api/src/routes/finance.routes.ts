@@ -16,10 +16,14 @@ import {
   jabatanPositions,
 } from '../db/schema.js';
 import {
+  allocateDuesOnApproval,
   applyDuesUpdates,
   DuesDomainError,
+  getAssistantDuesStatus,
   getDuesMatrixData,
   getTodayJakartaDate,
+  resolveDuesPeriod,
+  validateKasAsistenRequest,
 } from '../lib/finance-dues.js';
 import {
   requireAuth,
@@ -321,6 +325,23 @@ export function createFinanceRoutes(
           ? 'IN'
           : 'OUT');
 
+      if (parsed.data.category === 'Kas Asisten' && inferredType === 'IN') {
+        try {
+          await validateKasAsistenRequest(db, {
+            assistantId: auth.assistant.id,
+            amount: parsed.data.amount,
+          });
+        } catch (err) {
+          if (err instanceof DuesDomainError) {
+            return c.json(
+              { error: err.code, message: err.message },
+              err.status
+            );
+          }
+          throw err;
+        }
+      }
+
       const [created] = await db
         .insert(financeTransactions)
         .values({
@@ -416,6 +437,24 @@ export function createFinanceRoutes(
           ? 'IN'
           : 'OUT');
 
+      if (parsed.data.category === 'Kas Asisten' && inferredType === 'IN') {
+        try {
+          await validateKasAsistenRequest(db, {
+            assistantId: auth.assistant.id,
+            amount: parsed.data.amount,
+            excludePendingTxId: txId,
+          });
+        } catch (err) {
+          if (err instanceof DuesDomainError) {
+            return c.json(
+              { error: err.code, message: err.message },
+              err.status
+            );
+          }
+          throw err;
+        }
+      }
+
       const [updated] = await db
         .update(financeTransactions)
         .set({
@@ -481,30 +520,54 @@ export function createFinanceRoutes(
         );
       }
 
-      const [updated] = await db
-        .update(financeTransactions)
-        .set({
-          status: 'Approved',
-          rejection_note: null,
-          approved_by: auth.assistant.id,
-          approved_at: new Date(),
-        })
-        .where(
-          and(
-            eq(financeTransactions.id, txId),
-            eq(financeTransactions.status, 'Pending')
-          )
-        )
-        .returning();
+      const now = new Date();
+      let updated: typeof financeTransactions.$inferSelect | undefined;
+      let markedDuesMonths: string[] = [];
 
-      if (!updated) {
-        return c.json(
-          {
-            error: 'ALREADY_FINALIZED',
-            message: 'Transaksi sudah diproses oleh approver lain',
-          },
-          409
-        );
+      try {
+        await db.transaction(async (tx) => {
+          const [row] = await tx
+            .update(financeTransactions)
+            .set({
+              status: 'Approved',
+              rejection_note: null,
+              approved_by: auth.assistant.id,
+              approved_at: now,
+            })
+            .where(
+              and(
+                eq(financeTransactions.id, txId),
+                eq(financeTransactions.status, 'Pending')
+              )
+            )
+            .returning();
+
+          if (!row) {
+            throw new DuesDomainError(
+              409,
+              'ALREADY_FINALIZED',
+              'Transaksi sudah diproses oleh approver lain'
+            );
+          }
+
+          updated = row;
+
+          if (row.category === 'Kas Asisten' && row.type === 'IN') {
+            const allocation = await allocateDuesOnApproval(tx, {
+              transactionId: row.id,
+              requesterId: row.requested_by,
+              amount: row.amount,
+              approverId: auth.assistant.id,
+              approvedAt: now,
+            });
+            markedDuesMonths = allocation.marked_months;
+          }
+        });
+      } catch (err) {
+        if (err instanceof DuesDomainError) {
+          return c.json({ error: err.code, message: err.message }, err.status);
+        }
+        throw err;
       }
 
       await auditService.record({
@@ -512,10 +575,17 @@ export function createFinanceRoutes(
         entity_id: txId,
         action: 'APPROVE_FINANCE_TRANSACTION',
         performed_by: auth.assistant.nim,
-        details: { amount: found.amount, category: found.category },
+        details: {
+          amount: found.amount,
+          category: found.category,
+          marked_dues_months: markedDuesMonths,
+        },
       });
 
-      return c.json({ transaction: updated }, 200);
+      return c.json(
+        { transaction: updated, marked_dues_months: markedDuesMonths },
+        200
+      );
     }
   );
 
@@ -743,9 +813,45 @@ export function createFinanceRoutes(
     }
   );
 
+  router.get(
+    '/dues/my-status',
+    requireJabatanPermission('kas.pengajuan', ['ALLOWED']),
+    async (c) => {
+      const auth = c.get('auth');
+      const periodKey = c.req.query('period')?.trim() || undefined;
+      try {
+        const status = await getAssistantDuesStatus(db, auth.assistant.id, {
+          periodKey,
+        });
+        return c.json(status, 200);
+      } catch (err) {
+        if (err instanceof DuesDomainError) {
+          return c.json({ error: err.code, message: err.message }, err.status);
+        }
+        throw err;
+      }
+    }
+  );
+
+  router.get(
+    '/dues/period',
+    requireJabatanPermission('settings.access', ['ALLOWED']),
+    async (c) => {
+      const periodKey = c.req.query('period')?.trim() || undefined;
+      const period = await resolveDuesPeriod(db, periodKey);
+      if (!period) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Periode iuran kas tidak ditemukan' },
+          404
+        );
+      }
+      return c.json({ period }, 200);
+    }
+  );
+
   router.patch(
     '/dues/period',
-    requireJabatanPermission('kas.asisten', ['CRUD']),
+    requireJabatanPermission('settings.access', ['ALLOWED']),
     async (c) => {
       const auth = c.get('auth');
       const body = await c.req.json().catch(() => null);

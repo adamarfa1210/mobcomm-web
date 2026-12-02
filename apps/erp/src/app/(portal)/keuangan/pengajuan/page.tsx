@@ -37,6 +37,23 @@ interface FinanceRequestItem {
   };
 }
 
+interface MyDuesStatus {
+  eligible: boolean;
+  ineligible_reason: string | null;
+  period: {
+    period_key: string;
+    label: string;
+    monthly_amount: number;
+    months_count: number;
+  };
+  paid_months_count: number;
+  unpaid_months: Array<{ month_key: string; label: string; full_label: string }>;
+  pending_months_count: number;
+  available_months: Array<{ month_key: string; label: string; full_label: string }>;
+  max_request_months: number;
+  max_request_amount: number;
+}
+
 function formatRupiah(amount: number): string {
   return `Rp ${amount.toLocaleString('id-ID')}`;
 }
@@ -74,6 +91,7 @@ export default function PengajuanKeuanganPage() {
   const [category, setCategory] =
     useState<FinanceCategory>('Pengeluaran Lab');
   const [amount, setAmount] = useState('');
+  const [duesMonthCount, setDuesMonthCount] = useState(1);
   const [txDate, setTxDate] = useState(getTodayJakartaDate);
   const [selectedProkerId, setSelectedProkerId] = useState('');
   const [description, setDescription] = useState('');
@@ -87,6 +105,7 @@ export default function PengajuanKeuanganPage() {
   const [resubmitCategory, setResubmitCategory] =
     useState<FinanceCategory>('Pengeluaran Lab');
   const [resubmitAmount, setResubmitAmount] = useState('');
+  const [resubmitDuesMonthCount, setResubmitDuesMonthCount] = useState(1);
   const [resubmitDate, setResubmitDate] = useState(getTodayJakartaDate);
   const [resubmitDesc, setResubmitDesc] = useState('');
   const [resubmitting, setResubmitting] = useState(false);
@@ -110,12 +129,20 @@ export default function PengajuanKeuanganPage() {
     staleTimeMs: 10000,
   });
 
+  const {
+    data: myDues,
+    refresh: refreshMyDues,
+  } = useRealtimeQuery<MyDuesStatus>('/api/finance/dues/my-status', {
+    topics: ['finance', 'settings'],
+    staleTimeMs: 4000,
+  });
+
   const allRequests = useMemo(() => reqData?.requests ?? [], [reqData]);
   const prokerOptions = useMemo(() => prokersData?.prokers ?? [], [prokersData]);
 
   async function loadRequests() {
     invalidateTopics(['finance', 'dashboard']);
-    await refreshRequests();
+    await Promise.all([refreshRequests(), refreshMyDues()]);
   }
 
   const filterTabs: readonly UnderlineTabItem[] = useMemo(() => {
@@ -135,11 +162,34 @@ export default function PengajuanKeuanganPage() {
     return allRequests.filter((r) => r.status === activeFilter);
   }, [allRequests, activeFilter]);
 
+  function resolveKasAsistenAmount(monthsCount: number): number | null {
+    if (!myDues || !myDues.eligible || myDues.max_request_months <= 0) {
+      return null;
+    }
+    const clamped = Math.min(
+      Math.max(1, monthsCount),
+      myDues.max_request_months
+    );
+    return clamped * myDues.period.monthly_amount;
+  }
+
+  const createKasAsistenBlocked =
+    category === 'Kas Asisten' &&
+    (!myDues || !myDues.eligible || myDues.max_request_months <= 0);
+
+  const resubmitKasAsistenBlocked =
+    resubmitCategory === 'Kas Asisten' &&
+    (!myDues || !myDues.eligible || myDues.max_request_months <= 0);
+
   async function handleSubmitRequest(e: FormEvent) {
     e.preventDefault();
     setFeedback(null);
 
-    const parsedAmount = Number(amount.replace(/[^0-9]/g, ''));
+    const parsedAmount =
+      category === 'Kas Asisten'
+        ? (resolveKasAsistenAmount(duesMonthCount) ?? 0)
+        : Number(amount.replace(/[^0-9]/g, ''));
+
     if (!title.trim() || !parsedAmount || parsedAmount <= 0) {
       setFeedback({
         type: 'error',
@@ -193,6 +243,7 @@ export default function PengajuanKeuanganPage() {
       setCreateModalOpen(false);
       setTitle('');
       setAmount('');
+      setDuesMonthCount(1);
       setTxDate(getTodayJakartaDate());
       setSelectedProkerId('');
       setDescription('');
@@ -212,13 +263,25 @@ export default function PengajuanKeuanganPage() {
     setResubmitTitle(item.source_or_target);
     setResubmitCategory(item.category);
     setResubmitAmount(String(item.amount));
+    if (myDues && myDues.max_request_months > 0 && myDues.period.monthly_amount > 0) {
+      const estimated = Math.round(item.amount / myDues.period.monthly_amount);
+      setResubmitDuesMonthCount(
+        Math.min(myDues.max_request_months, Math.max(1, estimated))
+      );
+    } else {
+      setResubmitDuesMonthCount(1);
+    }
     setResubmitDate(item.transaction_date || getTodayJakartaDate());
     setResubmitDesc(item.description ?? '');
   }
 
   async function handleResubmit() {
     if (!selectedRequest) return;
-    const parsedAmount = Number(resubmitAmount.replace(/[^0-9]/g, ''));
+    const parsedAmount =
+      resubmitCategory === 'Kas Asisten'
+        ? (resolveKasAsistenAmount(resubmitDuesMonthCount) ?? 0)
+        : Number(resubmitAmount.replace(/[^0-9]/g, ''));
+
     if (!resubmitTitle.trim() || !parsedAmount || parsedAmount <= 0) {
       setFeedback({
         type: 'error',
@@ -264,6 +327,107 @@ export default function PengajuanKeuanganPage() {
     } finally {
       setResubmitting(false);
     }
+  }
+
+  function renderKasAsistenSelector(
+    selectId: string,
+    monthsCount: number,
+    onMonthsChange: (next: number) => void
+  ) {
+    if (!myDues) {
+      return (
+        <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-[12px] text-[#6B7280]">
+          Memuat informasi kuota &amp; tarif iuran uang kas...
+        </div>
+      );
+    }
+
+    if (!myDues.eligible) {
+      return (
+        <div className="rounded-[10px] border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-[12px] text-[#92400E]">
+          {myDues.ineligible_reason ??
+            'Akun Anda dikecualikan dari daftar iuran uang kas.'}
+        </div>
+      );
+    }
+
+    if (myDues.max_request_months <= 0) {
+      return (
+        <div className="rounded-[10px] border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2.5 text-[12px] text-[#1E40AF]">
+          {myDues.unpaid_months.length === 0
+            ? 'Seluruh bulan iuran uang kas periode ini sudah lunas.'
+            : 'Seluruh sisa bulan iuran uang kas Anda saat ini sedang menunggu persetujuan Bendahara.'}
+        </div>
+      );
+    }
+
+    const tariff = myDues.period.monthly_amount;
+    const safeMonths = Math.min(
+      Math.max(1, monthsCount),
+      myDues.max_request_months
+    );
+    const previewMonths = myDues.available_months.slice(0, safeMonths);
+
+    return (
+      <div className="flex flex-col gap-2">
+        <label
+          htmlFor={selectId}
+          className="text-[13px] font-medium text-[#111827]"
+        >
+          Jumlah Bulan Iuran *
+        </label>
+        <select
+          id={selectId}
+          value={String(safeMonths)}
+          onChange={(e) => onMonthsChange(Number(e.target.value))}
+          className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+        >
+          {Array.from({ length: myDues.max_request_months }, (_, i) => i + 1).map(
+            (n) => {
+              const total = n * tariff;
+              const isAllRemaining =
+                n === myDues.max_request_months &&
+                myDues.pending_months_count === 0;
+              return (
+                <option key={n} value={String(n)}>
+                  {n} Bulan — {formatRupiah(total)}
+                  {isAllRemaining ? ' (Lunas sisa periode)' : ''}
+                </option>
+              );
+            }
+          )}
+        </select>
+
+        <div className="rounded-[10px] border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-[12px] text-[#374151]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Tarif:{' '}
+              <strong className="text-[#111827]">
+                {formatRupiah(tariff)}/bln
+              </strong>{' '}
+              · Sisa tersedia:{' '}
+              <strong className="text-[#111827]">
+                {myDues.max_request_months} bulan
+              </strong>
+            </span>
+            <span className="font-bold text-[#15803D]">
+              Total: {formatRupiah(safeMonths * tariff)}
+            </span>
+          </div>
+          {myDues.pending_months_count > 0 ? (
+            <p className="mt-1 text-[11px] text-[#B45309]">
+              ({myDues.pending_months_count} bulan sedang menunggu ACC Bendahara)
+            </p>
+          ) : null}
+          <p className="mt-1 text-[11px] text-[#4B5563]">
+            Otomatis tercentang saat ACC:{' '}
+            <span className="font-semibold text-[#111827]">
+              {previewMonths.map((m) => m.full_label).join(', ')}
+            </span>
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -407,7 +571,7 @@ export default function PengajuanKeuanganPage() {
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || createKasAsistenBlocked}
               onClick={(e) => void handleSubmitRequest(e)}
               className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
             >
@@ -455,24 +619,32 @@ export default function PengajuanKeuanganPage() {
             </select>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="req-amount"
-              className="text-[13px] font-medium text-[#111827]"
-            >
-              Nominal (Rp) *
-            </label>
-            <input
-              id="req-amount"
-              type="number"
-              required
-              min={1}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="Contoh: 250000"
-              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
-            />
-          </div>
+          {category === 'Kas Asisten' ? (
+            renderKasAsistenSelector(
+              'req-dues-months',
+              duesMonthCount,
+              setDuesMonthCount
+            )
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="req-amount"
+                className="text-[13px] font-medium text-[#111827]"
+              >
+                Nominal (Rp) *
+              </label>
+              <input
+                id="req-amount"
+                type="number"
+                required
+                min={1}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Contoh: 250000"
+                className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+              />
+            </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label
@@ -569,7 +741,7 @@ export default function PengajuanKeuanganPage() {
               </button>
               <button
                 type="button"
-                disabled={resubmitting}
+                disabled={resubmitting || resubmitKasAsistenBlocked}
                 onClick={() => void handleResubmit()}
                 className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
               >
@@ -634,21 +806,29 @@ export default function PengajuanKeuanganPage() {
                 </select>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="resubmit-amount"
-                  className="text-[12px] font-medium text-[#111827]"
-                >
-                  Nominal (Rp) *
-                </label>
-                <input
-                  id="resubmit-amount"
-                  type="number"
-                  value={resubmitAmount}
-                  onChange={(e) => setResubmitAmount(e.target.value)}
-                  className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px]"
-                />
-              </div>
+              {resubmitCategory === 'Kas Asisten' ? (
+                renderKasAsistenSelector(
+                  'resubmit-dues-months',
+                  resubmitDuesMonthCount,
+                  setResubmitDuesMonthCount
+                )
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="resubmit-amount"
+                    className="text-[12px] font-medium text-[#111827]"
+                  >
+                    Nominal (Rp) *
+                  </label>
+                  <input
+                    id="resubmit-amount"
+                    type="number"
+                    value={resubmitAmount}
+                    onChange={(e) => setResubmitAmount(e.target.value)}
+                    className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px]"
+                  />
+                </div>
+              )}
 
               <div className="flex flex-col gap-1.5">
                 <label
