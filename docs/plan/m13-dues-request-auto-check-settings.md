@@ -1,7 +1,7 @@
 # m13-dues-request-auto-check-settings — Mekanisme Pengajuan Uang Kas Fixed/Kelipatan, Auto-Checklist ACC & Settings Nominal Iuran
 
 **Spec Reference:** `docs/build-spec.md` §2.3, §2.6, `docs/decisions.md` (`ADR-013`, `ADR-016`, `ADR-017`, `ADR-022`), `docs/plan/m10-finance-cashbook-dues-matrix.md`  
-**Status:** `in_progress`
+**Status:** `done`
 
 ---
 
@@ -46,7 +46,7 @@
 - [x] `unit` (`tests/unit/finance-grouping.spec.ts`)
 - [x] `e2e` (`tests/e2e/m13-dues-request-auto-check-settings.e2e-spec.ts` + non-regresi `m0`–`m10` pada PostgreSQL nyata)
 - [x] Browser Visual & Interactive QA Desktop (`1280x800`) & Mobile (`390x844`) pada `/settings` (`Kas Asisten`) & `/keuangan/pengajuan` (`15S`/`15T`) + `/keuangan` (`Iuran Uang Kas`) (`0` JS console errors & `0` `[OPEN]` di `docs/screens/problems.txt`)
-- [ ] Deploy VM `112` (`proxmox-access-rules.md`) & verifikasi live di `https://erp.mobcommlab.my.id`
+- [x] Deploy VM `112` (`proxmox-access-rules.md`) & verifikasi live di `https://erp.mobcommlab.my.id`
 
 ---
 
@@ -56,7 +56,7 @@
 | `M13a` | **Domain Helper Kuota & Tarif Mid-Period (`finance-dues.ts`), Endpoint `GET /dues/my-status` & RBAC `settings.access` pada `/dues/period`** | `done` |
 | `M13b` | **Validasi Kelipatan/Kuota pada `POST /requests`, `PATCH /resubmit`, MCP `create_finance_request`, Auto-Checklist Atomik di `POST /approve`, & Multi-Month Uncheck Adjustment** | `done` |
 | `M13c` | **UI Kartu Settings Nominal Uang Kas (`/settings`) & Dropdown Jumlah Bulan + Pratinjau Bulan di `/keuangan/pengajuan` (`15S`/`15T`)** | `done` |
-| `M13d` | **Real-DB E2E (`m13` + sinkronisasi `m2`), Full Quality Gate, Browser Visual QA & Deploy VM `112`** | `in_progress` |
+| `M13d` | **Real-DB E2E (`m13` + sinkronisasi `m2`), Full Quality Gate, Browser Visual QA & Deploy VM `112`** | `done` |
 
 ---
 
