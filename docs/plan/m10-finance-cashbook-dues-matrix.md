@@ -5,7 +5,7 @@
 - Cashflow Bendahara (`CASHFLOW MOBILECOMM LAB 2026/2027` — tab `MASTER` & `UANG KAS`): `https://docs.google.com/spreadsheets/d/1fA2UGWvwDRERHL_hL8BB2cwFMyFcFbpVxmdu7Kj8Rvc/edit?usp=sharing`
 - Daftar Asisten (`Daftar Asisten Mobilecomm Laboratory 26/27` — tab `Daftar Asisten` & `Tanpa Divisi dan Angkatan`): `https://docs.google.com/spreadsheets/d/1gC1w7aNKcX0hF_GD5qhZURPg4WJSsfP_95hYf9o0tx4/edit?usp=drive_link`
 
-**Status:** `in_progress`
+**Status:** `done`
 
 ---
 
@@ -67,7 +67,7 @@
 - [x] `build` (4 workspace: `shared`, `api`, `mcp`, `erp`)
 - [x] `e2e` (`tests/e2e/m10-finance-cashbook-dues-matrix.e2e-spec.ts` + non-regresi `m0`–`m9` pada PostgreSQL nyata)
 - [x] Browser Visual & Interactive QA Desktop (`1280x800`) & Mobile (`390x844`) pada `/keuangan` (3 tab) & `/keuangan/pengajuan` (`0` JS console errors & `0` `[OPEN]` di `docs/screens/problems.txt`)
-- [ ] Deploy VM `112` (`proxmox-access-rules.md`), eksekusi migrasi & import idempoten data Bendahara, serta verifikasi live rekonsiliasi angka di `https://erp.mobcommlab.my.id/keuangan`
+- [x] Deploy VM `112` (`proxmox-access-rules.md`), eksekusi migrasi & import idempoten data Bendahara, serta verifikasi live rekonsiliasi angka di `https://erp.mobcommlab.my.id/keuangan`
 
 ---
 
@@ -79,7 +79,7 @@
 | `M10c` | **Frontend UI `/keuangan` & `/keuangan/pengajuan` (Tab `Iuran Uang Kas` 12 Bulan, Kolom Tanggal/Saldo, External Proof Viewer)** | `done` |
 | `M10d` | **Sinkronisasi MCP Server (`transaction_date` + Atomic Read Tool `list_assistant_dues`) & Update `docs/mcp-setup.md`** | `done` |
 | `M10e` | **Skrip Import Idempoten Data Bendahara (`54` Transaksi `MASTER` & `28` Asisten / `202` Centang `UANG KAS`, Skip Rafif)** | `done` |
-| `M10f` | **Real-DB E2E Tests, Full Automated Gate, Browser Visual QA & Deploy Produksi VM `112`** | `in_progress` |
+| `M10f` | **Real-DB E2E Tests, Full Automated Gate, Browser Visual QA & Deploy Produksi VM `112`** | `done` |
 
 ---
 

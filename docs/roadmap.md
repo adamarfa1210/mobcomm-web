@@ -39,7 +39,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M7` | Atomic MCP Tools: Import NIM, Divisi & Panitia Proker + Transport Stability | [m7-mcp-asisten-panitia.md](./plan/m7-mcp-asisten-panitia.md) | `done` | `yes` |
 | `M8` | Dynamic Sort Order Master Asisten (Jabatan & Divisi), Admin Label Exclusion & Hide Admin RBAC | [m8-asisten-sort-admin-visibility.md](./plan/m8-asisten-sort-admin-visibility.md) | `done` | `yes` |
 | `M9` | MCP Production Domain Migration (`erp.mobcommlab.my.id`), OAuth HTTPS Hardening & Connector Sync | [m9-mcp-domain-migration.md](./plan/m9-mcp-domain-migration.md) | `in-progress` | `no` |
-| `M10` | Sinkronisasi Keuangan Bendahara (Tab `MASTER` & Matriks `UANG KAS` 12 Bulan) | [m10-finance-cashbook-dues-matrix.md](./plan/m10-finance-cashbook-dues-matrix.md) | `in_progress` | `no` |
+| `M10` | Sinkronisasi Keuangan Bendahara (Tab `MASTER` & Matriks `UANG KAS` 12 Bulan) | [m10-finance-cashbook-dues-matrix.md](./plan/m10-finance-cashbook-dues-matrix.md) | `done` | `yes` |
 | `M11` | Security Pentesting & Hardening (`erp.mobcommlab.my.id` — 2 Fase: Audit → Remediasi, Non-MCP) | [m11-security-pentest-hardening.md](./plan/m11-security-pentest-hardening.md) | `planned` | `no` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
