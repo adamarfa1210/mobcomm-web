@@ -1,6 +1,6 @@
 # Roadmap — ERP Mobcomm
 
-**Updated:** 2026-12-02
+**Updated:** 2026-12-03
 
 ## UI/UX Wireframe & Feature Status (Pre-M0 Selesai)
 Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp-mobcomm-wireframe.figcraft) (page `desain frotnend`, standar `UI Kit V2 — NeoDB Cansaas`) **telah selesai** dengan **14 kolom** (`01`–`13` fitur ERP + `14` halaman *Fallback / Under Development*). Detail isi konten `02 · Dashboard Utama` dan `10 · Profile CMS` akan dikonfirmasi/difinalisasi kembali saat memasuki implementasi `M5` dan `M4d`.
@@ -40,7 +40,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M8` | Dynamic Sort Order Master Asisten (Jabatan & Divisi), Admin Label Exclusion & Hide Admin RBAC | [m8-asisten-sort-admin-visibility.md](./plan/m8-asisten-sort-admin-visibility.md) | `done` | `yes` |
 | `M9` | MCP Production Domain Migration (`erp.mobcommlab.my.id`), OAuth HTTPS Hardening & Connector Sync | [m9-mcp-domain-migration.md](./plan/m9-mcp-domain-migration.md) | `in-progress` | `no` |
 | `M10` | Sinkronisasi Keuangan Bendahara (Tab `MASTER` & Matriks `UANG KAS` 12 Bulan) | [m10-finance-cashbook-dues-matrix.md](./plan/m10-finance-cashbook-dues-matrix.md) | `done` | `yes` |
-| `M11` | Security Pentesting & Hardening (`erp.mobcommlab.my.id` — 2 Fase: Audit → Remediasi, Non-MCP) | [m11-security-pentest-hardening.md](./plan/m11-security-pentest-hardening.md) | `planned` | `no` |
+| `M11` | Security Pentesting & Hardening (`erp.mobcommlab.my.id` — 2 Fase: Audit → Remediasi, Non-MCP) | [m11-security-pentest-hardening.md](./plan/m11-security-pentest-hardening.md) | `done` | `yes` |
 | `M12` | Hardening RBAC Proker Granular (Panitia, Kanban, Progress 2-Lapisan, Calendar 2-Lapisan, Settings) & Opsi Default "Semua Divisi" | [m12-proker-rbac-granular-all-divisions.md](./plan/m12-proker-rbac-granular-all-divisions.md) | `done` | `yes` |
 | `M13` | Mekanisme Pengajuan Uang Kas Fixed/Kelipatan, Auto-Checklist ACC & Settings Nominal Iuran | [m13-dues-request-auto-check-settings.md](./plan/m13-dues-request-auto-check-settings.md) | `done` | `yes` |
 
