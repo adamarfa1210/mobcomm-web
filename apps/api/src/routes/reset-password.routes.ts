@@ -1,6 +1,6 @@
 import { RejectPasswordResetInputSchema } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import crypto from 'node:crypto';
 import type { AppDatabase } from '../db/index.js';
@@ -10,6 +10,7 @@ import {
   passwordResetRequests,
   sessions,
 } from '../db/schema.js';
+import { isProtectedAdminJabatan } from '../lib/jabatan-security.js';
 import {
   requireAuth,
   requireJabatanPermission,
@@ -17,6 +18,10 @@ import {
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
+
+function generateTemporaryPassword(): string {
+  return `Mob-${crypto.randomBytes(6).toString('base64url')}`;
+}
 
 export function createResetPasswordRoutes(
   db: AppDatabase
@@ -28,6 +33,8 @@ export function createResetPasswordRoutes(
   router.use('*', requireJabatanPermission('reset_pw.acc', ['ALLOWED']));
 
   router.get('/', async (c) => {
+    const auth = c.get('auth');
+    const actorIsAdmin = isProtectedAdminJabatan(auth.jabatan);
     const statusFilter = (c.req.query('status') ?? '').trim().toUpperCase();
 
     const rows = await db
@@ -47,18 +54,24 @@ export function createResetPasswordRoutes(
       )
       .orderBy(desc(passwordResetRequests.created_at));
 
-    const requests = rows
-      .filter((r) => {
-        if (
-          statusFilter &&
-          statusFilter !== 'ALL' &&
-          r.request.status !== statusFilter
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .map(({ request, assistant, jabatan }) => ({
+    // Track the latest APPROVED request per assistant before status filtering so
+    // can_regenerate stays consistent across tabs/filters.
+    const seenApprovedAssistantIds = new Set<string>();
+    const mapped = rows.map(({ request, assistant, jabatan }) => {
+      let canRegenerate = false;
+      if (request.status === 'APPROVED') {
+        const isLatestApprovedForAssistant = !seenApprovedAssistantIds.has(
+          assistant.id
+        );
+        seenApprovedAssistantIds.add(assistant.id);
+        canRegenerate =
+          isLatestApprovedForAssistant &&
+          !assistant.profile_completed &&
+          assistant.status === 'Aktif' &&
+          (actorIsAdmin || !isProtectedAdminJabatan(jabatan));
+      }
+
+      return {
         id: request.id,
         assistant_id: assistant.id,
         nim: assistant.nim,
@@ -72,7 +85,18 @@ export function createResetPasswordRoutes(
         status: request.status,
         reviewed_by: request.reviewed_by,
         created_at: request.created_at,
-      }));
+        assistant_profile_completed: assistant.profile_completed,
+        assistant_status: assistant.status,
+        can_regenerate: canRegenerate,
+      };
+    });
+
+    const requests = mapped.filter((r) => {
+      if (statusFilter && statusFilter !== 'ALL' && r.status !== statusFilter) {
+        return false;
+      }
+      return true;
+    });
 
     return c.json({ requests }, 200);
   });
@@ -85,11 +109,16 @@ export function createResetPasswordRoutes(
       .select({
         request: passwordResetRequests,
         assistant: assistants,
+        jabatan: jabatanPositions,
       })
       .from(passwordResetRequests)
       .innerJoin(
         assistants,
         eq(passwordResetRequests.assistant_id, assistants.id)
+      )
+      .innerJoin(
+        jabatanPositions,
+        eq(assistants.jabatan_id, jabatanPositions.id)
       )
       .where(eq(passwordResetRequests.id, requestId));
 
@@ -98,6 +127,19 @@ export function createResetPasswordRoutes(
       return c.json(
         { error: 'NOT_FOUND', message: 'Pengajuan reset password tidak ditemukan' },
         404
+      );
+    }
+
+    if (
+      !isProtectedAdminJabatan(auth.jabatan) &&
+      isProtectedAdminJabatan(found.jabatan)
+    ) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message: 'Hanya Admin yang dapat menyetujui reset password akun Admin',
+        },
+        403
       );
     }
 
@@ -111,7 +153,7 @@ export function createResetPasswordRoutes(
       );
     }
 
-    const temporaryPassword = `Mob-${crypto.randomBytes(6).toString('base64url')}`;
+    const temporaryPassword = generateTemporaryPassword();
     const resetPasswordHash = await bcrypt.hash(temporaryPassword, 10);
 
     const updatedRequest = await db.transaction(async (tx) => {
@@ -145,7 +187,12 @@ export function createResetPasswordRoutes(
       await tx
         .update(sessions)
         .set({ revoked_at: new Date() })
-        .where(eq(sessions.assistant_id, found.assistant.id));
+        .where(
+          and(
+            eq(sessions.assistant_id, found.assistant.id),
+            isNull(sessions.revoked_at)
+          )
+        );
 
       return claimed;
     });
@@ -171,6 +218,146 @@ export function createResetPasswordRoutes(
     return c.json(
       {
         request: updatedRequest,
+        temporary_password: temporaryPassword,
+      },
+      200
+    );
+  });
+
+  router.post('/:id/regenerate', requireUuidParam('id'), async (c) => {
+    const auth = c.get('auth');
+    const requestId = c.req.param('id');
+
+    const rows = await db
+      .select({
+        request: passwordResetRequests,
+        assistant: assistants,
+        jabatan: jabatanPositions,
+      })
+      .from(passwordResetRequests)
+      .innerJoin(
+        assistants,
+        eq(passwordResetRequests.assistant_id, assistants.id)
+      )
+      .innerJoin(
+        jabatanPositions,
+        eq(assistants.jabatan_id, jabatanPositions.id)
+      )
+      .where(eq(passwordResetRequests.id, requestId));
+
+    const found = rows[0];
+    if (!found) {
+      return c.json(
+        { error: 'NOT_FOUND', message: 'Pengajuan reset password tidak ditemukan' },
+        404
+      );
+    }
+
+    if (
+      !isProtectedAdminJabatan(auth.jabatan) &&
+      isProtectedAdminJabatan(found.jabatan)
+    ) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message:
+            'Hanya Admin yang dapat membuat ulang password sementara akun Admin',
+        },
+        403
+      );
+    }
+
+    if (found.request.status !== 'APPROVED') {
+      return c.json(
+        {
+          error: 'INVALID_STATUS',
+          message:
+            'Hanya pengajuan berstatus APPROVED yang dapat digenerate ulang password sementaranya',
+        },
+        409
+      );
+    }
+
+    if (found.assistant.status !== 'Aktif') {
+      return c.json(
+        {
+          error: 'ACCOUNT_INACTIVE',
+          message:
+            'Akun tidak aktif tidak dapat dibuatkan password sementara',
+        },
+        409
+      );
+    }
+
+    if (found.assistant.profile_completed) {
+      return c.json(
+        {
+          error: 'ALREADY_COMPLETED',
+          message:
+            'Asisten sudah login dan mengganti password. Minta asisten mengajukan reset password baru bila lupa password lagi.',
+        },
+        409
+      );
+    }
+
+    const temporaryPassword = generateTemporaryPassword();
+    const resetPasswordHash = await bcrypt.hash(temporaryPassword, 10);
+
+    const updatedAssistant = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(assistants)
+        .set({
+          password_hash: resetPasswordHash,
+          updated_at: new Date(),
+        })
+        .where(
+          and(
+            eq(assistants.id, found.assistant.id),
+            eq(assistants.profile_completed, false),
+            eq(assistants.status, 'Aktif')
+          )
+        )
+        .returning({ id: assistants.id });
+
+      if (!updated) {
+        return null;
+      }
+
+      await tx
+        .update(sessions)
+        .set({ revoked_at: new Date() })
+        .where(
+          and(
+            eq(sessions.assistant_id, found.assistant.id),
+            isNull(sessions.revoked_at)
+          )
+        );
+
+      return updated;
+    });
+
+    if (!updatedAssistant) {
+      return c.json(
+        {
+          error: 'ALREADY_COMPLETED',
+          message:
+            'Asisten sudah menyelesaikan onboarding atau status akun berubah',
+        },
+        409
+      );
+    }
+
+    await auditService.record({
+      entity_type: 'password_reset_request',
+      entity_id: requestId,
+      action: 'REGENERATE_TEMPORARY_PASSWORD',
+      performed_by: auth.assistant.nim,
+      details: { target_nim: found.assistant.nim },
+    });
+
+    return c.json(
+      {
+        request: found.request,
         temporary_password: temporaryPassword,
       },
       200

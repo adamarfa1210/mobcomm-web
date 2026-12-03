@@ -21,6 +21,7 @@ export interface SoftModalProps {
   leftFooter?: ReactNode;
   footer?: ReactNode;
   maxWidthClass?: string;
+  preventBackdropClose?: boolean;
 }
 
 const ICON_TONE_CLASSES: Record<ModalIconTone, string> = {
@@ -45,6 +46,7 @@ export function SoftModal({
   leftFooter,
   footer,
   maxWidthClass = 'max-w-[480px]',
+  preventBackdropClose = false,
 }: SoftModalProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -57,7 +59,7 @@ export function SoftModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !preventBackdropClose) {
         onClose();
       }
     }
@@ -66,7 +68,7 @@ export function SoftModal({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, preventBackdropClose]);
 
   if (!open || !mounted) {
     return null;
@@ -79,7 +81,7 @@ export function SoftModal({
       aria-modal="true"
       aria-labelledby="soft-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !preventBackdropClose) {
           onClose();
         }
       }}

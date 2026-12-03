@@ -44,6 +44,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M12` | Hardening RBAC Proker Granular (Panitia, Kanban, Progress 2-Lapisan, Calendar 2-Lapisan, Settings) & Opsi Default "Semua Divisi" | [m12-proker-rbac-granular-all-divisions.md](./plan/m12-proker-rbac-granular-all-divisions.md) | `done` | `yes` |
 | `M13` | Mekanisme Pengajuan Uang Kas Fixed/Kelipatan, Auto-Checklist ACC & Settings Nominal Iuran | [m13-dues-request-auto-check-settings.md](./plan/m13-dues-request-auto-check-settings.md) | `done` | `yes` |
 | `M14` | Manajemen Kategori Agenda Kalender Lab di Settings, Warna Per Kategori & RBAC `kalender.kategori` | [m14-calendar-categories-settings-rbac.md](./plan/m14-calendar-categories-settings-rbac.md) | `done` | `yes` |
+| `M15` | Modal Password Sementara Satu Kali, Perbaikan Status Tabel & Generate Ulang (`/reset-password`) | [m15-reset-password-temp-modal-regenerate.md](./plan/m15-reset-password-temp-modal-regenerate.md) | `done` | `yes` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

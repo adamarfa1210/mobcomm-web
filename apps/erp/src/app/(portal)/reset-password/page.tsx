@@ -1,7 +1,7 @@
 'use client';
 
-import { Check, KeyRound, Search, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Check, Copy, KeyRound, RefreshCw, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
@@ -24,6 +24,9 @@ interface ResetPasswordItem {
   rejection_note: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   created_at: string;
+  assistant_profile_completed: boolean;
+  assistant_status: string;
+  can_regenerate: boolean;
 }
 
 function formatDateSub(dateStr: string): string {
@@ -59,6 +62,27 @@ export default function ResetPasswordPage() {
   );
   const [rejectionNote, setRejectionNote] = useState('');
   const [rejectSubmitting, setRejectSubmitting] = useState(false);
+
+  // Modal Hasil Password Sementara Satu-Kali & Generate Ulang
+  const [revealedCredential, setRevealedCredential] = useState<{
+    nim: string;
+    fullName: string;
+    temporaryPassword: string;
+    mode: 'approve' | 'regenerate';
+  } | null>(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [regenerateTarget, setRegenerateTarget] =
+    useState<ResetPasswordItem | null>(null);
+  const [regenerateSubmitting, setRegenerateSubmitting] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const {
     data: resetData,
@@ -119,12 +143,40 @@ export default function ResetPasswordPage() {
     return filteredRequests.slice(start, start + PAGE_SIZE);
   }, [filteredRequests, currentPage]);
 
+  async function handleCopyTemporaryPassword(password: string) {
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopiedPassword(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedPassword(false);
+      }, 2000);
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: 'Gagal menyalin password sementara ke clipboard browser.',
+      });
+    }
+  }
+
+  function closeRevealedCredentialModal() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setRevealedCredential(null);
+    setCopiedPassword(false);
+  }
+
   async function handleConfirmAcc() {
     if (!accTarget) return;
+    const target = accTarget;
     setAccSubmitting(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/reset-password/${accTarget.id}/approve`, {
+      const res = await fetch(`/api/reset-password/${target.id}/approve`, {
         method: 'POST',
         credentials: 'include',
       });
@@ -139,17 +191,67 @@ export default function ResetPasswordPage() {
         });
         return;
       }
+      setAccTarget(null);
+      setCopiedPassword(false);
+      if (data.temporary_password) {
+        setRevealedCredential({
+          nim: target.nim,
+          fullName: target.full_name,
+          temporaryPassword: data.temporary_password,
+          mode: 'approve',
+        });
+      }
       setFeedback({
         type: 'success',
-        text: data.temporary_password
-          ? `Password untuk NIM ${accTarget.nim} direset. Password sementara (kirim via kanal privat, wajib diganti saat login): ${data.temporary_password}`
-          : `Password untuk NIM ${accTarget.nim} telah direset.`,
+        text: `Password untuk NIM ${target.nim} telah direset ke password sementara.`,
       });
-      setAccTarget(null);
       await loadRequests();
       await refreshAuth();
     } finally {
       setAccSubmitting(false);
+    }
+  }
+
+  async function handleConfirmRegenerate() {
+    if (!regenerateTarget) return;
+    const target = regenerateTarget;
+    setRegenerateSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/reset-password/${target.id}/regenerate`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = (await res.json()) as {
+        message?: string;
+        temporary_password?: string;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data.message ?? 'Gagal membuat ulang password sementara',
+        });
+        setRegenerateTarget(null);
+        return;
+      }
+      setRegenerateTarget(null);
+      setCopiedPassword(false);
+      if (data.temporary_password) {
+        setRevealedCredential({
+          nim: target.nim,
+          fullName: target.full_name,
+          temporaryPassword: data.temporary_password,
+          mode: 'regenerate',
+        });
+      }
+      setFeedback({
+        type: 'success',
+        text: `Password sementara baru untuk NIM ${target.nim} telah diterbitkan.`,
+      });
+      await loadRequests();
+      await refreshAuth();
+    } finally {
+      setRegenerateSubmitting(false);
     }
   }
 
@@ -353,11 +455,37 @@ export default function ResetPasswordPage() {
                             Tolak
                           </button>
                         </div>
+                      ) : item.status === 'APPROVED' ? (
+                        item.can_regenerate ? (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <span className="text-[12px] font-medium text-[#B45309]">
+                              Menunggu Login
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setRegenerateTarget(item)}
+                              aria-label={`Generate ulang password ${item.nim}`}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-semibold text-[#374151] hover:bg-[#F8F9FA]"
+                            >
+                              <RefreshCw
+                                className="h-3.5 w-3.5"
+                                strokeWidth={1.75}
+                              />
+                              <span>Generate Ulang</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[12px] text-[#6B7280]">
+                            {item.assistant_profile_completed
+                              ? 'Di-ACC (Password Diganti)'
+                              : item.assistant_status !== 'Aktif'
+                                ? 'Di-ACC (Akun Non-Aktif)'
+                                : 'Di-ACC (Password Sementara)'}
+                          </span>
+                        )
                       ) : (
                         <span className="text-[12px] text-[#6B7280]">
-                          {item.status === 'APPROVED'
-                            ? 'Di-ACC (Password = NIM)'
-                            : `Ditolak · ${item.rejection_note ?? '—'}`}
+                          {`Ditolak · ${item.rejection_note ?? '—'}`}
                         </span>
                       )}
                     </td>
@@ -466,6 +594,119 @@ export default function ResetPasswordPage() {
             className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
           />
         </div>
+      </SoftModal>
+
+      {/* Modal Konfirmasi Generate Ulang Password Sementara */}
+      <SoftModal
+        open={Boolean(regenerateTarget)}
+        title="Generate Ulang Password Sementara"
+        subtitle={
+          regenerateTarget
+            ? `${regenerateTarget.full_name} · ${regenerateTarget.nim}`
+            : undefined
+        }
+        icon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="amber"
+        onClose={() => setRegenerateTarget(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setRegenerateTarget(null)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={regenerateSubmitting}
+              onClick={() => void handleConfirmRegenerate()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+            >
+              {regenerateSubmitting ? 'Memproses...' : 'Ya, Generate Ulang'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[#4B5563]">
+          Password sementara sebelumnya untuk{' '}
+          <span className="font-semibold text-[#111827]">
+            {regenerateTarget?.full_name} ({regenerateTarget?.nim})
+          </span>{' '}
+          akan langsung tidak berlaku dan diganti dengan password sementara acak
+          baru yang hanya ditampilkan satu kali.
+        </p>
+      </SoftModal>
+
+      {/* Modal Hasil Reset Password (One-Time Temporary Password Reveal) */}
+      <SoftModal
+        open={Boolean(revealedCredential)}
+        title="Password Sementara"
+        subtitle={
+          revealedCredential
+            ? `${revealedCredential.fullName} · ${revealedCredential.nim}`
+            : undefined
+        }
+        icon={<KeyRound className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="green"
+        preventBackdropClose
+        onClose={closeRevealedCredentialModal}
+        footer={
+          <button
+            type="button"
+            onClick={closeRevealedCredentialModal}
+            className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827]"
+          >
+            Selesai, Tutup
+          </button>
+        }
+      >
+        {revealedCredential ? (
+          <div className="space-y-3">
+            <div className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[12px] leading-relaxed text-[#92400E]">
+              {revealedCredential.mode === 'regenerate'
+                ? 'Password sementara baru berhasil diperbarui. '
+                : ''}
+              Salin dan kirimkan password sementara ini ke asisten melalui kanal
+              privat sekarang. Demi keamanan, password hanya ditampilkan satu
+              kali dan tidak dapat dilihat kembali setelah modal ditutup. Asisten
+              wajib mengganti password saat login berikutnya.
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-[#D1D5DB] bg-[#F8F9FA] p-3">
+              <div className="flex items-center justify-between text-[12px] text-[#4B5563]">
+                <span>NIM</span>
+                <span className="font-semibold text-[#111827]">
+                  {revealedCredential.nim}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 border-t border-[#E5E7EB] pt-2">
+                <code
+                  data-testid="temporary-password-value"
+                  className="min-w-0 flex-1 break-all font-mono text-[14px] font-bold tracking-wide text-[#111827]"
+                >
+                  {revealedCredential.temporaryPassword}
+                </code>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyTemporaryPassword(
+                      revealedCredential.temporaryPassword
+                    )
+                  }
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[#1E242B] px-3 text-[12px] font-semibold text-white hover:bg-[#111827]"
+                >
+                  {copiedPassword ? (
+                    <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>{copiedPassword ? 'Tersalin' : 'Salin'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </SoftModal>
     </div>
   );
