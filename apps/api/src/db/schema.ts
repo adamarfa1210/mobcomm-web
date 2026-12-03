@@ -380,6 +380,17 @@ export const cmsItems = pgTable('cms_items', {
 
 export type CmsItemRow = typeof cmsItems.$inferSelect;
 
+export const calendarCategories = pgTable('calendar_categories', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull().unique(),
+  color: text('color').default('blue').notNull(),
+  sort_order: integer('sort_order').default(0).notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type CalendarCategoryRow = typeof calendarCategories.$inferSelect;
+
 export const calendarEvents = pgTable('calendar_events', {
   id: text('id').primaryKey(),
   calendar_id: text('calendar_id').notNull(),

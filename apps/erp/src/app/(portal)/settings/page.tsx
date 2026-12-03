@@ -2,6 +2,8 @@
 
 import type {
   AdminMcpTokenDto,
+  CalendarCategoryColor,
+  CalendarCategoryDto,
   JabatanAccessLevel,
   JabatanCategory,
   JabatanRuleKey,
@@ -17,12 +19,17 @@ import {
   GripVertical,
   Layers,
   Plus,
+  Tag,
   Trash2,
   Wallet,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
+import {
+  CALENDAR_CATEGORY_COLOR_OPTIONS,
+  getCalendarCategoryColorStyle,
+} from '@/lib/calendar-categories';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface JabatanPosition {
@@ -311,6 +318,8 @@ export default function SettingsRbacPage() {
   const canAccessSettings = permissions['settings.access'] === 'ALLOWED';
   const canManageIntegrasi = permissions['settings.integrasi'] === 'ALLOWED';
   const canManageJabatan = permissions['master.jabatan'] === 'CRUD';
+  const canManageCalendarCategories =
+    permissions['kalender.kategori'] === 'ALLOWED';
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>('master-asisten');
   const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
@@ -380,6 +389,28 @@ export default function SettingsRbacPage() {
     useState<AdminMcpTokenDto | null>(null);
   const [revokingMcpSubmitting, setRevokingMcpSubmitting] = useState(false);
 
+  // Kategori Agenda Kalender Lab Modals & Drag-Drop (07-E2)
+  const [calCategoryModalOpen, setCalCategoryModalOpen] = useState(false);
+  const [editingCalCategory, setEditingCalCategory] =
+    useState<CalendarCategoryDto | null>(null);
+  const [calCategoryName, setCalCategoryName] = useState('');
+  const [calCategoryColor, setCalCategoryColor] =
+    useState<CalendarCategoryColor>('blue');
+  const [calCategorySubmitting, setCalCategorySubmitting] = useState(false);
+  const [deletingCalCategory, setDeletingCalCategory] =
+    useState<CalendarCategoryDto | null>(null);
+  const [deleteCalCategorySubmitting, setDeleteCalCategorySubmitting] =
+    useState(false);
+  const [orderedCalCategoryIds, setOrderedCalCategoryIds] = useState<
+    string[] | null
+  >(null);
+  const [draggingCalCategoryId, setDraggingCalCategoryId] = useState<
+    string | null
+  >(null);
+  const [dragOverCalCategoryId, setDragOverCalCategoryId] = useState<
+    string | null
+  >(null);
+
   // Pengaturan Nominal Uang Kas (07-E1)
   const [duesAmountInput, setDuesAmountInput] = useState('15000');
   const [duesPeriodSaving, setDuesPeriodSaving] = useState(false);
@@ -425,6 +456,18 @@ export default function SettingsRbacPage() {
     }
   );
   const adminMcpTokens = mcpTokensData?.tokens ?? [];
+
+  const {
+    data: calCategoriesData,
+    isLoading: calCategoriesLoading,
+    refresh: refreshCalCategories,
+  } = useRealtimeQuery<{ categories: CalendarCategoryDto[] }>(
+    canAccessSettings ? '/api/calendar/categories' : null,
+    {
+      topics: ['calendar', 'settings'],
+      staleTimeMs: 4000,
+    }
+  );
 
   const {
     data: duesPeriodData,
@@ -540,11 +583,27 @@ export default function SettingsRbacPage() {
     () => rbacData?.lab_divisions ?? [],
     [rbacData]
   );
+  const calendarCategories = useMemo(
+    () => calCategoriesData?.categories ?? [],
+    [calCategoriesData]
+  );
 
   useEffect(() => {
     setOrderedJabatanIds(null);
     setOrderedDivisionIds(null);
   }, [rbacData]);
+
+  useEffect(() => {
+    setOrderedCalCategoryIds(null);
+  }, [calCategoriesData]);
+
+  const displayedCalendarCategories = useMemo(() => {
+    if (!orderedCalCategoryIds) return calendarCategories;
+    const map = new Map(calendarCategories.map((c) => [c.id, c]));
+    return orderedCalCategoryIds
+      .map((id) => map.get(id))
+      .filter((item): item is CalendarCategoryDto => Boolean(item));
+  }, [calendarCategories, orderedCalCategoryIds]);
 
   const displayedJabatanPositions = useMemo(() => {
     if (!orderedJabatanIds) return jabatanPositions;
@@ -605,7 +664,11 @@ export default function SettingsRbacPage() {
 
   async function loadRbac() {
     invalidateTopics(['settings', 'auth', 'assistants', 'calendar']);
-    await Promise.all([refreshRbac(), refreshCalConfig()]);
+    await Promise.all([
+      refreshRbac(),
+      refreshCalConfig(),
+      refreshCalCategories(),
+    ]);
   }
 
   function getJabatanPermissionLevel(
@@ -886,6 +949,135 @@ export default function SettingsRbacPage() {
     } finally {
       setDeleteDivisionSubmitting(false);
     }
+  }
+
+  function openCreateCalCategory() {
+    setEditingCalCategory(null);
+    setCalCategoryName('');
+    setCalCategoryColor('blue');
+    setCalCategoryModalOpen(true);
+  }
+
+  function openEditCalCategory(cat: CalendarCategoryDto) {
+    setEditingCalCategory(cat);
+    setCalCategoryName(cat.name);
+    setCalCategoryColor(cat.color);
+    setCalCategoryModalOpen(true);
+  }
+
+  async function handleSaveCalCategory() {
+    if (calCategoryName.trim().length < 2) {
+      setFeedback({
+        type: 'error',
+        text: 'Nama kategori agenda minimal 2 karakter',
+      });
+      return;
+    }
+
+    setCalCategorySubmitting(true);
+    setFeedback(null);
+    try {
+      const url = editingCalCategory
+        ? `/api/calendar/categories/${editingCalCategory.id}`
+        : '/api/calendar/categories';
+      const method = editingCalCategory ? 'PATCH' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: calCategoryName.trim(),
+          color: calCategoryColor,
+        }),
+      });
+
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal menyimpan kategori agenda kalender',
+        });
+        return;
+      }
+
+      setCalCategoryModalOpen(false);
+      setFeedback({
+        type: 'success',
+        text: editingCalCategory
+          ? 'Kategori agenda kalender berhasil diperbarui.'
+          : 'Kategori agenda kalender baru berhasil ditambahkan.',
+      });
+      invalidateTopics(['calendar', 'settings', 'dashboard']);
+      await refreshCalCategories();
+    } finally {
+      setCalCategorySubmitting(false);
+    }
+  }
+
+  async function handleConfirmDeleteCalCategory() {
+    if (!deletingCalCategory) return;
+    setDeleteCalCategorySubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/calendar/categories/${deletingCalCategory.id}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        }
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal menghapus kategori agenda',
+        });
+        setDeletingCalCategory(null);
+        return;
+      }
+      const deletedName = deletingCalCategory.name;
+      setDeletingCalCategory(null);
+      setFeedback({
+        type: 'success',
+        text: `Kategori "${deletedName}" dihapus dari daftar pilihan. Agenda lama tetap aman.`,
+      });
+      invalidateTopics(['calendar', 'settings', 'dashboard']);
+      await refreshCalCategories();
+    } finally {
+      setDeleteCalCategorySubmitting(false);
+    }
+  }
+
+  async function submitCalCategoryReorder(orderedIds: string[]) {
+    setFeedback(null);
+    const res = await fetch('/api/calendar/categories/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    });
+    if (!res.ok) {
+      setOrderedCalCategoryIds(null);
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      setFeedback({
+        type: 'error',
+        text: data?.message ?? 'Gagal menyimpan urutan kategori kalender',
+      });
+      return;
+    }
+    invalidateTopics(['calendar', 'settings', 'dashboard']);
+    await refreshCalCategories();
+    setFeedback({
+      type: 'success',
+      text: 'Urutan kategori agenda Kalender Lab berhasil diperbarui.',
+    });
   }
 
   async function handleSaveCalendarConfig() {
@@ -1654,12 +1846,179 @@ export default function SettingsRbacPage() {
           {!loading && activeSection === 'kalender-lab' ? (
             <div className="space-y-4">
               <h2 className="text-[15px] font-bold text-[#111827]">
-                Kalender Lab — Hak Akses Agenda
+                Kalender Lab — Kategori Agenda &amp; Hak Akses
               </h2>
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-[#111827]">
+                      Daftar Kategori Agenda Kalender Lab
+                    </h3>
+                    {canManageCalendarCategories ? (
+                      <p className="text-[11px] text-[#6B7280]">
+                        Seret baris ke atas/bawah untuk mengatur urutan kategori
+                        di form Tambah Agenda. Warna badge kategori hanya diatur
+                        dari sini.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#B45309]">
+                        Jabatan Anda belum memiliki izin{' '}
+                        <code>kalender.kategori = ALLOWED</code> untuk menambah,
+                        mengubah, atau menghapus kategori.
+                      </p>
+                    )}
+                  </div>
+                  {canManageCalendarCategories ? (
+                    <button
+                      type="button"
+                      onClick={openCreateCalCategory}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Tambah Kategori</span>
+                    </button>
+                  ) : null}
+                </div>
+
+                {calCategoriesLoading ? (
+                  <p className="py-6 text-center text-[13px] text-[#6B7280]">
+                    Memuat daftar kategori agenda...
+                  </p>
+                ) : displayedCalendarCategories.length === 0 ? (
+                  <p className="py-6 text-center text-[13px] text-[#6B7280]">
+                    Belum ada kategori agenda yang terdaftar.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#EAECF0]">
+                    {displayedCalendarCategories.map((cat) => {
+                      const colorStyle = getCalendarCategoryColorStyle(
+                        cat.color
+                      );
+                      return (
+                        <div
+                          key={cat.id}
+                          draggable={canManageCalendarCategories}
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', cat.id);
+                            setDraggingCalCategoryId(cat.id);
+                          }}
+                          onDragOver={(e) => {
+                            if (!canManageCalendarCategories) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverCalCategoryId !== cat.id) {
+                              setDragOverCalCategoryId(cat.id);
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverCalCategoryId === cat.id) {
+                              setDragOverCalCategoryId(null);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const sourceId =
+                              draggingCalCategoryId ||
+                              e.dataTransfer.getData('text/plain');
+                            setDraggingCalCategoryId(null);
+                            setDragOverCalCategoryId(null);
+                            if (
+                              !canManageCalendarCategories ||
+                              !sourceId ||
+                              sourceId === cat.id
+                            ) {
+                              return;
+                            }
+                            const currentIds = displayedCalendarCategories.map(
+                              (item) => item.id
+                            );
+                            const nextIds = reorderIdList(
+                              currentIds,
+                              sourceId,
+                              cat.id
+                            );
+                            if (!nextIds) return;
+                            setOrderedCalCategoryIds(nextIds);
+                            void submitCalCategoryReorder(nextIds);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingCalCategoryId(null);
+                            setDragOverCalCategoryId(null);
+                          }}
+                          className={`flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px] transition-colors ${
+                            canManageCalendarCategories
+                              ? 'cursor-grab active:cursor-grabbing'
+                              : ''
+                          } ${
+                            draggingCalCategoryId === cat.id ? 'opacity-50' : ''
+                          } ${
+                            dragOverCalCategoryId === cat.id &&
+                            draggingCalCategoryId !== cat.id
+                              ? 'border-t-2 border-t-[#2563EB] bg-[#EFF6FF]/40'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {canManageCalendarCategories ? (
+                              <GripVertical
+                                className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-semibold ${colorStyle.badgeClass}`}
+                            >
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: colorStyle.dotColor }}
+                              />
+                              <span>{cat.name}</span>
+                            </span>
+                            <span className="text-[11px] text-[#6B7280]">
+                              {colorStyle.label}
+                            </span>
+                          </div>
+
+                          {canManageCalendarCategories ? (
+                            <div className="flex items-center gap-2 text-[12px] text-[#6B7280]">
+                              <button
+                                type="button"
+                                onClick={() => openEditCalCategory(cat)}
+                                className="font-medium text-[#374151] hover:text-[#111827] hover:underline"
+                              >
+                                Edit
+                              </button>
+                              <span>·</span>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingCalCategory(cat)}
+                                className="font-medium text-[#DC2626] hover:underline"
+                              >
+                                Hapus
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {renderJabatanRuleAccordion({
                 ruleKey: 'kalender.lab',
                 title: 'Kelola Agenda Kalender Lab (/kalender)',
                 options: STANDARD_MODULE_OPTIONS,
+              })}
+              {renderJabatanRuleAccordion({
+                ruleKey: 'kalender.kategori',
+                title:
+                  'Kelola Kategori & Warna Agenda Kalender Lab (/settings)',
+                options: ALLOW_DENY_OPTIONS,
+                defaultFallback: 'DENIED',
               })}
             </div>
           ) : null}
@@ -2104,6 +2463,141 @@ export default function SettingsRbacPage() {
           </span>{' '}
           akan dihapus permanen. Divisi yang masih terhubung dengan asisten
           aktif tidak dapat dihapus sebelum asisten dipindahkan.
+        </p>
+      </SoftModal>
+
+      {/* Modal Tambah / Edit Kategori Agenda Kalender Lab */}
+      <SoftModal
+        open={calCategoryModalOpen}
+        title={
+          editingCalCategory
+            ? 'Edit Kategori Agenda'
+            : 'Tambah Kategori Agenda'
+        }
+        subtitle="Master Kategori Kalender Lab"
+        icon={<Tag className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="blue"
+        onClose={() => setCalCategoryModalOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCalCategoryModalOpen(false)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={calCategorySubmitting}
+              onClick={() => void handleSaveCalCategory()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#1E242B] px-5 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+            >
+              {calCategorySubmitting ? 'Menyimpan...' : 'Simpan Kategori'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="cal-category-name-input"
+              className="text-[13px] font-medium text-[#111827]"
+            >
+              Nama Kategori *
+            </label>
+            <input
+              id="cal-category-name-input"
+              type="text"
+              value={calCategoryName}
+              onChange={(e) => setCalCategoryName(e.target.value)}
+              placeholder="Contoh: Rapat BPH / Praktikum"
+              className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium text-[#111827]">
+              Warna Chip Kalender *
+            </span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {CALENDAR_CATEGORY_COLOR_OPTIONS.map((opt) => {
+                const selected = calCategoryColor === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setCalCategoryColor(opt.value)}
+                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[12px] font-semibold transition-all ${
+                      selected
+                        ? 'border-[#111827] bg-[#F8F9FA] ring-1 ring-[#111827]'
+                        : 'border-[#E5E7EB] bg-white hover:border-[#D1D5DB]'
+                    }`}
+                  >
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full"
+                      style={{ backgroundColor: opt.dotColor }}
+                    />
+                    <span className="truncate text-[#111827]">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2.5">
+            <div className="mb-1.5 text-[11px] font-medium text-[#6B7280]">
+              Pratinjau Tampilan di Kalender Lab
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-semibold ${
+                getCalendarCategoryColorStyle(calCategoryColor).badgeClass
+              }`}
+            >
+              {calCategoryName.trim() || 'Nama Kategori Agenda'}
+            </span>
+          </div>
+        </div>
+      </SoftModal>
+
+      {/* Modal Konfirmasi Hapus Kategori Agenda Kalender Lab */}
+      <SoftModal
+        open={Boolean(deletingCalCategory)}
+        title="Yakin hapus kategori ini?"
+        subtitle={deletingCalCategory?.name}
+        icon={<Trash2 className="h-4 w-4" strokeWidth={1.75} />}
+        iconTone="red"
+        onClose={() => setDeletingCalCategory(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeletingCalCategory(null)}
+              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleteCalCategorySubmitting}
+              onClick={() => void handleConfirmDeleteCalCategory()}
+              className="flex h-9 items-center justify-center rounded-lg bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+            >
+              {deleteCalCategorySubmitting ? 'Menghapus...' : 'Hapus Kategori'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[#4B5563]">
+          Kategori{' '}
+          <span className="font-semibold text-[#111827]">
+            {deletingCalCategory?.name}
+          </span>{' '}
+          akan dihapus dari daftar pilihan Settings dan form Tambah Agenda.
+          Agenda lama di Kalender Lab yang sudah memakai kategori ini tetap
+          aman dan mempertahankan label kategorinya.
         </p>
       </SoftModal>
 

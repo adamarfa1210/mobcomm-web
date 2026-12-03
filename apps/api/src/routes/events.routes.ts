@@ -30,7 +30,8 @@ function filterTopicsForUser(
       case 'calendar':
         return (
           permissions['kalender.lab'] === 'CRUD' ||
-          permissions['kalender.lab'] === 'VIEW_ONLY'
+          permissions['kalender.lab'] === 'VIEW_ONLY' ||
+          permissions['kalender.kategori'] === 'ALLOWED'
         );
       default:
         return true;

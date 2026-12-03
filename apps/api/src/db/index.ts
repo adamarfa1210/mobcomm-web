@@ -523,6 +523,29 @@ export async function applySchemaMigrations(
   `);
 
   await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS calendar_categories (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name TEXT NOT NULL UNIQUE,
+      color TEXT NOT NULL DEFAULT 'blue',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  const existingCategories = await dbInstance
+    .select({ id: schema.calendarCategories.id })
+    .from(schema.calendarCategories)
+    .limit(1);
+
+  if (existingCategories.length === 0) {
+    await dbInstance
+      .insert(schema.calendarCategories)
+      .values([...DEFAULT_CALENDAR_CATEGORIES_SEED])
+      .onConflictDoNothing({ target: schema.calendarCategories.name });
+  }
+
+  await dbInstance.execute(sql`
     CREATE TABLE IF NOT EXISTS calendar_events (
       id TEXT PRIMARY KEY,
       calendar_id TEXT NOT NULL,
@@ -618,6 +641,19 @@ export async function applySchemaMigrations(
     ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
   `);
 
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'kalender.kategori',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab') THEN 'ALLOWED'
+        ELSE 'DENIED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
   for (const rolePerm of DEFAULT_PROKER_ROLE_PERMISSIONS) {
     await dbInstance
       .insert(schema.prokerRolePermissions)
@@ -630,6 +666,20 @@ export async function applySchemaMigrations(
       });
   }
 }
+
+export interface DefaultCalendarCategorySeedItem {
+  name: string;
+  color: 'blue' | 'amber' | 'green' | 'purple';
+  sort_order: number;
+}
+
+export const DEFAULT_CALENDAR_CATEGORIES_SEED: readonly DefaultCalendarCategorySeedItem[] =
+  [
+    { name: 'Rapat Internal', color: 'blue', sort_order: 1 },
+    { name: 'Tech Talk', color: 'amber', sort_order: 2 },
+    { name: 'Training', color: 'purple', sort_order: 3 },
+    { name: 'Maintenance', color: 'green', sort_order: 4 },
+  ];
 
 export interface DefaultDivisionSeedItem {
   name: string;
@@ -684,6 +734,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'CRUD',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
+      'kalender.kategori': 'ALLOWED',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -707,6 +758,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'CRUD',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
+      'kalender.kategori': 'ALLOWED',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -730,6 +782,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'VIEW_ONLY',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
+      'kalender.kategori': 'DENIED',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -753,6 +806,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'VIEW_ONLY',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
+      'kalender.kategori': 'DENIED',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -776,6 +830,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'CRUD',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'VIEW_ONLY',
+      'kalender.kategori': 'DENIED',
       'berita.kelola': 'VIEW_ONLY',
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
@@ -799,6 +854,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'HIDDEN',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'VIEW_ONLY',
+      'kalender.kategori': 'DENIED',
       'berita.kelola': 'VIEW_ONLY',
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
@@ -822,6 +878,7 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.asisten': 'HIDDEN',
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'VIEW_ONLY',
+      'kalender.kategori': 'DENIED',
       'berita.kelola': 'DENIED',
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
@@ -984,6 +1041,19 @@ export async function seedDefaultRbacAndUsers(
     }
   }
 
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'kalender.kategori',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab') THEN 'ALLOWED'
+        ELSE 'DENIED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
   for (const rolePerm of DEFAULT_PROKER_ROLE_PERMISSIONS) {
     await dbInstance
       .insert(schema.prokerRolePermissions)
@@ -1090,6 +1160,17 @@ export async function seedDefaultRbacAndUsers(
         }
       }
     }
+  }
+
+  const existingCalCategories = await dbInstance
+    .select({ id: schema.calendarCategories.id })
+    .from(schema.calendarCategories)
+    .limit(1);
+  if (existingCalCategories.length === 0) {
+    await dbInstance
+      .insert(schema.calendarCategories)
+      .values([...DEFAULT_CALENDAR_CATEGORIES_SEED])
+      .onConflictDoNothing({ target: schema.calendarCategories.name });
   }
 
   const existingCalEvents = await dbInstance

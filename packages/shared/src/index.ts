@@ -53,6 +53,7 @@ export const JABATAN_RULE_KEYS = [
   'kas.asisten',
   'kas.pengajuan',
   'kalender.lab',
+  'kalender.kategori',
   'berita.kelola',
   'reset_pw.acc',
   'cms.manage',
@@ -627,6 +628,51 @@ export type UpdateProkerStatusInput = z.infer<
 // ============================================================================
 // M4 — Google Calendar, Berita & Profile CMS Contracts
 // ============================================================================
+
+export const CALENDAR_CATEGORY_COLORS = [
+  'blue',
+  'amber',
+  'green',
+  'purple',
+  'red',
+  'teal',
+  'pink',
+  'slate',
+] as const;
+export const CalendarCategoryColorSchema = z.enum(CALENDAR_CATEGORY_COLORS);
+export type CalendarCategoryColor = z.infer<typeof CalendarCategoryColorSchema>;
+
+export const CalendarCategorySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  color: CalendarCategoryColorSchema,
+  sort_order: z.number().int(),
+});
+export type CalendarCategoryDto = z.infer<typeof CalendarCategorySchema>;
+
+export const CreateCalendarCategoryInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nama kategori minimal 2 karakter')
+    .max(60, 'Nama kategori maksimal 60 karakter'),
+  color: CalendarCategoryColorSchema.default('blue'),
+});
+export type CreateCalendarCategoryInput = z.infer<
+  typeof CreateCalendarCategoryInputSchema
+>;
+
+export const UpdateCalendarCategoryInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nama kategori minimal 2 karakter')
+    .max(60, 'Nama kategori maksimal 60 karakter'),
+  color: CalendarCategoryColorSchema,
+});
+export type UpdateCalendarCategoryInput = z.infer<
+  typeof UpdateCalendarCategoryInputSchema
+>;
 
 export const CalendarEventSchema = z.object({
   id: z.string().min(1),

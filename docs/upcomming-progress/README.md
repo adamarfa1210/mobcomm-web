@@ -19,6 +19,7 @@
 | :---: | :--- | :--- |
 | `01` | [01-gemini-oauth-account-linking-debug.md](./01-gemini-oauth-account-linking-debug.md) | Rincian gejala, bukti log Nginx/API/DB VM `112`, hipotesis akar masalah, langkah debug terstruktur pada sesi berikutnya, serta daftar file yang berpotensi disentuh & di-commit setelah bug OAuth tuntas. |
 | `02` | [02-pending-changes-commit-and-deploy.md](./02-pending-changes-commit-and-deploy.md) | Daftar lengkap perubahan lokal yang belum di-commit (`favicon` logo Mobcomm & sinkronisasi docs), file yang harus diabaikan (`=`, `apps/erp/tsconfig.tsbuildinfo`), serta runbook commit, push, dan deploy `api` + `erp` di VM `112`. |
+| `03` | [03-mcp-calendar-categories-sync.md](./03-mcp-calendar-categories-sync.md) | Kebutuhan sinkronisasi kategori agenda Kalender Lab dinamis (`calendar_categories` dari `M14`) ke MCP tools (`list_calendar_categories` & `create_calendar_event`) untuk sesi update MCP berikutnya. |
 
 ---
 

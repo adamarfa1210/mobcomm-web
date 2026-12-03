@@ -60,6 +60,9 @@ export function resolveTopicsForPath(path: string): RealtimeTopic[] {
   ) {
     return ['reset-password', 'auth', 'assistants', 'dashboard'];
   }
+  if (path.startsWith('/api/calendar/categories')) {
+    return ['calendar', 'settings', 'dashboard'];
+  }
   if (path.startsWith('/api/calendar')) {
     return ['calendar', 'dashboard'];
   }

@@ -13,13 +13,13 @@ Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp
 | `04 · Program Kerja` | `/proker` (`10A`), `15Q`, `15C-A/B`, `15P`, `/proker/[id]` (`10B`–`10F-B`) + seluruh Pop-Ups | `finalized` | Selesai sesuai `ADR-010`, `ADR-012`, & `ADR-013` (termasuk `15Q` Manager → Ketua Pelaksana) |
 | `05 · Kas Asisten` | `09-A`, `09-B`, `15R`, `15E-A`, `15E-B` | `e2e-designed` | 2 tab teks underline, Catat Kas modal, Detail & Bukti Nota modals (`ADR-013`) |
 | `06 · Pengajuan Kas` | `08`, `15S`, `15T` | `e2e-designed` | Riwayat Pengajuan + Modal 1-kolom Ajukan & Detail (`ADR-013`) |
-| `07 · Kalender Lab` | `11`, `15U`, `15V`, `15W` | `e2e-designed` | Kalender bersih + modal Tambah/Edit, Detail & Konfirmasi Hapus (`ADR-013`) |
+| `07 · Kalender Lab` | `11`, `15U`, `15V`, `15W` | `finalized (ADR-013, ADR-025)` | Kalender bersih + modal Tambah/Edit, Detail & Konfirmasi Hapus (`ADR-013`); kategori & warna badge dinamis dari `/settings` (`ADR-025`) |
 | `08 · Berita Internal` | `12`, `15X` | `e2e-designed` | Filter teks underline + modal Baca Artikel Lengkap (`ADR-013`) |
 | `09 · Kelola Berita` | `13`, `15Y-A/B`, `15Z` | `e2e-designed` | Daftar prioritas + modal Tulis/Edit 2 tab & Konfirmasi Hapus (`ADR-013`) |
 | `10 · Profile CMS` | `14`, `15F-Crop` | `deferred (/coming-soon)` | Diarahkan ke `/coming-soon` atas arahan user karena web profil publik belum tersedia (`ADR-015`); backend `/api/cms` tetap utuh |
 | `11 · Reset Password` | `04`, `15AA`, `15AB` | `e2e-designed` | Kolom `Jabatan` + filter teks underline + modal ACC & Tolak (`ADR-013`) |
 | `12 · Profil Saya` | `03-A`, `03-B`, `15AC` + Tab `Koneksi MCP` (`M6c`) | `finalized (ADR-013, ADR-019)` | 2 tab teks underline (`Biodata` & `Keamanan`), modal Ubah Foto (`ADR-013`), & tab ke-3 `Koneksi MCP` untuk token MCP pribadi (`ADR-019`) |
-| `13 · Settings & RBAC` | `07-A`–`07-F`, `15AD`, `15AE`, `15AF` | `finalized (ADR-013, ADR-017, ADR-018, ADR-019, ADR-022)` | Sidebar internal tanpa navbar, *accordion* aturan → Jabatan/Role → Dropdown (`master.asisten_admin`, `settings.access`, `mcp.access`), monitoring/revoke token (`15AF`), Master Jabatan & Master Divisi CRUD + *drag-and-drop* `sort_order` + label `exclude_from_count` |
+| `13 · Settings & RBAC` | `07-A`–`07-F`, `15AD`, `15AE`, `15AF` | `finalized (ADR-013, ADR-017, ADR-018, ADR-019, ADR-022, ADR-025)` | Sidebar internal tanpa navbar, *accordion* aturan → Jabatan/Role → Dropdown (`master.asisten_admin`, `settings.access`, `mcp.access`, `kalender.kategori`), monitoring/revoke token (`15AF`), Master Jabatan, Master Divisi & Master Kategori Kalender CRUD + *drag-and-drop* `sort_order` + label `exclude_from_count` |
 | `14 · Fallback / Coming Soon` | `16` (`/coming-soon`) | `finalized` | Halaman utilitas standalone tanpa sidebar & navbar untuk fitur belum dibuat/ditunda (`ADR-014`) |
 
 Panduan lengkap token, aset logo transparan, dan peta koordinat 14 kolom Figcraft tersedia di [docs/ui-wireframe-guide.md](./ui-wireframe-guide.md).
@@ -43,6 +43,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M11` | Security Pentesting & Hardening (`erp.mobcommlab.my.id` — 2 Fase: Audit → Remediasi, Non-MCP) | [m11-security-pentest-hardening.md](./plan/m11-security-pentest-hardening.md) | `done` | `yes` |
 | `M12` | Hardening RBAC Proker Granular (Panitia, Kanban, Progress 2-Lapisan, Calendar 2-Lapisan, Settings) & Opsi Default "Semua Divisi" | [m12-proker-rbac-granular-all-divisions.md](./plan/m12-proker-rbac-granular-all-divisions.md) | `done` | `yes` |
 | `M13` | Mekanisme Pengajuan Uang Kas Fixed/Kelipatan, Auto-Checklist ACC & Settings Nominal Iuran | [m13-dues-request-auto-check-settings.md](./plan/m13-dues-request-auto-check-settings.md) | `done` | `yes` |
+| `M14` | Manajemen Kategori Agenda Kalender Lab di Settings, Warna Per Kategori & RBAC `kalender.kategori` | [m14-calendar-categories-settings-rbac.md](./plan/m14-calendar-categories-settings-rbac.md) | `done` | `yes` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

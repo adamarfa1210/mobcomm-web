@@ -1,6 +1,6 @@
 'use client';
 
-import type { CalendarEventDto } from '@mobcomm/shared';
+import type { CalendarCategoryDto, CalendarEventDto } from '@mobcomm/shared';
 import {
   CalendarPlus,
   CalendarRange,
@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { resolveCategoryStyleByName } from '@/lib/calendar-categories';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 const WEEKDAYS = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'] as const;
@@ -74,20 +75,6 @@ function buildCalendarGrid(year: number, monthIndex: number) {
   return cells;
 }
 
-function getEventChipStyle(category: string): string {
-  const lower = category.toLowerCase();
-  if (lower.includes('tech') || lower.includes('workshop') || lower.includes('training')) {
-    return 'bg-[#FEF3C7] text-[#B45309] hover:bg-[#FDE68A]';
-  }
-  if (lower.includes('maint') || lower.includes('piket') || lower.includes('evaluasi')) {
-    return 'bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7]';
-  }
-  if (lower.includes('proker') || lower.includes('external')) {
-    return 'bg-[#F3E8FF] text-[#7C3AED] hover:bg-[#E9D5FF]';
-  }
-  return 'bg-[#EFF6FF] text-[#2563EB] hover:bg-[#DBEAFE]';
-}
-
 function formatReadableDate(dateStr: string): string {
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
@@ -146,12 +133,19 @@ export default function KalenderLabPage() {
     data: calendarData,
     isLoading: loading,
     refresh: loadCalendar,
-  } = useRealtimeQuery<{ events: CalendarEventDto[] }>('/api/calendar', {
-    topics: ['calendar'],
+  } = useRealtimeQuery<{
+    events: CalendarEventDto[];
+    categories?: CalendarCategoryDto[];
+  }>('/api/calendar', {
+    topics: ['calendar', 'settings'],
     staleTimeMs: 5000,
   });
 
   const events = useMemo(() => calendarData?.events ?? [], [calendarData]);
+  const categories = useMemo(
+    () => calendarData?.categories ?? [],
+    [calendarData]
+  );
 
   const gridCells = useMemo(
     () => buildCalendarGrid(viewYear, viewMonth),
@@ -187,7 +181,7 @@ export default function KalenderLabPage() {
     const fallbackDate = selectedDateKey || getTodayParts().dateKey;
     setEditingEvent(null);
     setTitle('');
-    setCategory('Rapat Internal');
+    setCategory(categories[0]?.name ?? 'Agenda Lab');
     setStartDate(fallbackDate);
     setEndDate(fallbackDate);
     setLocation('Lab Mobcomm TULT 0604');
@@ -199,7 +193,7 @@ export default function KalenderLabPage() {
     setSelectedEvent(null);
     setEditingEvent(ev);
     setTitle(ev.title);
-    setCategory(ev.category ?? 'Agenda Lab');
+    setCategory(ev.category || categories[0]?.name || 'Agenda Lab');
     setStartDate(ev.start_date);
     setEndDate(ev.end_date);
     setLocation(ev.location ?? '');
@@ -411,9 +405,12 @@ export default function KalenderLabPage() {
                                 e.stopPropagation();
                                 setSelectedEvent(ev);
                               }}
-                              className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-semibold transition-colors ${getEventChipStyle(
-                                ev.category
-                              )}`}
+                              className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-semibold transition-colors ${
+                                resolveCategoryStyleByName(
+                                  ev.category,
+                                  categories
+                                ).chipClass
+                              }`}
                             >
                               {ev.title}
                             </button>
@@ -520,10 +517,21 @@ export default function KalenderLabPage() {
               onChange={(e) => setCategory(e.target.value)}
               className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
             >
-              <option value="Rapat Internal">Rapat Internal</option>
-              <option value="Tech Talk">Tech Talk</option>
-              <option value="Training">Training</option>
-              <option value="Maintenance">Maintenance</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.name}>
+                  {cat.name}
+                </option>
+              ))}
+              {category &&
+              !categories.some(
+                (cat) =>
+                  cat.name.trim().toLowerCase() === category.trim().toLowerCase()
+              ) ? (
+                <option value={category}>
+                  {category}
+                  {categories.length > 0 ? ' (Kategori tersimpan)' : ''}
+                </option>
+              ) : null}
             </select>
           </div>
 
@@ -647,6 +655,25 @@ export default function KalenderLabPage() {
       >
         {selectedEvent ? (
           <div className="flex flex-col gap-3 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  resolveCategoryStyleByName(selectedEvent.category, categories)
+                    .badgeClass
+                }`}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor: resolveCategoryStyleByName(
+                      selectedEvent.category,
+                      categories
+                    ).dotColor,
+                  }}
+                />
+                <span>{selectedEvent.category}</span>
+              </span>
+            </div>
             <div className="text-[16px] font-bold text-[#111827]">
               {selectedEvent.title}
             </div>
