@@ -17,7 +17,6 @@ import {
   type AuthBootstrapData,
 } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
-import { prefetchUrl } from '@/lib/realtime-cache';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -66,7 +65,6 @@ export default function LoginPage() {
       } else {
         await refreshAuth();
       }
-      void prefetchUrl('/api/dashboard?range=MONTH');
 
       if (data.onboarding_required) {
         router.push('/lengkapi-akun');
@@ -339,8 +337,8 @@ export default function LoginPage() {
         title="Ajukan Reset Password"
         subtitle={
           nim.trim()
-            ? `NIM ${nim.trim()} terdeteksi otomatis · Masuk /reset-password`
-            : 'NIM terdeteksi otomatis · Masuk /reset-password'
+            ? `NIM ${nim.trim()} terdeteksi otomatis · Antrean Admin`
+            : 'NIM terdeteksi otomatis · Antrean Admin'
         }
         icon={<ShieldQuestion className="h-5 w-5" strokeWidth={1.75} />}
         iconTone="blue"

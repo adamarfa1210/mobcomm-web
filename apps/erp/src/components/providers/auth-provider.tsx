@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   createContext,
@@ -10,11 +11,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  clearRealtimeCache,
-  invalidateTopics,
-  revalidateAllActiveQueries,
-} from '@/lib/realtime-cache';
+
+const PortalRealtimeSync = dynamic(
+  () =>
+    import('./portal-realtime-sync').then((m) => m.PortalRealtimeSync),
+  { ssr: false }
+);
 
 export interface AuthUser {
   id: string;
@@ -100,7 +102,6 @@ export function AuthProvider({
   );
 
   const inflightAuthRef = useRef<Promise<void> | null>(null);
-  const lastFocusSyncRef = useRef<number>(0);
 
   const hydrateAuth = useCallback((payload: AuthBootstrapData) => {
     setUser(payload.user);
@@ -132,8 +133,10 @@ export function AuthProvider({
             setOnboardingRequired(false);
             setPendingResetCount(0);
             setRealtimeStatus('idle');
-            if (res.status === 401) {
-              clearRealtimeCache();
+            if (res.status === 401 && pathname !== '/login') {
+              void import('@/lib/realtime-cache')
+                .then((m) => m.clearRealtimeCache())
+                .catch(() => null);
             }
             return;
           }
@@ -152,7 +155,7 @@ export function AuthProvider({
       inflightAuthRef.current = promise;
       return promise;
     },
-    [hydrateAuth]
+    [hydrateAuth, pathname]
   );
 
   useEffect(() => {
@@ -160,75 +163,6 @@ export function AuthProvider({
       void refreshAuth({ silent: true });
     }
   }, [initialAuth, pathname, refreshAuth]);
-
-  // Single SSE connection for live cross-user & cross-tab invalidation
-  useEffect(() => {
-    const userId = user?.id;
-    if (!userId || typeof EventSource === 'undefined') {
-      setRealtimeStatus('idle');
-      return;
-    }
-
-    const eventSource = new EventSource('/api/events');
-
-    eventSource.addEventListener('connected', () => {
-      setRealtimeStatus('live');
-    });
-
-    eventSource.addEventListener('open', () => {
-      setRealtimeStatus('live');
-    });
-
-    eventSource.addEventListener('invalidate', (event) => {
-      try {
-        const parsed = JSON.parse((event as MessageEvent<string>).data) as {
-          topics?: string[];
-        };
-        const topics = Array.isArray(parsed.topics) ? parsed.topics : [];
-        if (topics.length > 0) {
-          invalidateTopics(topics, { broadcast: false });
-          if (
-            topics.includes('auth') ||
-            topics.includes('reset-password') ||
-            topics.includes('settings')
-          ) {
-            void refreshAuth({ silent: true });
-          }
-        }
-      } catch {
-        // Ignore malformed SSE payload
-      }
-    });
-
-    eventSource.onerror = () => {
-      setRealtimeStatus('reconnecting');
-    };
-
-    return () => {
-      eventSource.close();
-    };
-  }, [user?.id, refreshAuth]);
-
-  // Silent tab-focus revalidation (debounced >= 5s)
-  useEffect(() => {
-    if (!user?.id) return;
-
-    function handleFocusRevalidate() {
-      if (document.visibilityState === 'hidden') return;
-      const now = Date.now();
-      if (now - lastFocusSyncRef.current < 5000) return;
-      lastFocusSyncRef.current = now;
-      revalidateAllActiveQueries();
-      void refreshAuth({ silent: true });
-    }
-
-    window.addEventListener('focus', handleFocusRevalidate);
-    document.addEventListener('visibilitychange', handleFocusRevalidate);
-    return () => {
-      window.removeEventListener('focus', handleFocusRevalidate);
-      document.removeEventListener('visibilitychange', handleFocusRevalidate);
-    };
-  }, [user?.id, refreshAuth]);
 
   useEffect(() => {
     if (loading) return;
@@ -251,7 +185,9 @@ export function AuthProvider({
       method: 'POST',
       credentials: 'include',
     }).catch(() => null);
-    clearRealtimeCache();
+    void import('@/lib/realtime-cache')
+      .then((m) => m.clearRealtimeCache())
+      .catch(() => null);
     setUser(null);
     setPermissions({});
     setHiddenMenus([]);
@@ -276,6 +212,13 @@ export function AuthProvider({
         logout,
       }}
     >
+      {user?.id && !onboardingRequired ? (
+        <PortalRealtimeSync
+          userId={user.id}
+          onStatusChange={setRealtimeStatus}
+          onRefreshAuth={refreshAuth}
+        />
+      ) : null}
       {children}
     </AuthContext.Provider>
   );
