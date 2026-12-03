@@ -128,7 +128,10 @@ export default function ResetPasswordPage() {
         method: 'POST',
         credentials: 'include',
       });
-      const data = (await res.json()) as { message?: string };
+      const data = (await res.json()) as {
+        message?: string;
+        temporary_password?: string;
+      };
       if (!res.ok) {
         setFeedback({
           type: 'error',
@@ -138,7 +141,9 @@ export default function ResetPasswordPage() {
       }
       setFeedback({
         type: 'success',
-        text: `Password untuk NIM ${accTarget.nim} telah direset kembali ke NIM.`,
+        text: data.temporary_password
+          ? `Password untuk NIM ${accTarget.nim} direset. Password sementara (kirim via kanal privat, wajib diganti saat login): ${data.temporary_password}`
+          : `Password untuk NIM ${accTarget.nim} telah direset.`,
       });
       setAccTarget(null);
       await loadRequests();
@@ -407,8 +412,9 @@ export default function ResetPasswordPage() {
           <span className="font-semibold text-[#111827]">
             {accTarget?.full_name} ({accTarget?.nim})
           </span>{' '}
-          akan direset kembali menjadi NIM. Asisten akan diarahkan ke halaman
-          Ubah Password saat login berikutnya.
+          akan direset ke password sementara acak yang hanya ditampilkan satu
+          kali setelah disetujui. Asisten wajib mengganti password saat login
+          berikutnya.
         </p>
       </SoftModal>
 

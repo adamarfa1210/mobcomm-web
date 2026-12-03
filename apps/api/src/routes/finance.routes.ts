@@ -520,6 +520,16 @@ export function createFinanceRoutes(
         );
       }
 
+      if (found.requested_by === auth.assistant.id) {
+        return c.json(
+          {
+            error: 'SELF_APPROVAL_FORBIDDEN',
+            message: 'Pengaju transaksi tidak dapat menyetujui pengajuannya sendiri',
+          },
+          403
+        );
+      }
+
       const now = new Date();
       let updated: typeof financeTransactions.$inferSelect | undefined;
       let markedDuesMonths: string[] = [];
@@ -631,6 +641,16 @@ export function createFinanceRoutes(
             message: `Transaksi sudah berstatus final (${found.status}) dan tidak dapat diproses ulang`,
           },
           409
+        );
+      }
+
+      if (found.requested_by === auth.assistant.id) {
+        return c.json(
+          {
+            error: 'SELF_APPROVAL_FORBIDDEN',
+            message: 'Pengaju transaksi tidak dapat memproses penolakan pengajuannya sendiri',
+          },
+          403
         );
       }
 

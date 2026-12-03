@@ -252,9 +252,39 @@ export type UpdateProkerRolePermissionInput = z.infer<
   typeof UpdateProkerRolePermissionInputSchema
 >;
 
+// Safe URL / Upload Path Validator (rejects javascript:, data:, vbscript:, path traversal)
+export function isSafeUrlOrUploadPath(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 31 || code === 127) return false;
+  }
+  if (trimmed.startsWith('/uploads/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\') && !/\s/.test(trimmed);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export const SafeUrlOrUploadSchema = z
+  .string()
+  .trim()
+  .refine(
+    isSafeUrlOrUploadPath,
+    'URL harus berupa path /uploads/... atau tautan http(s) yang valid'
+  );
+
 // Master Asisten DTOs
 export const BulkImportNimInputSchema = z.object({
-  nims: z.array(z.string().trim().min(4)).min(1, 'Daftar NIM tidak boleh kosong'),
+  nims: z
+    .array(z.string().trim().min(4))
+    .min(1, 'Daftar NIM tidak boleh kosong')
+    .max(100, 'Maksimal 100 NIM per batch import'),
   jabatan_id: z.string().uuid('Jabatan default wajib dipilih'),
   division_id: z.string().uuid('Divisi tidak valid').optional().nullable(),
 });
@@ -278,7 +308,7 @@ export const UpdateMyProfileBiodataInputSchema = z.object({
   angkatan: z.string().trim().min(4, 'Angkatan wajib diisi'),
   whatsapp_number: z.string().trim().min(8, 'Nomor WA aktif wajib diisi'),
   instagram: z.string().trim().min(2, 'Instagram aktif wajib diisi'),
-  avatar_url: z.string().trim().optional().nullable(),
+  avatar_url: SafeUrlOrUploadSchema.optional().nullable(),
 });
 export type UpdateMyProfileBiodataInput = z.infer<
   typeof UpdateMyProfileBiodataInputSchema
@@ -340,10 +370,14 @@ export const CreateFinanceRequestInputSchema = z.object({
   category: FinanceCategorySchema,
   proker_id: z.string().uuid().optional().nullable(),
   source_or_target: z.string().trim().min(3, 'Judul pengajuan minimal 3 karakter'),
-  amount: z.number().int().positive('Nominal harus lebih dari 0'),
+  amount: z
+    .number()
+    .int()
+    .positive('Nominal harus lebih dari 0')
+    .max(1_000_000_000, 'Nominal melebihi batas maksimal'),
   transaction_date: TransactionDateSchema.optional(),
   description: z.string().trim().optional().nullable(),
-  proof_url: z.string().trim().optional().nullable(),
+  proof_url: SafeUrlOrUploadSchema.optional().nullable(),
 });
 export type CreateFinanceRequestInput = z.infer<
   typeof CreateFinanceRequestInputSchema
@@ -354,10 +388,14 @@ export const CreateDirectCashTransactionInputSchema = z.object({
   category: FinanceCategorySchema,
   proker_id: z.string().uuid().optional().nullable(),
   source_or_target: z.string().trim().min(3, 'Judul transaksi minimal 3 karakter'),
-  amount: z.number().int().positive('Nominal harus lebih dari 0'),
+  amount: z
+    .number()
+    .int()
+    .positive('Nominal harus lebih dari 0')
+    .max(1_000_000_000, 'Nominal melebihi batas maksimal'),
   transaction_date: TransactionDateSchema.optional(),
   description: z.string().trim().optional().nullable(),
-  proof_url: z.string().trim().optional().nullable(),
+  proof_url: SafeUrlOrUploadSchema.optional().nullable(),
   status: z.enum(['Pending', 'Approved']).optional(),
 });
 export type CreateDirectCashTransactionInput = z.infer<
@@ -468,7 +506,7 @@ export type ProkerDivisionInput = z.infer<typeof ProkerDivisionInputSchema>;
 export const SetupProkerInputSchema = z.object({
   name: z.string().trim().min(3, 'Nama proker minimal 3 karakter'),
   description: z.string().trim().optional().nullable(),
-  cover_image_url: z.string().trim().optional().nullable(),
+  cover_image_url: SafeUrlOrUploadSchema.optional().nullable(),
   start_date: z.string().trim().min(4, 'Tanggal mulai wajib diisi'),
   end_date: z.string().trim().min(4, 'Tanggal selesai wajib diisi'),
   divisions: z
@@ -517,8 +555,8 @@ export const CreateProkerTaskInputSchema = z
       .optional(),
     is_all_divisions: z.boolean().optional().default(false),
     description: z.string().trim().optional().nullable(),
-    image_urls: z.array(z.string().trim()).optional().default([]),
-    external_links: z.array(z.string().trim()).optional().default([]),
+    image_urls: z.array(SafeUrlOrUploadSchema).optional().default([]),
+    external_links: z.array(SafeUrlOrUploadSchema).optional().default([]),
     due_date: z.string().trim().optional().nullable(),
     status: ProkerTaskStatusSchema.optional().default('Pending'),
   })
@@ -562,8 +600,8 @@ export const SubmitTaskProgressInputSchema = z.object({
     .string()
     .trim()
     .min(3, 'Deskripsi progres wajib diisi minimal 3 karakter'),
-  image_urls: z.array(z.string().trim()).optional().default([]),
-  external_links: z.array(z.string().trim()).optional().default([]),
+  image_urls: z.array(SafeUrlOrUploadSchema).optional().default([]),
+  external_links: z.array(SafeUrlOrUploadSchema).optional().default([]),
 });
 export type SubmitTaskProgressInput = z.infer<
   typeof SubmitTaskProgressInputSchema
@@ -573,7 +611,7 @@ export type SubmitTaskProgressInput = z.infer<
 export const UpdateProkerInfoInputSchema = z.object({
   name: z.string().trim().min(3, 'Nama proker minimal 3 karakter'),
   description: z.string().trim().optional().nullable(),
-  cover_image_url: z.string().trim().optional().nullable(),
+  cover_image_url: SafeUrlOrUploadSchema.optional().nullable(),
   start_date: z.string().trim().optional().nullable(),
   end_date: z.string().trim().optional().nullable(),
 });
@@ -630,7 +668,7 @@ export const UpsertNewsArticleInputSchema = z.object({
   title: z.string().trim().min(3, 'Judul berita minimal 3 karakter'),
   category: z.string().trim().min(2, 'Kategori berita wajib diisi'),
   content: z.string().trim().min(10, 'Isi artikel minimal 10 karakter'),
-  cover_url: z.string().trim().optional().nullable(),
+  cover_url: SafeUrlOrUploadSchema.optional().nullable(),
   target_audience: NewsTargetAudienceSchema.default('INTERNAL'),
   is_featured: z.boolean().default(false),
   is_published: z.boolean().default(true),
@@ -647,7 +685,7 @@ export type ReorderNewsInput = z.infer<typeof ReorderNewsInputSchema>;
 export const UpsertCmsSectionInputSchema = z.object({
   title: z.string().trim().min(2, 'Judul section wajib diisi'),
   subtitle: z.string().trim().optional().nullable(),
-  banner_url: z.string().trim().optional().nullable(),
+  banner_url: SafeUrlOrUploadSchema.optional().nullable(),
   content_json: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 export type UpsertCmsSectionInput = z.infer<typeof UpsertCmsSectionInputSchema>;
@@ -655,8 +693,8 @@ export type UpsertCmsSectionInput = z.infer<typeof UpsertCmsSectionInputSchema>;
 export const UpsertCmsItemInputSchema = z.object({
   title: z.string().trim().min(2, 'Judul item CMS wajib diisi'),
   description: z.string().trim().optional().nullable(),
-  image_url: z.string().trim().optional().nullable(),
-  link_url: z.string().trim().optional().nullable(),
+  image_url: SafeUrlOrUploadSchema.optional().nullable(),
+  link_url: SafeUrlOrUploadSchema.optional().nullable(),
   sort_order: z.number().int().optional().default(0),
 });
 export type UpsertCmsItemInput = z.infer<typeof UpsertCmsItemInputSchema>;

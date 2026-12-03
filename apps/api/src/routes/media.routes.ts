@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import { requireAuth, type AuthenticatedContext } from '../middleware/auth.js';
+import { SlidingWindowRateLimiter } from '../middleware/rate-limit.js';
 import {
   ALLOWED_MEDIA_FOLDERS,
   MAX_MEDIA_UPLOAD_BYTES,
@@ -12,8 +13,20 @@ export function createMediaRoutes(
   mediaService: MediaStorageService = new MediaStorageService()
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
+  const uploadRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
 
   router.post('/upload', requireAuth(db), async (c) => {
+    const auth = c.get('auth');
+    const rateResult = uploadRateLimiter.consume(`upload:${auth.assistant.id}`);
+    if (!rateResult.allowed) {
+      return c.json(
+        {
+          error: 'RATE_LIMITED',
+          message: `Terlalu banyak unggahan media. Coba lagi dalam ${rateResult.retryAfterSeconds} detik.`,
+        },
+        429
+      );
+    }
     const contentType = c.req.header('content-type') ?? '';
 
     let buffer: Buffer | null = null;

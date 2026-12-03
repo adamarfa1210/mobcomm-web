@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { checkDatabaseConnection, getDb, type AppDatabase } from './db/index.js';
+import {
+  extractSessionToken,
+  resolveAuthenticatedUser,
+} from './middleware/auth.js';
 import { SlidingWindowRateLimiter } from './middleware/rate-limit.js';
 import { createAssistantsRoutes } from './routes/assistants.routes.js';
 import { createAuthRoutes } from './routes/auth.routes.js';
@@ -38,12 +42,21 @@ export interface CreateAppOptions {
 }
 
 const MUTATION_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+const PRIVATE_MEDIA_FOLDERS = new Set([
+  'finance-proofs',
+  'proker-tasks',
+  'general',
+]);
 
 function buildAllowedCorsOrigins(): Set<string> {
-  const origins = new Set<string>([
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-  ]);
+  const origins = new Set<string>();
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    process.env.CORS_ALLOW_LOCALHOST === 'true'
+  ) {
+    origins.add('http://localhost:3000');
+    origins.add('http://127.0.0.1:3000');
+  }
   const rawList = [
     process.env.CORS_ALLOWED_ORIGINS,
     process.env.PUBLIC_APP_URL,
@@ -59,6 +72,24 @@ function buildAllowedCorsOrigins(): Set<string> {
   return origins;
 }
 
+function isAllowedBrowserOrigin(
+  origin: string,
+  allowedOrigins: ReadonlySet<string>,
+  hostHeader?: string
+): boolean {
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (allowedOrigins.has(normalized)) return true;
+  // Allow same-host dynamic origins only outside production (never trust X-Forwarded-Host).
+  if (process.env.NODE_ENV !== 'production' && hostHeader) {
+    try {
+      return new URL(normalized).host === hostHeader.split(',')[0]?.trim();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function createApp(options: CreateAppOptions = {}): Hono {
   const app = new Hono();
   const dbInstance = options.db ?? getDb();
@@ -70,6 +101,17 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     options.calendarService ?? new GoogleCalendarService(dbInstance);
   const realtimeBus = options.realtimeBus ?? new RealtimeEventBus();
   const allowedOrigins = buildAllowedCorsOrigins();
+
+  app.onError((err, c) => {
+    console.error('[API Unhandled Error]', err);
+    return c.json(
+      {
+        error: 'INTERNAL_SERVER_ERROR',
+        message: 'Terjadi kesalahan internal server',
+      },
+      500
+    );
+  });
 
   app.use('*', async (c, next) => {
     await next();
@@ -83,26 +125,80 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     cors({
       origin: (origin, c) => {
         if (!origin) return null;
-        if (allowedOrigins.has(origin)) return origin;
-        const requestHost = (
-          c.req.header('x-forwarded-host') || c.req.header('host')
+        return isAllowedBrowserOrigin(
+          origin,
+          allowedOrigins,
+          c.req.header('host')
         )
-          ?.split(',')[0]
-          ?.trim();
-        if (requestHost) {
-          try {
-            if (new URL(origin).host === requestHost) {
-              return origin;
-            }
-          } catch {
-            return null;
-          }
-        }
-        return null;
+          ? origin
+          : null;
       },
       credentials: true,
     })
   );
+
+  // CSRF Origin/Fetch-Metadata defense for browser cookie-authenticated mutations.
+  app.use('/api/*', async (c, next) => {
+    if (MUTATION_METHODS.has(c.req.method)) {
+      const fetchSite = c.req.header('sec-fetch-site')?.trim().toLowerCase();
+      if (fetchSite === 'cross-site') {
+        return c.json(
+          {
+            error: 'FORBIDDEN_CSRF',
+            message: 'Permintaan lintas situs tidak diizinkan',
+          },
+          403
+        );
+      }
+
+      const origin = c.req.header('origin');
+      if (
+        origin &&
+        !isAllowedBrowserOrigin(origin, allowedOrigins, c.req.header('host'))
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN_CSRF',
+            message: 'Origin permintaan tidak diizinkan',
+          },
+          403
+        );
+      }
+
+      if (!origin) {
+        const referer = c.req.header('referer');
+        if (referer) {
+          try {
+            const refOrigin = new URL(referer).origin;
+            if (
+              !isAllowedBrowserOrigin(
+                refOrigin,
+                allowedOrigins,
+                c.req.header('host')
+              )
+            ) {
+              return c.json(
+                {
+                  error: 'FORBIDDEN_CSRF',
+                  message: 'Referer permintaan tidak diizinkan',
+                },
+                403
+              );
+            }
+          } catch {
+            return c.json(
+              {
+                error: 'FORBIDDEN_CSRF',
+                message: 'Referer permintaan tidak valid',
+              },
+              403
+            );
+          }
+        }
+      }
+    }
+    await next();
+  });
 
   app.use('/api/*', async (c, next) => {
     await next();
@@ -125,13 +221,37 @@ export function createApp(options: CreateAppOptions = {}): Hono {
 
   app.get('/uploads/*', async (c) => {
     const relativePath = c.req.path.replace(/^\/uploads\//, '');
+    const folder = relativePath.split('/')[0] ?? '';
+    const isPrivateFolder = PRIVATE_MEDIA_FOLDERS.has(folder);
+
+    if (isPrivateFolder) {
+      const auth = await resolveAuthenticatedUser(
+        dbInstance,
+        extractSessionToken(c)
+      );
+      if (!auth) {
+        return c.json(
+          { error: 'UNAUTHORIZED', message: 'Autentikasi diperlukan untuk mengakses berkas ini' },
+          401
+        );
+      }
+      if (auth.onboardingRequired) {
+        return c.json(
+          { error: 'ONBOARDING_REQUIRED', message: 'Wajib menyelesaikan onboarding akun terlebih dahulu' },
+          403
+        );
+      }
+    }
+
     const buffer = await mediaService.readStoredWebp(relativePath);
     if (!buffer) {
       return c.json({ error: 'NOT_FOUND', message: 'Media tidak ditemukan' }, 404);
     }
     return c.body(new Uint8Array(buffer), 200, {
       'Content-Type': 'image/webp',
-      'Cache-Control': 'public, max-age=604800',
+      'Cache-Control': isPrivateFolder
+        ? 'private, no-store'
+        : 'public, max-age=604800',
       'X-Content-Type-Options': 'nosniff',
     });
   });

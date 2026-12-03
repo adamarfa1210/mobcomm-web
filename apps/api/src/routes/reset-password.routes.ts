@@ -2,6 +2,7 @@ import { RejectPasswordResetInputSchema } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
 import { and, desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
+import crypto from 'node:crypto';
 import type { AppDatabase } from '../db/index.js';
 import {
   assistants,
@@ -110,7 +111,8 @@ export function createResetPasswordRoutes(
       );
     }
 
-    const resetPasswordHash = await bcrypt.hash(found.assistant.nim, 10);
+    const temporaryPassword = `Mob-${crypto.randomBytes(6).toString('base64url')}`;
+    const resetPasswordHash = await bcrypt.hash(temporaryPassword, 10);
 
     const updatedRequest = await db.transaction(async (tx) => {
       const [claimed] = await tx
@@ -166,7 +168,13 @@ export function createResetPasswordRoutes(
       details: { target_nim: found.assistant.nim },
     });
 
-    return c.json({ request: updatedRequest }, 200);
+    return c.json(
+      {
+        request: updatedRequest,
+        temporary_password: temporaryPassword,
+      },
+      200
+    );
   });
 
   router.post('/:id/reject', requireUuidParam('id'), async (c) => {

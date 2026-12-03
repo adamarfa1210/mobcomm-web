@@ -4,7 +4,7 @@ import {
   LoginInputSchema,
 } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import crypto from 'node:crypto';
@@ -28,9 +28,14 @@ import {
 } from '../middleware/rate-limit.js';
 import { AuditLogService } from '../services/audit.service.js';
 
+// Precomputed dummy bcrypt hash to keep login timing uniform on unknown/inactive NIMs.
+const DUMMY_PASSWORD_HASH =
+  '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+
 export function shouldUseSecureCookie(c: Context): boolean {
   if (process.env.COOKIE_SECURE === 'true') return true;
   if (process.env.COOKIE_SECURE === 'false') return false;
+  if (process.env.NODE_ENV === 'production') return true;
   const forwardedProto = c.req
     .header('x-forwarded-proto')
     ?.split(',')[0]
@@ -45,6 +50,8 @@ export function createAuthRoutes(
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
+  // Global per-NIM limiter prevents bypassing IP limits via distributed/spoofed headers.
+  const nimRateLimiter = new SlidingWindowRateLimiter(5, 60_000);
 
   router.post('/login', async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -61,11 +68,15 @@ export function createAuthRoutes(
 
     const rateKey = extractClientKey(c, `login:${parsed.data.nim}`);
     const rateResult = rateLimiter.consume(rateKey);
-    if (!rateResult.allowed) {
+    const nimRateResult = nimRateLimiter.consume(`login-nim:${parsed.data.nim}`);
+    if (!rateResult.allowed || !nimRateResult.allowed) {
+      const retryAfter = !rateResult.allowed
+        ? rateResult.retryAfterSeconds
+        : nimRateResult.retryAfterSeconds;
       return c.json(
         {
           error: 'RATE_LIMITED',
-          message: `Terlalu banyak percobaan login. Coba lagi dalam ${rateResult.retryAfterSeconds} detik.`,
+          message: `Terlalu banyak percobaan login. Coba lagi dalam ${retryAfter} detik.`,
         },
         429
       );
@@ -81,28 +92,10 @@ export function createAuthRoutes(
       .where(eq(assistants.nim, parsed.data.nim));
 
     const found = rows[0];
-    if (!found) {
-      return c.json(
-        { error: 'INVALID_CREDENTIALS', message: 'NIM atau password salah' },
-        401
-      );
-    }
+    const hashToCompare = found ? found.assistant.password_hash : DUMMY_PASSWORD_HASH;
+    const passwordMatches = await bcrypt.compare(parsed.data.password, hashToCompare);
 
-    if (found.assistant.status !== 'Aktif') {
-      return c.json(
-        {
-          error: 'ACCOUNT_INACTIVE',
-          message: `Akun berstatus ${found.assistant.status} tidak dapat login`,
-        },
-        403
-      );
-    }
-
-    const passwordMatches = await bcrypt.compare(
-      parsed.data.password,
-      found.assistant.password_hash
-    );
-    if (!passwordMatches) {
+    if (!found || found.assistant.status !== 'Aktif' || !passwordMatches) {
       return c.json(
         { error: 'INVALID_CREDENTIALS', message: 'NIM atau password salah' },
         401
@@ -301,6 +294,17 @@ export function createAuthRoutes(
         .where(eq(assistants.id, auth.assistant.id))
         .returning();
 
+      await db
+        .update(sessions)
+        .set({ revoked_at: new Date() })
+        .where(
+          and(
+            eq(sessions.assistant_id, auth.assistant.id),
+            ne(sessions.id, auth.session.id),
+            isNull(sessions.revoked_at)
+          )
+        );
+
       await auditService.record({
         entity_type: 'assistant',
         entity_id: auth.assistant.id,
@@ -352,11 +356,15 @@ export function createAuthRoutes(
 
     const rateKey = extractClientKey(c, `forgot:${parsed.data.nim}`);
     const rateResult = rateLimiter.consume(rateKey);
-    if (!rateResult.allowed) {
+    const nimRateResult = nimRateLimiter.consume(`forgot-nim:${parsed.data.nim}`);
+    if (!rateResult.allowed || !nimRateResult.allowed) {
+      const retryAfter = !rateResult.allowed
+        ? rateResult.retryAfterSeconds
+        : nimRateResult.retryAfterSeconds;
       return c.json(
         {
           error: 'RATE_LIMITED',
-          message: `Terlalu banyak pengajuan reset password. Coba lagi dalam ${rateResult.retryAfterSeconds} detik.`,
+          message: `Terlalu banyak pengajuan reset password. Coba lagi dalam ${retryAfter} detik.`,
         },
         429
       );

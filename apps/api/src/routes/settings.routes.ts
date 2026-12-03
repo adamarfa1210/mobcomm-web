@@ -19,6 +19,7 @@ import {
   labDivisions,
   prokerRolePermissions,
 } from '../db/schema.js';
+import { isProtectedAdminJabatan } from '../lib/jabatan-security.js';
 import {
   requireAuth,
   requireJabatanPermission,
@@ -60,23 +61,59 @@ export function createSettingsRoutes(
 
   router.use('*', requireAuth(db));
 
+  function canReadSettingsLookup(permissions: Record<string, string>): boolean {
+    return (
+      permissions['settings.access'] === 'ALLOWED' ||
+      permissions['master.jabatan'] === 'CRUD' ||
+      permissions['master.jabatan'] === 'VIEW_ONLY' ||
+      permissions['master.asisten'] === 'CRUD' ||
+      permissions['master.asisten'] === 'VIEW_ONLY' ||
+      permissions['proker.manager'] === 'ALLOWED'
+    );
+  }
+
   router.get('/jabatan', async (c) => {
+    const auth = c.get('auth');
+    if (!canReadSettingsLookup(auth.permissions)) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message: 'Tidak memiliki izin melihat daftar jabatan',
+        },
+        403
+      );
+    }
+
+    const canSeeAdmin =
+      isProtectedAdminJabatan(auth.jabatan) ||
+      auth.permissions['master.asisten_admin'] === 'ALLOWED';
+    const canSeeCounts =
+      auth.permissions['settings.access'] === 'ALLOWED' ||
+      auth.permissions['master.jabatan'] === 'CRUD' ||
+      auth.permissions['master.jabatan'] === 'VIEW_ONLY';
+
     const positions = await db
       .select()
       .from(jabatanPositions)
       .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at));
 
-    const allAssistants = await db.select().from(assistants);
+    const visiblePositions = canSeeAdmin
+      ? positions
+      : positions.filter((pos) => !isProtectedAdminJabatan(pos));
+
     const countMap = new Map<string, number>();
-    for (const a of allAssistants) {
-      countMap.set(a.jabatan_id, (countMap.get(a.jabatan_id) ?? 0) + 1);
+    if (canSeeCounts) {
+      const allAssistants = await db.select().from(assistants);
+      for (const a of allAssistants) {
+        countMap.set(a.jabatan_id, (countMap.get(a.jabatan_id) ?? 0) + 1);
+      }
     }
 
     return c.json(
       {
-        jabatan: positions.map((pos) => ({
+        jabatan: visiblePositions.map((pos) => ({
           ...pos,
-          assistant_count: countMap.get(pos.id) ?? 0,
+          ...(canSeeCounts ? { assistant_count: countMap.get(pos.id) ?? 0 } : {}),
         })),
       },
       200
@@ -270,6 +307,19 @@ export function createSettingsRoutes(
         );
       }
 
+      if (
+        isProtectedAdminJabatan(existing[0]) &&
+        !isProtectedAdminJabatan(auth.jabatan)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Hanya Admin sistem yang dapat mengubah jabatan Admin',
+          },
+          403
+        );
+      }
+
       const duplicate = await db
         .select()
         .from(jabatanPositions)
@@ -329,6 +379,29 @@ export function createSettingsRoutes(
         );
       }
 
+      if (
+        isProtectedAdminJabatan(existing[0]) &&
+        !isProtectedAdminJabatan(auth.jabatan)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Hanya Admin sistem yang dapat mengubah jabatan Admin',
+          },
+          403
+        );
+      }
+
+      if (existing[0].is_system) {
+        return c.json(
+          {
+            error: 'SYSTEM_JABATAN_PROTECTED',
+            message: 'Jabatan sistem tidak dapat dihapus',
+          },
+          409
+        );
+      }
+
       const usedByAssistants = await db
         .select()
         .from(assistants)
@@ -361,16 +434,34 @@ export function createSettingsRoutes(
   );
 
   router.get('/divisions', async (c) => {
+    const auth = c.get('auth');
+    if (!canReadSettingsLookup(auth.permissions)) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message: 'Tidak memiliki izin melihat daftar divisi',
+        },
+        403
+      );
+    }
+
+    const canSeeCounts =
+      auth.permissions['settings.access'] === 'ALLOWED' ||
+      auth.permissions['master.jabatan'] === 'CRUD' ||
+      auth.permissions['master.jabatan'] === 'VIEW_ONLY';
+
     const divisions = await db
       .select()
       .from(labDivisions)
       .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
 
-    const allAssistants = await db.select().from(assistants);
     const countMap = new Map<string, number>();
-    for (const a of allAssistants) {
-      if (a.division_id) {
-        countMap.set(a.division_id, (countMap.get(a.division_id) ?? 0) + 1);
+    if (canSeeCounts) {
+      const allAssistants = await db.select().from(assistants);
+      for (const a of allAssistants) {
+        if (a.division_id) {
+          countMap.set(a.division_id, (countMap.get(a.division_id) ?? 0) + 1);
+        }
       }
     }
 
@@ -378,7 +469,7 @@ export function createSettingsRoutes(
       {
         divisions: divisions.map((div) => ({
           ...div,
-          assistant_count: countMap.get(div.id) ?? 0,
+          ...(canSeeCounts ? { assistant_count: countMap.get(div.id) ?? 0 } : {}),
         })),
       },
       200
@@ -694,6 +785,47 @@ export function createSettingsRoutes(
               'Input perubahan izin jabatan tidak valid',
           },
           400
+        );
+      }
+
+      const [targetJabatan] = await db
+        .select()
+        .from(jabatanPositions)
+        .where(eq(jabatanPositions.id, parsed.data.jabatan_id));
+
+      if (!targetJabatan) {
+        return c.json(
+          { error: 'NOT_FOUND', message: 'Jabatan tidak ditemukan' },
+          404
+        );
+      }
+
+      if (
+        isProtectedAdminJabatan(targetJabatan) &&
+        !isProtectedAdminJabatan(auth.jabatan)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Hanya Admin sistem yang dapat mengubah izin jabatan Admin',
+          },
+          403
+        );
+      }
+
+      if (
+        isProtectedAdminJabatan(targetJabatan) &&
+        ((parsed.data.rule_key === 'settings.access' &&
+          parsed.data.access_level !== 'ALLOWED') ||
+          (parsed.data.rule_key === 'master.jabatan' &&
+            parsed.data.access_level !== 'CRUD'))
+      ) {
+        return c.json(
+          {
+            error: 'ADMIN_LOCKOUT_PREVENTED',
+            message: 'Tidak diizinkan mencabut akses inti jabatan Admin',
+          },
+          409
         );
       }
 

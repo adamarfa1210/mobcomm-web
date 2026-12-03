@@ -15,6 +15,7 @@ export const ALLOWED_MEDIA_FOLDERS = new Set([
 ] as const);
 
 export const MAX_MEDIA_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_MEDIA_INPUT_PIXELS = 25_000_000;
 const STORED_WEBP_PATH_REGEX = /^([a-z0-9-]+)\/([a-f0-9-]+)\.webp$/i;
 
 export interface StorageAdapter {
@@ -102,11 +103,16 @@ export class MediaStorageService {
       throw new Error('Folder media tidak diizinkan');
     }
     const quality = options.quality ?? 82;
-    let pipeline = sharp(inputBuffer).rotate();
+    let pipeline = sharp(inputBuffer, {
+      limitInputPixels: MAX_MEDIA_INPUT_PIXELS,
+    }).rotate();
 
     const metadata = await pipeline.metadata();
     if (!metadata.width || !metadata.height) {
       throw new Error('Invalid or unsupported image buffer');
+    }
+    if (metadata.width * metadata.height > MAX_MEDIA_INPUT_PIXELS) {
+      throw new Error('Resolusi gambar melebihi batas maksimal 25 megapiksel');
     }
 
     if (options.aspectRatio16x9) {

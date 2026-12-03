@@ -13,6 +13,10 @@ import {
   sessions,
 } from '../db/schema.js';
 import {
+  grantsPrivilegesAboveActor,
+  isProtectedAdminJabatan,
+} from '../lib/jabatan-security.js';
+import {
   requireAuth,
   requireJabatanPermission,
   type AuthenticatedContext,
@@ -20,6 +24,7 @@ import {
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { sortAssistantsByHierarchy } from '../services/assistant-sort.js';
 import { AuditLogService } from '../services/audit.service.js';
+import { omitAssistantSensitiveFields } from './profile.routes.js';
 
 export function createAssistantsRoutes(
   db: AppDatabase
@@ -186,6 +191,21 @@ export function createAssistantsRoutes(
         );
       }
 
+      if (
+        !isProtectedAdminJabatan(auth.jabatan) &&
+        (isProtectedAdminJabatan(jabatanRow) ||
+          (await grantsPrivilegesAboveActor(db, jabatanRow.id, auth.permissions)))
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Tidak diizinkan mengimport akun dengan jabatan Admin atau hak akses lebih tinggi',
+          },
+          403
+        );
+      }
+
       let resolvedDivisionId: string | null = null;
       if (jabatanRow.category !== 'INTI' && parsed.data.division_id) {
         const divisionRows = await db
@@ -332,6 +352,29 @@ export function createAssistantsRoutes(
         );
       }
 
+      const [currentTargetJabatan] = await db
+        .select()
+        .from(jabatanPositions)
+        .where(eq(jabatanPositions.id, existing[0].jabatan_id));
+
+      if (
+        !isProtectedAdminJabatan(auth.jabatan) &&
+        (isProtectedAdminJabatan(currentTargetJabatan) ||
+          isProtectedAdminJabatan(targetJabatan) ||
+          (targetId === auth.assistant.id &&
+            parsed.data.jabatan_id !== existing[0].jabatan_id) ||
+          (await grantsPrivilegesAboveActor(db, targetJabatan.id, auth.permissions)))
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Tidak diizinkan mengubah jabatan sendiri atau menetapkan jabatan dengan hak akses lebih tinggi',
+          },
+          403
+        );
+      }
+
       let resolvedDivisionId: string | null = null;
       if (targetJabatan.category !== 'INTI') {
         if (!parsed.data.division_id) {
@@ -387,7 +430,10 @@ export function createAssistantsRoutes(
         },
       });
 
-      return c.json({ assistant: updated }, 200);
+      return c.json(
+        { assistant: updated ? omitAssistantSensitiveFields(updated) : null },
+        200
+      );
     }
   );
 
@@ -418,6 +464,24 @@ export function createAssistantsRoutes(
         return c.json(
           { error: 'NOT_FOUND', message: 'Akun asisten tidak ditemukan' },
           404
+        );
+      }
+
+      const [targetJabatan] = await db
+        .select()
+        .from(jabatanPositions)
+        .where(eq(jabatanPositions.id, existing[0].jabatan_id));
+
+      if (
+        isProtectedAdminJabatan(targetJabatan) &&
+        !isProtectedAdminJabatan(auth.jabatan)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message: 'Hanya Admin sistem yang dapat menghapus akun Admin',
+          },
+          403
         );
       }
 

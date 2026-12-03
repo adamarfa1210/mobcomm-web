@@ -67,6 +67,28 @@ export function createProkersRoutes(
     });
   }
 
+  function assertProkerMutable(c: { json: (body: unknown, status: 409) => Response }, status: string): Response | null {
+    if (status === 'PAUSED') {
+      return c.json(
+        {
+          error: 'PROKER_PAUSED',
+          message: 'Proker sedang Paused (read-only)',
+        },
+        409
+      );
+    }
+    if (status === 'SELESAI' || status === 'DIBATALKAN') {
+      return c.json(
+        {
+          error: 'PROKER_READ_ONLY',
+          message: `Proker berstatus ${status} bersifat arsip (read-only)`,
+        },
+        409
+      );
+    }
+    return null;
+  }
+
   function isDivisionRestrictedOutOfScope(
     access: ProkerMemberAccess,
     targetDivisionId: string | null
@@ -486,6 +508,20 @@ export function createProkersRoutes(
       divisions
     );
 
+    if (
+      !access.member &&
+      !access.isOversightNonMember &&
+      proker.lead_assistant_id !== auth.assistant.id
+    ) {
+      return c.json(
+        {
+          error: 'FORBIDDEN',
+          message: 'Anda bukan anggota panitia atau pengawas program kerja ini',
+        },
+        403
+      );
+    }
+
     const divisionMap = new Map(divisions.map((d) => [d.id, d]));
 
     const allAssistants = await db.select().from(assistants);
@@ -762,15 +798,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Program kerja sedang Paused (read-only)',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -830,15 +859,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Program kerja sedang Paused (read-only)',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -969,15 +991,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Proker sedang Paused (read-only); panitia tidak dapat diubah',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1056,16 +1071,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message:
-            'Proker sedang berstatus Paused; penambahan atau perubahan task dinonaktifkan',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1209,15 +1216,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Proker sedang Paused (read-only); status task tidak dapat diubah',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1332,16 +1332,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message:
-            'Proker sedang Paused (read-only); pengajuan progres tidak dapat dikirim',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1467,15 +1459,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Proker sedang Paused (read-only)',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1551,29 +1536,54 @@ export function createProkersRoutes(
       );
     }
 
-    const [updatedReq] = await db
-      .update(taskStatusRequests)
-      .set({
-        approval_status: 'APPROVED',
-        reviewed_by: auth.assistant.id,
-        reviewed_at: new Date(),
-      })
-      .where(eq(taskStatusRequests.id, requestId))
-      .returning();
-
-    const [updatedTask] = await db
-      .update(prokerTasks)
-      .set({
-        status: statusReq.target_status,
-        updated_at: new Date(),
-      })
-      .where(
-        and(
-          eq(prokerTasks.id, statusReq.task_id),
-          eq(prokerTasks.proker_id, prokerId)
+    const result = await db.transaction(async (tx) => {
+      const [claimedReq] = await tx
+        .update(taskStatusRequests)
+        .set({
+          approval_status: 'APPROVED',
+          reviewed_by: auth.assistant.id,
+          reviewed_at: new Date(),
+        })
+        .where(
+          and(
+            eq(taskStatusRequests.id, requestId),
+            eq(taskStatusRequests.approval_status, 'PENDING')
+          )
         )
-      )
-      .returning();
+        .returning();
+
+      if (!claimedReq) {
+        return null;
+      }
+
+      const [claimedTask] = await tx
+        .update(prokerTasks)
+        .set({
+          status: statusReq.target_status,
+          updated_at: new Date(),
+        })
+        .where(
+          and(
+            eq(prokerTasks.id, statusReq.task_id),
+            eq(prokerTasks.proker_id, prokerId)
+          )
+        )
+        .returning();
+
+      return { updatedReq: claimedReq, updatedTask: claimedTask };
+    });
+
+    if (!result) {
+      return c.json(
+        {
+          error: 'ALREADY_PROCESSED',
+          message: 'Pengajuan progres ini sudah diproses oleh approver lain',
+        },
+        409
+      );
+    }
+
+    const { updatedReq, updatedTask } = result;
 
     await auditService.record({
       entity_type: 'task_status_request',
@@ -1614,15 +1624,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Proker sedang Paused (read-only)',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1712,15 +1715,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Proker sedang Paused (read-only)',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,
@@ -1810,15 +1806,8 @@ export function createProkersRoutes(
       );
     }
 
-    if (proker.status === 'PAUSED') {
-      return c.json(
-        {
-          error: 'PROKER_PAUSED',
-          message: 'Proker sedang Paused (read-only)',
-        },
-        409
-      );
-    }
+    const lockResp = assertProkerMutable(c, proker.status);
+    if (lockResp) return lockResp;
 
     const access = await resolveMemberAccess(
       prokerId,

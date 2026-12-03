@@ -74,7 +74,14 @@ export class SlidingWindowRateLimiter {
 }
 
 export function extractClientKey(c: Context, suffix = ''): string {
-  const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-  const ip = forwarded || c.req.header('x-real-ip') || '127.0.0.1';
+  // Cloudflare Tunnel sets CF-Connecting-IP reliably; otherwise use the rightmost
+  // X-Forwarded-For entry appended by our trusted Nginx proxy (not client-spoofable [0]).
+  const cfIp = c.req.header('cf-connecting-ip')?.trim();
+  const xffParts = (c.req.header('x-forwarded-for') ?? '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const proxyAppendedIp = xffParts.length > 0 ? xffParts[xffParts.length - 1] : undefined;
+  const ip = cfIp || proxyAppendedIp || c.req.header('x-real-ip')?.trim() || '127.0.0.1';
   return suffix ? `${ip}:${suffix}` : ip;
 }

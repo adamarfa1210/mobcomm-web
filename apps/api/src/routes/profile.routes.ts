@@ -1,22 +1,33 @@
 import {
   CreateMcpTokenInputSchema,
+  SafeUrlOrUploadSchema,
   UpdateMyPasswordInputSchema,
   UpdateMyProfileBiodataInputSchema,
 } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { setCookie } from 'hono/cookie';
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import type { AppDatabase } from '../db/index.js';
-import { assistants } from '../db/schema.js';
+import { assistants, sessions, type AssistantRow } from '../db/schema.js';
 import {
+  hashSessionToken,
   requireAuth,
   requireJabatanPermission,
+  SESSION_COOKIE_NAME,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 import { McpTokenService } from '../services/mcp-token.service.js';
+import { shouldUseSecureCookie } from './auth.routes.js';
+
+export function omitAssistantSensitiveFields(row: AssistantRow) {
+  const { password_hash: _ignoredPasswordHash, ...safeFields } = row;
+  return safeFields;
+}
 
 export function createProfileRoutes(
   db: AppDatabase
@@ -99,7 +110,7 @@ export function createProfileRoutes(
     return c.json(
       {
         user: {
-          ...updated,
+          ...(updated ? omitAssistantSensitiveFields(updated) : {}),
           jabatan: {
             id: auth.jabatan.id,
             name: auth.jabatan.name,
@@ -111,7 +122,7 @@ export function createProfileRoutes(
   });
 
   const UpdateMyAvatarInputSchema = z.object({
-    avatar_url: z.string().trim().min(1).nullable(),
+    avatar_url: SafeUrlOrUploadSchema.nullable(),
   });
 
   router.patch('/avatar', async (c) => {
@@ -148,7 +159,7 @@ export function createProfileRoutes(
     return c.json(
       {
         user: {
-          ...updated,
+          ...(updated ? omitAssistantSensitiveFields(updated) : {}),
           jabatan: {
             id: auth.jabatan.id,
             name: auth.jabatan.name,
@@ -201,13 +212,47 @@ export function createProfileRoutes(
     }
 
     const newHash = await bcrypt.hash(parsed.data.new_password, 10);
-    await db
-      .update(assistants)
-      .set({
-        password_hash: newHash,
-        updated_at: new Date(),
-      })
-      .where(eq(assistants.id, auth.assistant.id));
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashSessionToken(rawToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(assistants)
+        .set({
+          password_hash: newHash,
+          updated_at: new Date(),
+        })
+        .where(eq(assistants.id, auth.assistant.id));
+
+      // Revoke all other sessions and rotate the current session token.
+      await tx
+        .update(sessions)
+        .set({ revoked_at: new Date() })
+        .where(
+          and(
+            eq(sessions.assistant_id, auth.assistant.id),
+            ne(sessions.id, auth.session.id),
+            isNull(sessions.revoked_at)
+          )
+        );
+
+      await tx
+        .update(sessions)
+        .set({
+          token_hash: tokenHash,
+          expires_at: expiresAt,
+        })
+        .where(eq(sessions.id, auth.session.id));
+    });
+
+    setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+      httpOnly: true,
+      path: '/',
+      sameSite: 'Lax',
+      secure: shouldUseSecureCookie(c),
+      maxAge: 7 * 24 * 60 * 60,
+    });
 
     await auditService.record({
       entity_type: 'assistant',

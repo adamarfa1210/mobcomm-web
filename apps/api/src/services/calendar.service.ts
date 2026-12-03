@@ -16,15 +16,48 @@ export interface GoogleCalendarConfig {
   api_token?: string | null;
 }
 
-function getEncryptionKey(): Buffer {
+const INSECURE_PLACEHOLDER_SECRETS = new Set([
+  'mobcomm-dev-session-secret-change-in-production-32chars',
+  'change-this-session-secret-min-32-chars',
+]);
+
+function getCalendarSecret(): string {
   const secret =
+    process.env.CALENDAR_ENCRYPTION_KEY ??
     process.env.SESSION_SECRET ??
-    'mobcomm-dev-session-secret-change-in-production-32chars';
-  return crypto.createHash('sha256').update(secret).digest();
+    (process.env.NODE_ENV === 'production'
+      ? ''
+      : 'mobcomm-dev-session-secret-change-in-production-32chars');
+
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (!secret || secret.length < 32 || INSECURE_PLACEHOLDER_SECRETS.has(secret))
+  ) {
+    throw new Error(
+      'CALENDAR_ENCRYPTION_KEY / SESSION_SECRET wajib diisi minimal 32 karakter aman di mode production'
+    );
+  }
+  return secret;
+}
+
+function getEncryptionKeyV2(): Buffer {
+  return Buffer.from(
+    crypto.hkdfSync(
+      'sha256',
+      getCalendarSecret(),
+      'mobcomm-calendar-salt-v2',
+      'google-calendar-config',
+      32
+    )
+  );
+}
+
+function getLegacyEncryptionKey(): Buffer {
+  return crypto.createHash('sha256').update(getCalendarSecret()).digest();
 }
 
 export function encryptSettingJson(payload: unknown): string {
-  const key = getEncryptionKey();
+  const key = getEncryptionKeyV2();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const jsonText = JSON.stringify(payload);
@@ -33,16 +66,26 @@ export function encryptSettingJson(payload: unknown): string {
     cipher.final(),
   ]);
   const authTag = cipher.getAuthTag();
-  return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+  return `v2:${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
 export function decryptSettingJson<T>(ciphertext: string): T {
   const parts = ciphertext.split(':');
-  if (parts.length !== 3) {
+  let key: Buffer;
+  let ivHex: string | undefined;
+  let tagHex: string | undefined;
+  let dataHex: string | undefined;
+
+  if (parts.length === 4 && parts[0] === 'v2') {
+    key = getEncryptionKeyV2();
+    [, ivHex, tagHex, dataHex] = parts;
+  } else if (parts.length === 3) {
+    key = getLegacyEncryptionKey();
+    [ivHex, tagHex, dataHex] = parts;
+  } else {
     throw new Error('Invalid encrypted setting format');
   }
-  const [ivHex, tagHex, dataHex] = parts;
-  const key = getEncryptionKey();
+
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
     key,
@@ -76,6 +119,9 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
 
   constructor(db?: AppDatabase) {
     this.db = db;
+    if (process.env.NODE_ENV === 'production') {
+      getCalendarSecret();
+    }
     if (!db) {
       this.seedCalendar('mobcomm-lab-2026@telkomuniversity.ac.id');
     }

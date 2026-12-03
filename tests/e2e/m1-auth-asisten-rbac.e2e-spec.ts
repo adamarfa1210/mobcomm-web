@@ -339,12 +339,19 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
 
     const reqId = listJson.requests[0]!.id;
 
-    // Approve reset password -> password becomes NIM (1101210088) and profile_completed = false
+    // Approve reset password -> generates random temporary_password and profile_completed = false
     const approveRes = await app.request(`/api/reset-password/${reqId}/approve`, {
       method: 'POST',
       headers: { Cookie: koorCookie },
     });
     expect(approveRes.status).toBe(200);
+    const approveBody = (await approveRes.json()) as {
+      temporary_password?: string;
+    };
+    const temporaryPassword = approveBody.temporary_password as string;
+    expect(typeof temporaryPassword).toBe('string');
+    expect(temporaryPassword.length).toBeGreaterThanOrEqual(8);
+    expect(temporaryPassword).not.toBe('1101210088');
 
     // Re-approving an already approved request returns 409
     const reApproveRes = await app.request(`/api/reset-password/${reqId}/approve`, {
@@ -353,8 +360,12 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     });
     expect(reApproveRes.status).toBe(409);
 
-    // Nabila logs in with NIM as password -> enters onboarding mode
-    const resetLogin = await loginAs(app, '1101210088', '1101210088');
+    // NIM is no longer valid as reset password (PT-AUTH-03 hardening)
+    const oldNimLogin = await loginAs(app, '1101210088', '1101210088');
+    expect(oldNimLogin.status).toBe(401);
+
+    // Nabila logs in with temporary_password -> enters onboarding mode
+    const resetLogin = await loginAs(app, '1101210088', temporaryPassword);
     expect(resetLogin.status).toBe(200);
     const resetLoginJson = (await resetLogin.json()) as { onboarding_required: boolean };
     expect(resetLoginJson.onboarding_required).toBe(true);

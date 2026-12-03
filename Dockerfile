@@ -17,7 +17,8 @@ RUN npm run build --workspace=@mobcomm/shared
 FROM shared-build AS api
 COPY apps/api apps/api
 RUN npm run build --workspace=@mobcomm/api
-RUN mkdir -p /app/uploads
+RUN mkdir -p /app/uploads && chown -R node:node /app
+USER node
 ENV NODE_ENV=production
 ENV API_PORT=4000
 ENV STORAGE_LOCAL_DIR=/app/uploads
@@ -29,6 +30,8 @@ COPY apps/erp apps/erp
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build --workspace=@mobcomm/erp
+RUN chown -R node:node /app
+USER node
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 EXPOSE 3000

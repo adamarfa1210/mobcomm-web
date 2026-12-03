@@ -1,6 +1,6 @@
 'use client';
 
-import type { ProkerTaskStatus } from '@mobcomm/shared';
+import { isSafeUrlOrUploadPath, type ProkerTaskStatus } from '@mobcomm/shared';
 import {
   ArrowUpDown,
   Check,
@@ -1110,12 +1110,12 @@ export default function KanbanProkerPage() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {allSelectedImages.map((imgUrl) => (
+                  {allSelectedImages.filter(isSafeUrlOrUploadPath).map((imgUrl) => (
                     <a
                       key={imgUrl}
                       href={imgUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-2 hover:bg-[#F8F9FA]"
                     >
                       <img
@@ -1133,12 +1133,12 @@ export default function KanbanProkerPage() {
                       </div>
                     </a>
                   ))}
-                  {allSelectedLinks.map((link) => (
+                  {allSelectedLinks.filter(isSafeUrlOrUploadPath).map((link) => (
                     <a
                       key={link}
                       href={link}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2.5 text-[12px] font-medium text-[#2563EB] hover:underline"
                     >
                       <span className="truncate">{link}</span>

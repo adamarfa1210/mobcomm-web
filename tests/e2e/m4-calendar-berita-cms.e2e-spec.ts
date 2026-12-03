@@ -195,7 +195,7 @@ describe('M4 — Google Calendar, Berita & Profile CMS E2E (Real PostgreSQL)', (
       'secret-google-oauth-refresh-token'
     );
     expect(rawSettingRows[0]?.encrypted_value).toMatch(
-      /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/
+      /^v2:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/
     );
   });
 

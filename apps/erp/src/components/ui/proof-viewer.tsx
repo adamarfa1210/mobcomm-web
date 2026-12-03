@@ -1,5 +1,6 @@
 'use client';
 
+import { isSafeUrlOrUploadPath } from '@mobcomm/shared';
 import { ExternalLink, FileText } from 'lucide-react';
 
 export function isImageProofUrl(url: string): boolean {
@@ -19,6 +20,14 @@ export function ProofViewer({
   alt: string;
   maxHeightClass?: string;
 }) {
+  if (!isSafeUrlOrUploadPath(url)) {
+    return (
+      <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-4 text-center text-[12px] font-medium text-[#DC2626]">
+        Tautan bukti lampiran tidak valid atau diblokir demi keamanan.
+      </div>
+    );
+  }
+
   if (isImageProofUrl(url)) {
     return (
       <img
