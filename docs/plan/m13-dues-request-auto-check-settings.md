@@ -19,21 +19,21 @@
 ---
 
 ## Acceptance Criteria
-- [ ] **Endpoint Status Kuota Pengaju & Konfigurasi Settings (`M13a`):**
+- [x] **Endpoint Status Kuota Pengaju & Konfigurasi Settings (`M13a`):**
   - `GET /api/finance/dues/my-status` (`kas.pengajuan = ALLOWED`) mengembalikan status kelayakan pengaju (`eligible`), info periode aktif (`monthly_amount`, `period_key`, `months`), daftar `unpaid_months`, jumlah slot tertahan `Pending` (`pending_months_count`), daftar `available_months`, serta `max_request_months` dan `max_request_amount`.
   - `GET /api/finance/dues/period` dan `PATCH /api/finance/dues/period` dilindungi `settings.access = ALLOWED` (`Admin` & `Koordinator Lab`; Bendahara tanpa `settings.access` mendapat `403`).
   - Perubahan `monthly_amount` tidak mengubah nominal baris `assistant_dues_payments` yang sudah `is_paid = true`; perhitungan `remaining_amount` menggunakan `unpaid_months_count * period.monthly_amount`.
-- [ ] **Validasi Pengajuan & Auto-Checklist Atomik Saat ACC (`M13b`):**
+- [x] **Validasi Pengajuan & Auto-Checklist Atomik Saat ACC (`M13b`):**
   - `POST /api/finance/requests`, `PATCH /api/finance/requests/:id/resubmit`, dan MCP tool `create_finance_request` memvalidasi pengajuan `Kas Asisten` (`IN`):
     - Menolak akun `exclude_from_count = true` (`Admin`) dengan `400`.
     - Menolak nominal bukan kelipatan bulat `monthly_amount` dengan `400`.
     - Menolak jumlah bulan melebihi `available_months` (sisa belum lunas dikurangi `Pending` aktif) dengan `400`.
   - `POST /api/finance/transactions/:id/approve` secara atomik mengisi `N = amount / monthly_amount` checkbox paling awal yang belum lunas milik `tx.requested_by` dan menautkan `transaction_id = tx.id`; mengembalikan `409` jika sisa bulan tidak cukup atau tarif sudah berubah (`TARIFF_MISMATCH`).
   - Saat uncheck 1 bulan pada transaksi multi-bulan (`PUT /api/finance/dues/toggle`), `applyDuesUpdates` mengurangi nominal transaksi tertaut sebesar nominal bulan tersebut (atau menghapusnya bila tersisa 0) agar saldo tetap sinkron.
-- [ ] **Frontend UI Settings Uang Kas & Dropdown Pengajuan (`M13c`):**
+- [x] **Frontend UI Settings Uang Kas & Dropdown Pengajuan (`M13c`):**
   - Halaman `/settings` (section `Kas Asisten`, `07-E1`) menampilkan kartu **Pengaturan Nominal Uang Kas** untuk mengubah `monthly_amount` periode aktif secara realtime dengan feedback simpan.
   - Halaman `/keuangan/pengajuan` (`15S` Ajukan Baru & `15T` Ajukan Ulang) saat kategori `Kas Asisten` dipilih menampilkan **dropdown jumlah bulan** (terbatas hingga `max_request_months`), nominal otomatis terkunci sesuai kelipatan, pratinjau bulan yang akan tercentang, serta pesan jelas bila akun `Admin` atau sudah lunas penuh.
-- [ ] **Quality Gate, Real-DB E2E & Browser QA (`M13d`):**
+- [x] **Quality Gate, Real-DB E2E & Browser QA (`M13d`):**
   - `tests/e2e/m13-dues-request-auto-check-settings.e2e-spec.ts` dan seluruh suite `m0`–`m10` + unit test lulus pada PostgreSQL nyata.
   - `lint`, `typecheck`, `build` (4 workspace), Browser Visual QA Desktop (`1280x800`) & Mobile (`390x844`), serta deploy VM `112` lulus tanpa error.
 
