@@ -21,6 +21,7 @@ export interface AuthUser {
   nim: string;
   full_name: string | null;
   nickname: string | null;
+  assistant_code: string | null;
   birth_date: string | null;
   avatar_url: string | null;
   prodi: string | null;

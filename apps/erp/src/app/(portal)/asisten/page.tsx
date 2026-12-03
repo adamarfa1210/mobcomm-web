@@ -42,6 +42,7 @@ interface AssistantItem {
   nim: string;
   full_name: string | null;
   nickname: string | null;
+  assistant_code: string | null;
   prodi: string | null;
   angkatan: string | null;
   whatsapp_number: string | null;
@@ -507,8 +508,8 @@ export default function MasterAsistenPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari NIM, nama, atau prodi..."
-            aria-label="Cari NIM, nama, atau prodi"
+            placeholder="Cari NIM, nama, kode, atau prodi..."
+            aria-label="Cari NIM, nama, kode, atau prodi"
             className="h-9 w-full rounded-lg border border-[#D1D5DB] bg-white pr-3 pl-9 text-[13px] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB] focus:outline-none"
           />
         </div>
@@ -587,6 +588,7 @@ export default function MasterAsistenPage() {
                 <th className="px-2 py-2.5">Divisi</th>
                 <th className="px-2 py-2.5">Prodi</th>
                 <th className="px-2 py-2.5">Angk.</th>
+                <th className="px-2 py-2.5">Kode</th>
                 <th className="px-2 py-2.5">WA Aktif</th>
                 <th className="px-2 py-2.5">IG</th>
                 <th className="px-2 py-2.5">Status</th>
@@ -597,7 +599,7 @@ export default function MasterAsistenPage() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={11}
                     className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                   >
                     Memuat data asisten...
@@ -606,7 +608,7 @@ export default function MasterAsistenPage() {
               ) : paginatedAssistants.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={11}
                     className="px-4 py-8 text-center text-[13px] text-[#6B7280]"
                   >
                     Belum ada data asisten yang sesuai filter.
@@ -635,6 +637,11 @@ export default function MasterAsistenPage() {
                     </td>
                     <td className="px-2 py-3 whitespace-nowrap text-[#4B5563]">
                       {item.angkatan ?? '—'}
+                    </td>
+                    <td className="px-2 py-3 font-semibold tracking-wider whitespace-nowrap text-[#111827]">
+                      {item.assistant_code ?? (
+                        <span className="font-normal text-[#4B5563]">—</span>
+                      )}
                     </td>
                     <td className="px-2 py-3 whitespace-nowrap text-[#4B5563]">
                       {item.whatsapp_number ?? '—'}

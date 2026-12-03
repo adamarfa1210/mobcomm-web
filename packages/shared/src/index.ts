@@ -173,10 +173,17 @@ export const ForgotPasswordInputSchema = z.object({
 });
 export type ForgotPasswordInput = z.infer<typeof ForgotPasswordInputSchema>;
 
+export const AssistantCodeSchema = z
+  .string({ required_error: 'Kode asisten wajib diisi' })
+  .refine((val) => !/\s/.test(val), 'Kode asisten tidak boleh mengandung spasi')
+  .refine((val) => val.length === 3, 'Kode asisten harus tepat 3 karakter')
+  .transform((val) => val.toUpperCase());
+
 export const CompleteOnboardingInputSchema = z
   .object({
     full_name: z.string().trim().min(2, 'Nama lengkap wajib diisi'),
     nickname: z.string().trim().min(2, 'Nama panggilan wajib diisi'),
+    assistant_code: AssistantCodeSchema,
     prodi: z.string().trim().min(2, 'Program studi wajib diisi'),
     angkatan: z.string().trim().min(4, 'Angkatan wajib diisi'),
     birth_date: z.string().trim().min(4, 'Tanggal lahir wajib diisi'),

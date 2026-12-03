@@ -16,6 +16,7 @@ import {
   Phone,
   Plus,
   ShieldCheck,
+  Tag,
   Trash2,
   User,
 } from 'lucide-react';
@@ -460,6 +461,25 @@ export default function ProfilSayaPage() {
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-[#EAECF0] bg-[#F8F9FA] px-3 py-2.5">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#6B7280]">
+                      <Tag className="h-3.5 w-3.5" />
+                    </div>
+                    <div>
+                      <div className="text-[12px] font-semibold text-[#111827]">
+                        Kode Asisten
+                      </div>
+                      <div className="text-[11px] text-[#6B7280]">
+                        Inisial 3 karakter asisten
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[12px] font-bold tracking-wider text-[#111827]">
+                    {user?.assistant_code ?? '—'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#EAECF0] bg-[#F8F9FA] px-3 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#6B7280]">
                       <GraduationCap className="h-3.5 w-3.5" />
                     </div>
                     <div>
@@ -578,6 +598,25 @@ export default function ProfilSayaPage() {
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
                   className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white pr-3.5 pl-9 text-[13px] text-[#111827]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="prof-assistant-code"
+                className="text-[12px] font-semibold text-[#111827]"
+              >
+                Kode Asisten
+              </label>
+              <div className="relative flex items-center">
+                <Tag className="pointer-events-none absolute left-3 h-4 w-4 text-[#9CA3AF]" />
+                <input
+                  id="prof-assistant-code"
+                  type="text"
+                  readOnly
+                  value={user?.assistant_code ?? '—'}
+                  className="h-10 w-full rounded-[10px] border border-[#E5E7EB] bg-[#F8F9FA] pr-3.5 pl-9 text-[13px] font-medium tracking-wider text-[#6B7280]"
                 />
               </div>
             </div>

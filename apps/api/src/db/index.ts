@@ -224,6 +224,7 @@ export async function applySchemaMigrations(
       password_hash TEXT NOT NULL,
       full_name TEXT,
       nickname TEXT,
+      assistant_code TEXT,
       birth_date TEXT,
       avatar_url TEXT,
       jabatan_id UUID NOT NULL REFERENCES jabatan_positions(id) ON DELETE RESTRICT,
@@ -242,6 +243,11 @@ export async function applySchemaMigrations(
   await dbInstance.execute(sql`
     ALTER TABLE assistants
     ADD COLUMN IF NOT EXISTS division_id UUID REFERENCES lab_divisions(id) ON DELETE RESTRICT;
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE assistants
+    ADD COLUMN IF NOT EXISTS assistant_code TEXT;
   `);
 
   await dbInstance.execute(sql`

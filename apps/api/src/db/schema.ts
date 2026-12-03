@@ -89,6 +89,7 @@ export const assistants = pgTable('assistants', {
   password_hash: text('password_hash').notNull(),
   full_name: text('full_name'),
   nickname: text('nickname'),
+  assistant_code: text('assistant_code'),
   birth_date: text('birth_date'),
   avatar_url: text('avatar_url'),
   jabatan_id: uuid('jabatan_id')

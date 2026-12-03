@@ -63,6 +63,7 @@ export function createAssistantsRoutes(
           nim: assistant.nim,
           full_name: assistant.full_name,
           nickname: assistant.nickname,
+          assistant_code: assistant.assistant_code,
           birth_date: assistant.birth_date,
           avatar_url: assistant.avatar_url,
           prodi: assistant.prodi,
@@ -117,6 +118,7 @@ export function createAssistantsRoutes(
             const haystack = [
               item.nim,
               item.full_name ?? '',
+              item.assistant_code ?? '',
               item.prodi ?? '',
               item.jabatan.name,
               item.division?.name ?? '',

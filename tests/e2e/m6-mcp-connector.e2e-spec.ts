@@ -567,6 +567,7 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
       body: JSON.stringify({
         full_name: 'Staff MCP Uji',
         nickname: 'StafUji',
+        assistant_code: 'mc1',
         prodi: 'S1 Informatika',
         angkatan: '2024',
         birth_date: '2005-02-10',
@@ -811,6 +812,7 @@ describe('M6 — Official MCP Server & Per-Account Bearer Token E2E (Real Postgr
       body: JSON.stringify({
         full_name: 'Staff Create Uji',
         nickname: 'StafCreate',
+        assistant_code: 'mc2',
         prodi: 'S1 Teknik Telekomunikasi',
         angkatan: '2024',
         birth_date: '2005-03-15',

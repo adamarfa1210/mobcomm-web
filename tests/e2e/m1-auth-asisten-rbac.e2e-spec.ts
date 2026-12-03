@@ -190,6 +190,30 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     expect(blockedJson.error).toBe('ONBOARDING_REQUIRED');
     expect(blockedJson.redirectTo).toBe('/lengkapi-akun');
 
+    // Attempting to complete onboarding with invalid assistant_code (spaces or != 3 chars) returns 400
+    for (const invalidCode of ['f j', 'fj ', 'fj', 'fjrr']) {
+      const badCodeRes = await app.request('/api/auth/complete-onboarding', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: newCookie,
+        },
+        body: JSON.stringify({
+          full_name: 'Fajar Nugraha',
+          nickname: 'Fajar',
+          assistant_code: invalidCode,
+          prodi: 'S1 Teknik Telekomunikasi',
+          angkatan: '2024',
+          birth_date: '2005-03-10',
+          whatsapp_number: '081234567890',
+          instagram: '@fajarnug',
+          new_password: 'NewSecurePassword99!',
+          confirm_password: 'NewSecurePassword99!',
+        }),
+      });
+      expect(badCodeRes.status).toBe(400);
+    }
+
     // Attempting to complete onboarding with new_password == NIM returns 400
     const samePassRes = await app.request('/api/auth/complete-onboarding', {
       method: 'POST',
@@ -200,6 +224,7 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       body: JSON.stringify({
         full_name: 'Fajar Nugraha',
         nickname: 'Fajar',
+        assistant_code: 'fjr',
         prodi: 'S1 Teknik Telekomunikasi',
         angkatan: '2024',
         birth_date: '2005-03-10',
@@ -211,7 +236,7 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
     });
     expect(samePassRes.status).toBe(400);
 
-    // Completing onboarding with new_password !== NIM succeeds
+    // Completing onboarding with lowercase assistant_code converts to uppercase & succeeds
     const completeRes = await app.request('/api/auth/complete-onboarding', {
       method: 'POST',
       headers: {
@@ -221,6 +246,7 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       body: JSON.stringify({
         full_name: 'Fajar Nugraha',
         nickname: 'Fajar',
+        assistant_code: 'fjr',
         prodi: 'S1 Teknik Telekomunikasi',
         angkatan: '2024',
         birth_date: '2005-03-10',
@@ -231,12 +257,44 @@ describe('M1 — Auth Opsi 2, Master Asisten, Master Jabatan & Settings RBAC E2E
       }),
     });
     expect(completeRes.status).toBe(200);
+    const completeJson = (await completeRes.json()) as {
+      user: { assistant_code: string | null };
+    };
+    expect(completeJson.user.assistant_code).toBe('FJR');
 
-    // Now /api/assistants is unlocked (Kepala Divisi has VIEW_ONLY on master.asisten)
-    const unlockedRes = await app.request('/api/assistants', {
+    // View-only on profile: PATCH /api/profile/biodata ignores assistant_code changes
+    const tamperProfileRes = await app.request('/api/profile/biodata', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: newCookie,
+      },
+      body: JSON.stringify({
+        full_name: 'Fajar Nugraha',
+        nickname: 'Fajar',
+        assistant_code: 'XYZ',
+        birth_date: '2005-03-10',
+        prodi: 'S1 Teknik Telekomunikasi',
+        angkatan: '2024',
+        whatsapp_number: '081234567890',
+        instagram: '@fajarnug',
+      }),
+    });
+    expect(tamperProfileRes.status).toBe(200);
+    const tamperJson = (await tamperProfileRes.json()) as {
+      user: { assistant_code: string | null };
+    };
+    expect(tamperJson.user.assistant_code).toBe('FJR');
+
+    // Now /api/assistants is unlocked & searchable by assistant_code
+    const unlockedRes = await app.request('/api/assistants?search=fjr', {
       headers: { Cookie: newCookie },
     });
     expect(unlockedRes.status).toBe(200);
+    const unlockedJson = (await unlockedRes.json()) as {
+      assistants: Array<{ nim: string; assistant_code: string | null }>;
+    };
+    expect(unlockedJson.assistants.some((a) => a.nim === '1101240099' && a.assistant_code === 'FJR')).toBe(true);
   });
 
   it('Scenario 3: Forgot password (15A) -> listed in /reset-password -> ACC resets password to NIM and triggers onboarding; Reject requires note', async () => {

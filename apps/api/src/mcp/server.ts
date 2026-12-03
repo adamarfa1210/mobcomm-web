@@ -34,6 +34,7 @@ export function createMcpServerForActor(
           nim: actor.assistant.nim,
           full_name: actor.assistant.full_name,
           nickname: actor.assistant.nickname,
+          assistant_code: actor.assistant.assistant_code,
           status: actor.assistant.status,
           division_id: actor.assistant.division_id,
           jabatan: {

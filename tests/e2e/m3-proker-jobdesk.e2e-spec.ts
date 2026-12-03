@@ -789,6 +789,7 @@ describe('M3 — Proker & Jobdesk Management (Jira-Style) E2E (Real PostgreSQL)'
         body: JSON.stringify({
           full_name: `Asisten ${nim}`,
           nickname: `Nick${nim.slice(-2)}`,
+          assistant_code: `A${nim.slice(-2)}`,
           prodi: 'S1 Teknik Telekomunikasi',
           angkatan: '2025',
           birth_date: '2005-05-05',

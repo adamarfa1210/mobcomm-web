@@ -40,6 +40,7 @@ export default function LengkapiAkunPage() {
   const [activeTab, setActiveTab] = useState<string>('data-diri');
   const [fullName, setFullName] = useState('');
   const [nickname, setNickname] = useState('');
+  const [assistantCode, setAssistantCode] = useState('');
   const [prodi, setProdi] = useState<string>(PRODI_OPTIONS[0]);
   const [angkatan, setAngkatan] = useState<string>('2023');
   const [birthDate, setBirthDate] = useState('');
@@ -54,6 +55,7 @@ export default function LengkapiAkunPage() {
     if (user) {
       if (user.full_name) setFullName(user.full_name);
       if (user.nickname) setNickname(user.nickname);
+      if (user.assistant_code) setAssistantCode(user.assistant_code.toUpperCase());
       if (user.prodi) setProdi(user.prodi);
       if (user.angkatan) setAngkatan(user.angkatan);
       if (user.birth_date) setBirthDate(user.birth_date);
@@ -78,6 +80,10 @@ export default function LengkapiAkunPage() {
       setErrorMessage('Mohon lengkapi seluruh kolom Data diri');
       return;
     }
+    if (/\s/.test(assistantCode) || assistantCode.length !== 3) {
+      setErrorMessage('Kode asisten wajib tepat 3 karakter tanpa spasi');
+      return;
+    }
     setActiveTab('kontak');
   }
 
@@ -94,6 +100,24 @@ export default function LengkapiAkunPage() {
   async function handleSubmitOnboarding(e: FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (
+      !fullName.trim() ||
+      !nickname.trim() ||
+      !prodi.trim() ||
+      !angkatan.trim() ||
+      !birthDate.trim() ||
+      !whatsappNumber.trim() ||
+      !instagram.trim()
+    ) {
+      setErrorMessage('Mohon lengkapi seluruh kolom Data diri dan Kontak');
+      return;
+    }
+
+    if (/\s/.test(assistantCode) || assistantCode.length !== 3) {
+      setErrorMessage('Kode asisten wajib tepat 3 karakter tanpa spasi');
+      return;
+    }
 
     if (newPassword !== confirmPassword) {
       setErrorMessage('Konfirmasi password tidak cocok');
@@ -114,6 +138,7 @@ export default function LengkapiAkunPage() {
         body: JSON.stringify({
           full_name: fullName.trim(),
           nickname: nickname.trim(),
+          assistant_code: assistantCode.toUpperCase(),
           prodi: prodi.trim(),
           angkatan: angkatan.trim(),
           birth_date: birthDate.trim(),
@@ -277,6 +302,33 @@ export default function LengkapiAkunPage() {
                     placeholder="Masukkan nama panggilan"
                     className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#2563EB] focus:outline-none"
                   />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="onb-assistant-code"
+                    className="text-[13px] font-medium text-[#111827]"
+                  >
+                    Kode Asisten *
+                  </label>
+                  <input
+                    id="onb-assistant-code"
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={3}
+                    value={assistantCode}
+                    onChange={(e) =>
+                      setAssistantCode(
+                        e.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 3)
+                      )
+                    }
+                    placeholder="3 karakter tanpa spasi (misal: ADM)"
+                    className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] font-medium tracking-wider text-[#111827] uppercase focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <span className="text-[11px] text-[#6B7280]">
+                    Wajib 3 karakter tanpa spasi, otomatis disimpan dalam huruf kapital.
+                  </span>
                 </div>
 
                 <div className="flex flex-col gap-1.5">

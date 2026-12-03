@@ -237,6 +237,7 @@ export function registerMcpReadTools(
           nim: assistant.nim,
           full_name: assistant.full_name,
           nickname: assistant.nickname,
+          assistant_code: assistant.assistant_code,
           prodi: assistant.prodi,
           angkatan: assistant.angkatan,
           whatsapp_number: assistant.whatsapp_number,
@@ -279,6 +280,7 @@ export function registerMcpReadTools(
             const hay = [
               item.nim,
               item.full_name ?? '',
+              item.assistant_code ?? '',
               item.prodi ?? '',
               item.jabatan.name,
               item.division?.name ?? '',
@@ -836,6 +838,7 @@ export function registerMcpReadTools(
           nim: assistant.nim,
           full_name: assistant.full_name,
           nickname: assistant.nickname,
+          assistant_code: assistant.assistant_code,
           profile_completed: assistant.profile_completed,
           jabatan: {
             id: jabatan.id,
@@ -855,6 +858,7 @@ export function registerMcpReadTools(
             item.nim,
             item.full_name ?? '',
             item.nickname ?? '',
+            item.assistant_code ?? '',
             item.jabatan.name,
             item.division?.name ?? '',
           ]

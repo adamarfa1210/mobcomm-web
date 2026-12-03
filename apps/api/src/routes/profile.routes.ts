@@ -36,6 +36,7 @@ export function createProfileRoutes(
           nim: auth.assistant.nim,
           full_name: auth.assistant.full_name,
           nickname: auth.assistant.nickname,
+          assistant_code: auth.assistant.assistant_code,
           birth_date: auth.assistant.birth_date,
           avatar_url: auth.assistant.avatar_url,
           prodi: auth.assistant.prodi,
