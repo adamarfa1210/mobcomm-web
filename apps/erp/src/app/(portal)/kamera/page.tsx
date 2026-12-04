@@ -69,6 +69,30 @@ function requestCurrentCoords(): Promise<{
   });
 }
 
+interface QrScannerLike {
+  stop: () => Promise<void>;
+  clear: () => void;
+  getState?: () => number;
+}
+
+async function safeStopQrScanner(scanner: QrScannerLike | null): Promise<void> {
+  if (!scanner) return;
+  try {
+    // html5-qrcode throws synchronously when stop() is called outside SCANNING/PAUSED (states 2 or 3)
+    const state = scanner.getState?.();
+    if (state === undefined || state === 2 || state === 3) {
+      await scanner.stop();
+    }
+  } catch {
+    // ignore synchronous/async stop errors when already stopped or unmounted
+  }
+  try {
+    scanner.clear();
+  } catch {
+    // ignore DOM cleanup errors if React already unmounted #mobcomm-qr-reader
+  }
+}
+
 export default function KameraPage() {
   const { permissions, loading: authLoading } = useAuth();
   const canScan = permissions['absensi.scan'] === 'ALLOWED';
@@ -154,10 +178,7 @@ export default function KameraPage() {
     qrHandledRef.current = false;
     setCameraError('');
     let active = true;
-    let qrInstance: {
-      stop: () => Promise<void>;
-      clear: () => void;
-    } | null = null;
+    let qrInstance: QrScannerLike | null = null;
 
     async function startQrScanner() {
       try {
@@ -165,22 +186,16 @@ export default function KameraPage() {
         if (!active) return;
 
         const scanner = new Html5Qrcode('mobcomm-qr-reader');
-        qrInstance = scanner;
 
         const onDecoded = (decodedText: string) => {
           if (qrHandledRef.current || !active) return;
           qrHandledRef.current = true;
-          void scanner
-            .stop()
-            .catch(() => {})
-            .finally(() => {
-              try {
-                scanner.clear();
-              } catch {
-                // ignore clear errors
-              }
+          qrInstance = null;
+          void safeStopQrScanner(scanner).then(() => {
+            if (active) {
               void handleVerifyToken(decodedText);
-            });
+            }
+          });
         };
 
         const scanConfig = { fps: 10, qrbox: { width: 230, height: 230 } };
@@ -192,6 +207,7 @@ export default function KameraPage() {
             () => {}
           );
         } catch {
+          if (!active) return;
           const cameras = await Html5Qrcode.getCameras();
           if (!active) return;
           const fallbackCam = cameras[0]?.id;
@@ -200,6 +216,12 @@ export default function KameraPage() {
           }
           await scanner.start(fallbackCam, scanConfig, onDecoded, () => {});
         }
+
+        if (!active) {
+          await safeStopQrScanner(scanner);
+          return;
+        }
+        qrInstance = scanner;
       } catch (err) {
         if (!active) return;
         setCameraError(
@@ -214,20 +236,9 @@ export default function KameraPage() {
 
     return () => {
       active = false;
-      if (qrInstance) {
-        const current = qrInstance;
-        qrInstance = null;
-        void current
-          .stop()
-          .catch(() => {})
-          .finally(() => {
-            try {
-              current.clear();
-            } catch {
-              // ignore clear errors
-            }
-          });
-      }
+      const current = qrInstance;
+      qrInstance = null;
+      void safeStopQrScanner(current);
     };
   }, [authLoading, canScan, stage, handleVerifyToken]);
 
