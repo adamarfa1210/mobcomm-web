@@ -1,6 +1,6 @@
 # Roadmap — ERP Mobcomm
 
-**Updated:** 2026-12-03
+**Updated:** 2026-12-04
 
 ## UI/UX Wireframe & Feature Status (Pre-M0 Selesai)
 Prototyping UI/UX di [docs/screens/erp-mobcomm-wireframe.figcraft](./screens/erp-mobcomm-wireframe.figcraft) (page `desain frotnend`, standar `UI Kit V2 — NeoDB Cansaas`) **telah selesai** dengan **14 kolom** (`01`–`13` fitur ERP + `14` halaman *Fallback / Under Development*). Detail isi konten `02 · Dashboard Utama` dan `10 · Profile CMS` akan dikonfirmasi/difinalisasi kembali saat memasuki implementasi `M5` dan `M4d`.
@@ -45,6 +45,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M13` | Mekanisme Pengajuan Uang Kas Fixed/Kelipatan, Auto-Checklist ACC & Settings Nominal Iuran | [m13-dues-request-auto-check-settings.md](./plan/m13-dues-request-auto-check-settings.md) | `done` | `yes` |
 | `M14` | Manajemen Kategori Agenda Kalender Lab di Settings, Warna Per Kategori & RBAC `kalender.kategori` | [m14-calendar-categories-settings-rbac.md](./plan/m14-calendar-categories-settings-rbac.md) | `done` | `yes` |
 | `M15` | Modal Password Sementara Satu Kali, Perbaikan Status Tabel & Generate Ulang (`/reset-password`) | [m15-reset-password-temp-modal-regenerate.md](./plan/m15-reset-password-temp-modal-regenerate.md) | `done` | `yes` |
+| `M16` | Pemisahan Alur Ganti Password Sementara Pasca-Reset (`must_change_password`) vs Onboarding Akun Baru | [m16-password-reset-flow-separation.md](./plan/m16-password-reset-flow-separation.md) | `done` | `yes` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

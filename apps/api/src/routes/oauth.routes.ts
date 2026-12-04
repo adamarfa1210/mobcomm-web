@@ -539,7 +539,11 @@ export function createOAuthRoutes(
         );
       }
 
-      if (match.assistant.status !== 'Aktif' || !match.assistant.profile_completed) {
+      if (
+        match.assistant.status !== 'Aktif' ||
+        !match.assistant.profile_completed ||
+        match.assistant.must_change_password
+      ) {
         return c.html(
           renderOAuthPage({
             title: 'Akun Belum Siap',
@@ -703,7 +707,8 @@ export function createOAuthRoutes(
       if (
         !assistantRow ||
         assistantRow.status !== 'Aktif' ||
-        !assistantRow.profile_completed
+        !assistantRow.profile_completed ||
+        assistantRow.must_change_password
       ) {
         return c.json(
           { error: 'invalid_grant', error_description: 'Akun asisten tidak aktif' },
@@ -802,7 +807,11 @@ export function createOAuthRoutes(
         );
       }
 
-      if (match.assistant.status !== 'Aktif' || !match.assistant.profile_completed) {
+      if (
+        match.assistant.status !== 'Aktif' ||
+        !match.assistant.profile_completed ||
+        match.assistant.must_change_password
+      ) {
         return c.json(
           { error: 'invalid_grant', error_description: 'Akun asisten tidak aktif' },
           403

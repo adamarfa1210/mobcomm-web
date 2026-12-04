@@ -199,6 +199,19 @@ export const CompleteOnboardingInputSchema = z
   });
 export type CompleteOnboardingInput = z.infer<typeof CompleteOnboardingInputSchema>;
 
+export const CompletePasswordResetInputSchema = z
+  .object({
+    new_password: z.string().min(6, 'Password baru minimal 6 karakter'),
+    confirm_password: z.string().min(6, 'Konfirmasi password wajib diisi'),
+  })
+  .refine((data) => data.new_password === data.confirm_password, {
+    message: 'Konfirmasi password tidak cocok',
+    path: ['confirm_password'],
+  });
+export type CompletePasswordResetInput = z.infer<
+  typeof CompletePasswordResetInputSchema
+>;
+
 // Master Jabatan, Master Divisi & RBAC DTOs
 export const CreateJabatanInputSchema = z.object({
   name: z.string().trim().min(2, 'Nama jabatan wajib diisi'),

@@ -235,6 +235,7 @@ export async function applySchemaMigrations(
       instagram TEXT,
       status TEXT NOT NULL DEFAULT 'Aktif',
       profile_completed BOOLEAN NOT NULL DEFAULT FALSE,
+      must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -248,6 +249,11 @@ export async function applySchemaMigrations(
   await dbInstance.execute(sql`
     ALTER TABLE assistants
     ADD COLUMN IF NOT EXISTS assistant_code TEXT;
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE assistants
+    ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 
   await dbInstance.execute(sql`
@@ -271,6 +277,27 @@ export async function applySchemaMigrations(
       reviewed_by UUID REFERENCES assistants(id) ON DELETE SET NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  await dbInstance.execute(sql`
+    UPDATE assistants a
+    SET
+      must_change_password = TRUE,
+      profile_completed = TRUE
+    WHERE a.profile_completed = FALSE
+      AND a.must_change_password = FALSE
+      AND a.nickname IS NOT NULL
+      AND a.prodi IS NOT NULL
+      AND a.angkatan IS NOT NULL
+      AND a.birth_date IS NOT NULL
+      AND a.whatsapp_number IS NOT NULL
+      AND a.instagram IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM password_reset_requests r
+        WHERE r.assistant_id = a.id
+          AND r.status = 'APPROVED'
+      );
   `);
 
   await dbInstance.execute(sql`

@@ -32,6 +32,7 @@ export interface AuthUser {
   instagram: string | null;
   status: string;
   profile_completed: boolean;
+  must_change_password?: boolean;
   jabatan: {
     id: string;
     name: string;
@@ -43,6 +44,7 @@ export interface AuthBootstrapData {
   permissions: Record<string, string>;
   hidden_menus: string[];
   onboarding_required: boolean;
+  password_change_only?: boolean;
   pending_reset_count?: number;
 }
 
@@ -53,6 +55,7 @@ export interface AuthContextValue {
   permissions: Record<string, string>;
   hiddenMenus: string[];
   onboardingRequired: boolean;
+  passwordChangeOnly: boolean;
   pendingResetCount: number;
   loading: boolean;
   realtimeStatus: RealtimeStatus;
@@ -66,6 +69,7 @@ const AuthContext = createContext<AuthContextValue>({
   permissions: {},
   hiddenMenus: [],
   onboardingRequired: false,
+  passwordChangeOnly: false,
   pendingResetCount: 0,
   loading: true,
   realtimeStatus: 'idle',
@@ -93,6 +97,13 @@ export function AuthProvider({
   const [onboardingRequired, setOnboardingRequired] = useState(
     Boolean(initialAuth?.onboarding_required)
   );
+  const [passwordChangeOnly, setPasswordChangeOnly] = useState(
+    Boolean(
+      initialAuth?.password_change_only ??
+        (initialAuth?.user?.profile_completed &&
+          initialAuth?.user?.must_change_password)
+    )
+  );
   const [pendingResetCount, setPendingResetCount] = useState(
     initialAuth?.pending_reset_count ?? 0
   );
@@ -108,6 +119,12 @@ export function AuthProvider({
     setPermissions(payload.permissions ?? {});
     setHiddenMenus(payload.hidden_menus ?? []);
     setOnboardingRequired(Boolean(payload.onboarding_required));
+    setPasswordChangeOnly(
+      Boolean(
+        payload.password_change_only ??
+          (payload.user?.profile_completed && payload.user?.must_change_password)
+      )
+    );
     if (typeof payload.pending_reset_count === 'number') {
       setPendingResetCount(payload.pending_reset_count);
     }
@@ -131,6 +148,7 @@ export function AuthProvider({
             setPermissions({});
             setHiddenMenus([]);
             setOnboardingRequired(false);
+            setPasswordChangeOnly(false);
             setPendingResetCount(0);
             setRealtimeStatus('idle');
             if (res.status === 401 && pathname !== '/login') {
@@ -192,6 +210,7 @@ export function AuthProvider({
     setPermissions({});
     setHiddenMenus([]);
     setOnboardingRequired(false);
+    setPasswordChangeOnly(false);
     setPendingResetCount(0);
     setRealtimeStatus('idle');
     router.push('/login');
@@ -204,6 +223,7 @@ export function AuthProvider({
         permissions,
         hiddenMenus,
         onboardingRequired,
+        passwordChangeOnly,
         pendingResetCount,
         loading,
         realtimeStatus,

@@ -104,6 +104,7 @@ export const assistants = pgTable('assistants', {
   instagram: text('instagram'),
   status: text('status').default('Aktif').notNull(),
   profile_completed: boolean('profile_completed').default(false).notNull(),
+  must_change_password: boolean('must_change_password').default(false).notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

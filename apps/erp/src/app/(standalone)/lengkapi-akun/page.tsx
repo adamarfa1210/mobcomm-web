@@ -1,6 +1,6 @@
 'use client';
 
-import { UserCheck } from 'lucide-react';
+import { KeyRound, UserCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -35,7 +35,10 @@ const ANGKATAN_OPTIONS = [
 
 export default function LengkapiAkunPage() {
   const router = useRouter();
-  const { user, refreshAuth, logout } = useAuth();
+  const { user, passwordChangeOnly, refreshAuth, logout } = useAuth();
+  const isPasswordResetOnly =
+    passwordChangeOnly ||
+    Boolean(user?.profile_completed && user?.must_change_password);
 
   const [activeTab, setActiveTab] = useState<string>('data-diri');
   const [fullName, setFullName] = useState('');
@@ -97,6 +100,52 @@ export default function LengkapiAkunPage() {
     setActiveTab('password');
   }
 
+  async function handleSubmitPasswordReset(e: FormEvent) {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    if (newPassword.length < 6) {
+      setErrorMessage('Password baru minimal 6 karakter');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setErrorMessage('Konfirmasi password tidak cocok');
+      return;
+    }
+
+    if (newPassword === displayNim) {
+      setErrorMessage('Password baru tidak boleh sama dengan NIM');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/complete-password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          new_password: newPassword,
+          confirm_password: confirmPassword,
+        }),
+      });
+
+      const data = (await res.json()) as { message?: string };
+      if (!res.ok) {
+        setErrorMessage(data.message ?? 'Gagal memperbarui password akun');
+        return;
+      }
+
+      await refreshAuth();
+      router.push('/');
+    } catch {
+      setErrorMessage('Gagal menghubungi server');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleSubmitOnboarding(e: FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
@@ -106,16 +155,22 @@ export default function LengkapiAkunPage() {
       !nickname.trim() ||
       !prodi.trim() ||
       !angkatan.trim() ||
-      !birthDate.trim() ||
-      !whatsappNumber.trim() ||
-      !instagram.trim()
+      !birthDate.trim()
     ) {
-      setErrorMessage('Mohon lengkapi seluruh kolom Data diri dan Kontak');
+      setActiveTab('data-diri');
+      setErrorMessage('Mohon lengkapi seluruh kolom Data diri');
       return;
     }
 
     if (/\s/.test(assistantCode) || assistantCode.length !== 3) {
+      setActiveTab('data-diri');
       setErrorMessage('Kode asisten wajib tepat 3 karakter tanpa spasi');
+      return;
+    }
+
+    if (!whatsappNumber.trim() || !instagram.trim()) {
+      setActiveTab('kontak');
+      setErrorMessage('Mohon lengkapi Nomor WA aktif dan Instagram aktif');
       return;
     }
 
@@ -212,26 +267,35 @@ export default function LengkapiAkunPage() {
           <div className="relative mx-auto w-full max-w-[560px] px-5 py-8 sm:px-6 sm:py-10">
             <div className="flex items-center gap-3.5">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#BFDBFE]/80 bg-[#DBEAFE]/70 text-[#2563EB]">
-                <UserCheck className="h-5 w-5" strokeWidth={1.75} />
+                {isPasswordResetOnly ? (
+                  <KeyRound className="h-5 w-5" strokeWidth={1.75} />
+                ) : (
+                  <UserCheck className="h-5 w-5" strokeWidth={1.75} />
+                )}
               </div>
               <div>
                 <h1 className="text-[20px] font-bold tracking-tight text-[#111827]">
-                  Lengkapi Akun
+                  {isPasswordResetOnly
+                    ? 'Perbarui Password Akun'
+                    : 'Lengkapi Akun'}
                 </h1>
                 <p className="text-[13px] text-[#6B7280]">
-                  Lengkapi data diri, kontak aktif, dan perbarui password akun
-                  Anda.
+                  {isPasswordResetOnly
+                    ? 'Anda masuk menggunakan password sementara hasil reset password. Buat password baru untuk melanjutkan ke portal.'
+                    : 'Lengkapi data diri, kontak aktif, dan perbarui password akun Anda.'}
                 </p>
               </div>
             </div>
 
-            <div className="mt-6">
-              <UnderlineTabs
-                tabs={ONBOARDING_TABS}
-                activeTab={activeTab}
-                onTabChange={setActiveTab}
-              />
-            </div>
+            {!isPasswordResetOnly ? (
+              <div className="mt-6">
+                <UnderlineTabs
+                  tabs={ONBOARDING_TABS}
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                />
+              </div>
+            ) : null}
 
             {errorMessage ? (
               <div className="mt-4 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-[13px] font-medium text-[#DC2626]">
@@ -239,7 +303,62 @@ export default function LengkapiAkunPage() {
               </div>
             ) : null}
 
-            {activeTab === 'data-diri' ? (
+            {isPasswordResetOnly ? (
+              <form
+                onSubmit={handleSubmitPasswordReset}
+                className="mt-6 flex flex-col gap-4"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="reset-newpass"
+                    className="text-[13px] font-medium text-[#111827]"
+                  >
+                    Password baru *
+                  </label>
+                  <input
+                    id="reset-newpass"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter, tidak boleh sama dengan NIM"
+                    className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="reset-confirmpass"
+                    className="text-[13px] font-medium text-[#111827]"
+                  >
+                    Konfirmasi *
+                  </label>
+                  <input
+                    id="reset-confirmpass"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Ulangi password baru"
+                    className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div className="mt-2 flex justify-end border-t border-[#F3F4F6] pt-4">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex h-10 min-w-[160px] items-center justify-center rounded-[10px] bg-[#1E242B] px-6 text-[13px] font-semibold text-white hover:bg-[#111827] disabled:opacity-50"
+                  >
+                    {submitting ? 'Menyimpan...' : 'Simpan Password Baru'}
+                  </button>
+                </div>
+              </form>
+            ) : null}
+
+            {!isPasswordResetOnly && activeTab === 'data-diri' ? (
               <form
                 onSubmit={handleNextFromDataDiri}
                 className="mt-5 flex flex-col gap-4"
@@ -403,7 +522,7 @@ export default function LengkapiAkunPage() {
               </form>
             ) : null}
 
-            {activeTab === 'kontak' ? (
+            {!isPasswordResetOnly && activeTab === 'kontak' ? (
               <form
                 onSubmit={handleNextFromKontak}
                 className="mt-5 flex flex-col gap-4"
@@ -455,7 +574,7 @@ export default function LengkapiAkunPage() {
               </form>
             ) : null}
 
-            {activeTab === 'password' ? (
+            {!isPasswordResetOnly && activeTab === 'password' ? (
               <form
                 onSubmit={handleSubmitOnboarding}
                 className="mt-5 flex flex-col gap-4"

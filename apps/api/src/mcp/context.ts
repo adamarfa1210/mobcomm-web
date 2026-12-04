@@ -89,13 +89,17 @@ export async function resolveMcpActor(
     };
   }
 
-  if (match.assistant.status !== 'Aktif' || !match.assistant.profile_completed) {
+  if (
+    match.assistant.status !== 'Aktif' ||
+    !match.assistant.profile_completed ||
+    match.assistant.must_change_password
+  ) {
     return {
       ok: false,
       status: 403,
       error: 'FORBIDDEN',
       message:
-        'Akun asisten tidak aktif atau belum menyelesaikan onboarding profil',
+        'Akun asisten tidak aktif, belum menyelesaikan onboarding profil, atau masih wajib mengganti password sementara',
     };
   }
 

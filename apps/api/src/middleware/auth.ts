@@ -23,6 +23,7 @@ export interface AuthenticatedContext {
   permissions: Record<string, string>;
   hiddenMenus: string[];
   onboardingRequired: boolean;
+  passwordChangeOnly: boolean;
 }
 
 export function hashSessionToken(rawToken: string): string {
@@ -99,7 +100,10 @@ export async function resolveAuthenticatedUser(
     jabatan: match.jabatan,
     permissions,
     hiddenMenus,
-    onboardingRequired: !match.assistant.profile_completed,
+    onboardingRequired:
+      !match.assistant.profile_completed || match.assistant.must_change_password,
+    passwordChangeOnly:
+      match.assistant.profile_completed && match.assistant.must_change_password,
   };
 }
 

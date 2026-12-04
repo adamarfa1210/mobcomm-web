@@ -1,6 +1,6 @@
 import { RejectPasswordResetInputSchema } from '@mobcomm/shared';
 import bcrypt from 'bcryptjs';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 import crypto from 'node:crypto';
 import type { AppDatabase } from '../db/index.js';
@@ -64,9 +64,11 @@ export function createResetPasswordRoutes(
           assistant.id
         );
         seenApprovedAssistantIds.add(assistant.id);
+        const pendingPasswordChange =
+          assistant.must_change_password || !assistant.profile_completed;
         canRegenerate =
           isLatestApprovedForAssistant &&
-          !assistant.profile_completed &&
+          pendingPasswordChange &&
           assistant.status === 'Aktif' &&
           (actorIsAdmin || !isProtectedAdminJabatan(jabatan));
       }
@@ -86,6 +88,7 @@ export function createResetPasswordRoutes(
         reviewed_by: request.reviewed_by,
         created_at: request.created_at,
         assistant_profile_completed: assistant.profile_completed,
+        assistant_must_change_password: assistant.must_change_password,
         assistant_status: assistant.status,
         can_regenerate: canRegenerate,
       };
@@ -179,7 +182,7 @@ export function createResetPasswordRoutes(
         .update(assistants)
         .set({
           password_hash: resetPasswordHash,
-          profile_completed: false,
+          must_change_password: true,
           updated_at: new Date(),
         })
         .where(eq(assistants.id, found.assistant.id));
@@ -289,7 +292,10 @@ export function createResetPasswordRoutes(
       );
     }
 
-    if (found.assistant.profile_completed) {
+    if (
+      found.assistant.profile_completed &&
+      !found.assistant.must_change_password
+    ) {
       return c.json(
         {
           error: 'ALREADY_COMPLETED',
@@ -308,12 +314,16 @@ export function createResetPasswordRoutes(
         .update(assistants)
         .set({
           password_hash: resetPasswordHash,
+          must_change_password: true,
           updated_at: new Date(),
         })
         .where(
           and(
             eq(assistants.id, found.assistant.id),
-            eq(assistants.profile_completed, false),
+            or(
+              eq(assistants.must_change_password, true),
+              eq(assistants.profile_completed, false)
+            ),
             eq(assistants.status, 'Aktif')
           )
         )

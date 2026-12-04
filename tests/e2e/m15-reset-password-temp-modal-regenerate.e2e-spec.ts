@@ -137,13 +137,15 @@ describe('M15 — Temporary Reset Password Modal, Table Status & Regenerate E2E 
         id: string;
         can_regenerate: boolean;
         assistant_profile_completed: boolean;
+        assistant_must_change_password: boolean;
         assistant_status: string;
       }>;
     };
     const rowBefore = listBeforeJson.requests.find((r) => r.id === reqId);
     expect(rowBefore).toBeDefined();
     expect(rowBefore?.can_regenerate).toBe(true);
-    expect(rowBefore?.assistant_profile_completed).toBe(false);
+    expect(rowBefore?.assistant_profile_completed).toBe(true);
+    expect(rowBefore?.assistant_must_change_password).toBe(true);
     expect(rowBefore?.assistant_status).toBe('Aktif');
 
     const regenRes = await app.request(
@@ -192,25 +194,19 @@ describe('M15 — Temporary Reset Password Modal, Table Status & Regenerate E2E 
     expect(loginTemp2Res.status).toBe(200);
     const loginTemp2Json = (await loginTemp2Res.json()) as {
       onboarding_required: boolean;
+      password_change_only: boolean;
     };
     expect(loginTemp2Json.onboarding_required).toBe(true);
+    expect(loginTemp2Json.password_change_only).toBe(true);
     const userCookie = extractCookie(loginTemp2Res.headers.get('set-cookie'));
 
-    const completeRes = await app.request('/api/auth/complete-onboarding', {
+    const completeRes = await app.request('/api/auth/complete-password-reset', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Cookie: userCookie,
       },
       body: JSON.stringify({
-        full_name: 'Nabila Safitri',
-        nickname: 'Nabila',
-        assistant_code: 'NBL',
-        prodi: 'S1 Teknik Telekomunikasi',
-        angkatan: '2023',
-        birth_date: '2004-04-12',
-        whatsapp_number: '081234567891',
-        instagram: '@nabilasaf',
         new_password: 'FinalStrongPassword1!',
         confirm_password: 'FinalStrongPassword1!',
       }),
@@ -226,10 +222,12 @@ describe('M15 — Temporary Reset Password Modal, Table Status & Regenerate E2E 
         id: string;
         can_regenerate: boolean;
         assistant_profile_completed: boolean;
+        assistant_must_change_password: boolean;
       }>;
     };
     const rowAfter = listAfterJson.requests.find((r) => r.id === reqId);
     expect(rowAfter?.assistant_profile_completed).toBe(true);
+    expect(rowAfter?.assistant_must_change_password).toBe(false);
     expect(rowAfter?.can_regenerate).toBe(false);
 
     const regenLockedRes = await app.request(

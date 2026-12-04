@@ -56,7 +56,8 @@ export function resolveTopicsForPath(path: string): RealtimeTopic[] {
   }
   if (
     path.startsWith('/api/auth/forgot-password') ||
-    path.startsWith('/api/auth/complete-onboarding')
+    path.startsWith('/api/auth/complete-onboarding') ||
+    path.startsWith('/api/auth/complete-password-reset')
   ) {
     return ['reset-password', 'auth', 'assistants', 'dashboard'];
   }

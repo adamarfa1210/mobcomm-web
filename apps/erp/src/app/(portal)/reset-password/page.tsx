@@ -25,6 +25,7 @@ interface ResetPasswordItem {
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   created_at: string;
   assistant_profile_completed: boolean;
+  assistant_must_change_password?: boolean;
   assistant_status: string;
   can_regenerate: boolean;
 }
@@ -476,7 +477,8 @@ export default function ResetPasswordPage() {
                           </div>
                         ) : (
                           <span className="text-[12px] text-[#6B7280]">
-                            {item.assistant_profile_completed
+                            {item.assistant_profile_completed &&
+                            !item.assistant_must_change_password
                               ? 'Di-ACC (Password Diganti)'
                               : item.assistant_status !== 'Aktif'
                                 ? 'Di-ACC (Akun Non-Aktif)'

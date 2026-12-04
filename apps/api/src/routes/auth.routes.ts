@@ -1,5 +1,6 @@
 import {
   CompleteOnboardingInputSchema,
+  CompletePasswordResetInputSchema,
   ForgotPasswordInputSchema,
   LoginInputSchema,
 } from '@mobcomm/shared';
@@ -144,12 +145,19 @@ export function createAuthRoutes(
       }
     }
 
+    const mustChangePassword = found.assistant.must_change_password;
+    const onboardingRequired = !profileCompleted || mustChangePassword;
+    const passwordChangeOnly = profileCompleted && mustChangePassword;
+
     await auditService.record({
       entity_type: 'auth',
       entity_id: found.assistant.id,
       action: 'LOGIN',
       performed_by: found.assistant.nim,
-      details: { onboarding_required: !profileCompleted },
+      details: {
+        onboarding_required: onboardingRequired,
+        password_change_only: passwordChangeOnly,
+      },
     });
 
     return c.json(
@@ -168,6 +176,7 @@ export function createAuthRoutes(
           instagram: found.assistant.instagram,
           status: found.assistant.status,
           profile_completed: profileCompleted,
+          must_change_password: mustChangePassword,
           jabatan: {
             id: found.jabatan.id,
             name: found.jabatan.name,
@@ -175,7 +184,8 @@ export function createAuthRoutes(
         },
         permissions,
         hidden_menus: hiddenMenus,
-        onboarding_required: !profileCompleted,
+        onboarding_required: onboardingRequired,
+        password_change_only: passwordChangeOnly,
       },
       200
     );
@@ -232,6 +242,7 @@ export function createAuthRoutes(
           instagram: auth.assistant.instagram,
           status: auth.assistant.status,
           profile_completed: auth.assistant.profile_completed,
+          must_change_password: auth.assistant.must_change_password,
           jabatan: {
             id: auth.jabatan.id,
             name: auth.jabatan.name,
@@ -240,6 +251,7 @@ export function createAuthRoutes(
         permissions: auth.permissions,
         hidden_menus: auth.hiddenMenus,
         onboarding_required: auth.onboardingRequired,
+        password_change_only: auth.passwordChangeOnly,
         pending_reset_count: pendingResetCount,
       },
       200
@@ -251,6 +263,17 @@ export function createAuthRoutes(
     requireAuth(db, { allowOnboarding: true }),
     async (c) => {
       const auth = c.get('auth');
+      if (auth.assistant.profile_completed) {
+        return c.json(
+          {
+            error: 'ONBOARDING_ALREADY_COMPLETED',
+            message:
+              'Profil akun sudah lengkap. Gunakan menu ganti password untuk memperbarui password Anda.',
+          },
+          409
+        );
+      }
+
       const body = await c.req.json().catch(() => null);
       const parsed = CompleteOnboardingInputSchema.safeParse(body);
 
@@ -289,6 +312,7 @@ export function createAuthRoutes(
           instagram: parsed.data.instagram,
           password_hash: newPasswordHash,
           profile_completed: true,
+          must_change_password: false,
           updated_at: new Date(),
         })
         .where(eq(assistants.id, auth.assistant.id))
@@ -327,12 +351,140 @@ export function createAuthRoutes(
               updated?.whatsapp_number ?? parsed.data.whatsapp_number,
             instagram: updated?.instagram ?? parsed.data.instagram,
             profile_completed: true,
+            must_change_password: false,
             jabatan: {
               id: auth.jabatan.id,
               name: auth.jabatan.name,
             },
           },
           onboarding_required: false,
+          password_change_only: false,
+        },
+        200
+      );
+    }
+  );
+
+  router.post(
+    '/complete-password-reset',
+    requireAuth(db, { allowOnboarding: true }),
+    async (c) => {
+      const auth = c.get('auth');
+      if (!auth.assistant.profile_completed) {
+        return c.json(
+          {
+            error: 'ONBOARDING_REQUIRED',
+            message:
+              'Akun belum menyelesaikan onboarding biodata awal. Lengkapi data diri terlebih dahulu.',
+          },
+          403
+        );
+      }
+
+      if (!auth.assistant.must_change_password) {
+        return c.json(
+          {
+            error: 'PASSWORD_RESET_NOT_REQUIRED',
+            message:
+              'Akun tidak sedang dalam status wajib ganti password sementara.',
+          },
+          409
+        );
+      }
+
+      const body = await c.req.json().catch(() => null);
+      const parsed = CompletePasswordResetInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ?? 'Input password baru tidak valid',
+          },
+          400
+        );
+      }
+
+      if (parsed.data.new_password === auth.assistant.nim) {
+        return c.json(
+          {
+            error: 'PASSWORD_SAME_AS_NIM',
+            message: 'Password baru tidak boleh sama dengan NIM',
+          },
+          400
+        );
+      }
+
+      const sameAsTemp = await bcrypt.compare(
+        parsed.data.new_password,
+        auth.assistant.password_hash
+      );
+      if (sameAsTemp) {
+        return c.json(
+          {
+            error: 'PASSWORD_SAME_AS_TEMPORARY',
+            message: 'Password baru tidak boleh sama dengan password sementara',
+          },
+          400
+        );
+      }
+
+      const newPasswordHash = await bcrypt.hash(parsed.data.new_password, 10);
+      const [updated] = await db
+        .update(assistants)
+        .set({
+          password_hash: newPasswordHash,
+          must_change_password: false,
+          updated_at: new Date(),
+        })
+        .where(eq(assistants.id, auth.assistant.id))
+        .returning();
+
+      await db
+        .update(sessions)
+        .set({ revoked_at: new Date() })
+        .where(
+          and(
+            eq(sessions.assistant_id, auth.assistant.id),
+            ne(sessions.id, auth.session.id),
+            isNull(sessions.revoked_at)
+          )
+        );
+
+      await auditService.record({
+        entity_type: 'assistant',
+        entity_id: auth.assistant.id,
+        action: 'COMPLETE_PASSWORD_RESET',
+        performed_by: auth.assistant.nim,
+      });
+
+      return c.json(
+        {
+          user: {
+            id: updated?.id ?? auth.assistant.id,
+            nim: auth.assistant.nim,
+            full_name: updated?.full_name ?? auth.assistant.full_name,
+            nickname: updated?.nickname ?? auth.assistant.nickname,
+            assistant_code:
+              updated?.assistant_code ?? auth.assistant.assistant_code,
+            birth_date: updated?.birth_date ?? auth.assistant.birth_date,
+            avatar_url: updated?.avatar_url ?? auth.assistant.avatar_url,
+            prodi: updated?.prodi ?? auth.assistant.prodi,
+            angkatan: updated?.angkatan ?? auth.assistant.angkatan,
+            whatsapp_number:
+              updated?.whatsapp_number ?? auth.assistant.whatsapp_number,
+            instagram: updated?.instagram ?? auth.assistant.instagram,
+            status: updated?.status ?? auth.assistant.status,
+            profile_completed: true,
+            must_change_password: false,
+            jabatan: {
+              id: auth.jabatan.id,
+              name: auth.jabatan.name,
+            },
+          },
+          onboarding_required: false,
+          password_change_only: false,
         },
         200
       );
