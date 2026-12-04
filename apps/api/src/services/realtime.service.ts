@@ -7,6 +7,8 @@ export type RealtimeTopic =
   | 'prokers'
   | 'finance'
   | 'calendar'
+  | 'attendance'
+  | 'draft'
   | 'news'
   | 'reset-password'
   | 'settings'
@@ -66,6 +68,12 @@ export function resolveTopicsForPath(path: string): RealtimeTopic[] {
   }
   if (path.startsWith('/api/calendar')) {
     return ['calendar', 'dashboard'];
+  }
+  if (path.startsWith('/api/attendance')) {
+    return ['attendance', 'draft', 'calendar', 'settings'];
+  }
+  if (path.startsWith('/api/drafts')) {
+    return ['draft', 'attendance'];
   }
   if (path.startsWith('/api/news')) {
     return ['news', 'dashboard'];

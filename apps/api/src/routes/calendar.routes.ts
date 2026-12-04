@@ -8,16 +8,31 @@ import {
   type CalendarCategoryColor,
   type CalendarCategoryDto,
 } from '@mobcomm/shared';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import crypto from 'node:crypto';
 import type { AppDatabase } from '../db/index.js';
-import { calendarCategories, calendarEvents } from '../db/schema.js';
+import {
+  attendanceLocations,
+  calendarCategories,
+  calendarEvents,
+  draftItems,
+  meetingAttendanceRecords,
+  meetingAttendanceSessions,
+} from '../db/schema.js';
+import { resolveQrExpiresAt } from '../lib/attendance-geo.js';
+import { isProtectedAdminJabatan } from '../lib/jabatan-security.js';
+import { getMeetingRolePermissionsMap } from '../lib/meeting-permissions.js';
 import {
   requireAuth,
   requireJabatanPermission,
   type AuthenticatedContext,
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
+import {
+  ParticipantResolutionError,
+  resolveMeetingParticipantIds,
+} from '../services/attendance-participants.service.js';
 import { AuditLogService } from '../services/audit.service.js';
 import { GoogleCalendarService } from '../services/calendar.service.js';
 
@@ -87,17 +102,61 @@ export function createCalendarRoutes(
     '/',
     requireJabatanPermission('kalender.lab', ['CRUD', 'VIEW_ONLY']),
     async (c) => {
-      const [{ config, events }, categories] = await Promise.all([
+      const auth = c.get('auth');
+      const [{ config, events }, categories, meetingPerms] = await Promise.all([
         calendarService.listEvents(),
         listOrderedCategories(db),
+        getMeetingRolePermissionsMap(db),
       ]);
+
+      const eventIds = events.map((ev) => ev.id);
+      const sessionRows =
+        eventIds.length > 0
+          ? await db
+              .select()
+              .from(meetingAttendanceSessions)
+              .where(inArray(meetingAttendanceSessions.calendar_event_id, eventIds))
+          : [];
+      const sessionByEventId = new Map(
+        sessionRows.map((row) => [row.calendar_event_id, row])
+      );
+      const creatorCanControlQr =
+        meetingPerms['PEMBUAT_RAPAT']?.['meeting.qr_control'] !== 'DENIED';
+      const isAdmin = isProtectedAdminJabatan(auth.jabatan);
+
+      const enrichedEvents = events.map((ev) => {
+        const session = sessionByEventId.get(ev.id);
+        if (!session) {
+          return {
+            ...ev,
+            created_by: ev.created_by ?? null,
+            attendance_qr: null,
+          };
+        }
+        const isCreator = session.created_by === auth.assistant.id;
+        return {
+          ...ev,
+          created_by: ev.created_by ?? session.created_by ?? null,
+          attendance_qr: {
+            session_id: session.id,
+            has_qr: true,
+            qr_is_open: session.qr_is_open,
+            qr_expires_at: session.qr_expires_at.toISOString(),
+            geofence_enabled: session.geofence_enabled,
+            location_name: session.location_name,
+            is_creator: isCreator,
+            can_manage_qr: isAdmin || (isCreator && creatorCanControlQr),
+          },
+        };
+      });
+
       return c.json(
         {
           calendar_config: {
             calendar_id: config.calendar_id,
             account_email: config.account_email,
           },
-          events,
+          events: enrichedEvents,
           categories,
         },
         200
@@ -392,7 +451,7 @@ export function createCalendarRoutes(
     }
   );
 
-  // 15U: Tambah Agenda Lab (Google Calendar API)
+  // 15U: Tambah Agenda Lab (Google Calendar API + Opsional Generate QR Absensi)
   router.post(
     '/',
     requireJabatanPermission('kalender.lab', ['CRUD']),
@@ -412,17 +471,233 @@ export function createCalendarRoutes(
         );
       }
 
-      const event = await calendarService.createEvent(parsed.data);
+      const qrCfg = parsed.data.qr_attendance;
+      let qrExpiresAt: Date | null = null;
+      let participantIds: string[] = [];
+      let scopeIds: string[] = [];
+      let locationSnapshot: {
+        location_id: string | null;
+        location_name: string | null;
+        target_lat: number | null;
+        target_lng: number | null;
+        radius_meters: number | null;
+      } = {
+        location_id: null,
+        location_name: null,
+        target_lat: null,
+        target_lng: null,
+        radius_meters: null,
+      };
+
+      if (qrCfg?.enabled) {
+        if (auth.permissions['kalender.qr'] !== 'ALLOWED') {
+          return c.json(
+            {
+              error: 'FORBIDDEN',
+              message: 'Jabatan Anda tidak diizinkan membuat QR absensi rapat',
+            },
+            403
+          );
+        }
+
+        qrExpiresAt = resolveQrExpiresAt(
+          parsed.data.start_date,
+          qrCfg.close_time,
+          qrCfg.qr_expires_at
+        );
+        if (!qrExpiresAt) {
+          return c.json(
+            {
+              error: 'VALIDATION_ERROR',
+              message:
+                'Jam & menit tutup QR wajib diisi dengan format valid (HH:MM atau ISO)',
+            },
+            400
+          );
+        }
+
+        if (qrCfg.geofence_enabled) {
+          if (!qrCfg.location_id) {
+            return c.json(
+              {
+                error: 'VALIDATION_ERROR',
+                message: 'Pilih lokasi geofencing atau nonaktifkan geofencing untuk rapat Online',
+              },
+              400
+            );
+          }
+          const [loc] = await db
+            .select()
+            .from(attendanceLocations)
+            .where(eq(attendanceLocations.id, qrCfg.location_id));
+          if (!loc) {
+            return c.json(
+              { error: 'NOT_FOUND', message: 'Lokasi geofencing tidak ditemukan' },
+              404
+            );
+          }
+          if (!loc.is_active) {
+            return c.json(
+              {
+                error: 'LOCATION_INACTIVE',
+                message: 'Lokasi geofencing yang dipilih sedang tidak aktif',
+              },
+              400
+            );
+          }
+          locationSnapshot = {
+            location_id: loc.id,
+            location_name: loc.name,
+            target_lat: loc.latitude,
+            target_lng: loc.longitude,
+            radius_meters: loc.radius_meters,
+          };
+        }
+
+        try {
+          const resolved = await resolveMeetingParticipantIds(db, qrCfg);
+          participantIds = resolved.assistantIds;
+          scopeIds = resolved.scopeIds;
+        } catch (err) {
+          if (err instanceof ParticipantResolutionError) {
+            return c.json({ error: err.code, message: err.message }, err.status);
+          }
+          throw err;
+        }
+      }
+
+      const event = await calendarService.createEvent(
+        parsed.data,
+        auth.assistant.id
+      );
+
+      if (!qrCfg?.enabled) {
+        await auditService.record({
+          entity_type: 'calendar_event',
+          entity_id: event.id,
+          action: 'CREATE_CALENDAR_EVENT',
+          performed_by: auth.assistant.nim,
+          details: { title: event.title, start_date: event.start_date },
+        });
+        return c.json(
+          {
+            event: {
+              ...event,
+              created_by: auth.assistant.id,
+              attendance_qr: null,
+            },
+          },
+          201
+        );
+      }
+
+      const qrToken = crypto.randomBytes(24).toString('base64url');
+      let createdSession: typeof meetingAttendanceSessions.$inferSelect;
+      let createdDraft: typeof draftItems.$inferSelect;
+
+      try {
+        const result = await db.transaction(async (tx) => {
+          const [session] = await tx
+            .insert(meetingAttendanceSessions)
+            .values({
+              calendar_event_id: event.id,
+              created_by: auth.assistant.id,
+              qr_token: qrToken,
+              qr_is_open: true,
+              qr_expires_at: qrExpiresAt!,
+              geofence_enabled: qrCfg.geofence_enabled,
+              location_id: locationSnapshot.location_id,
+              location_name: locationSnapshot.location_name,
+              target_lat: locationSnapshot.target_lat,
+              target_lng: locationSnapshot.target_lng,
+              radius_meters: locationSnapshot.radius_meters,
+              participant_mode: qrCfg.participant_mode,
+              participant_scope_ids: scopeIds,
+            })
+            .returning();
+
+          if (participantIds.length > 0) {
+            await tx.insert(meetingAttendanceRecords).values(
+              participantIds.map((assistantId) => ({
+                session_id: session!.id,
+                assistant_id: assistantId,
+                participation_tag: 'WAJIB',
+                status: 'TIDAK_HADIR',
+              }))
+            );
+          }
+
+          const [draft] = await tx
+            .insert(draftItems)
+            .values({
+              draft_type: 'MEETING_ATTENDANCE',
+              title: event.title,
+              reference_id: session!.id,
+              owner_assistant_id: auth.assistant.id,
+              status: 'ACTIVE',
+              metadata_json: {
+                calendar_event_id: event.id,
+                start_date: event.start_date,
+                end_date: event.end_date,
+                geofence_enabled: qrCfg.geofence_enabled,
+                location_name: locationSnapshot.location_name,
+              },
+            })
+            .returning();
+
+          return { session: session!, draft: draft! };
+        });
+        createdSession = result.session;
+        createdDraft = result.draft;
+      } catch (err) {
+        await calendarService.deleteEvent(event.id).catch(() => {});
+        throw err;
+      }
 
       await auditService.record({
         entity_type: 'calendar_event',
         entity_id: event.id,
-        action: 'CREATE_CALENDAR_EVENT',
+        action: 'CREATE_CALENDAR_EVENT_WITH_QR',
         performed_by: auth.assistant.nim,
-        details: { title: event.title, start_date: event.start_date },
+        details: {
+          title: event.title,
+          start_date: event.start_date,
+          session_id: createdSession.id,
+          participant_mode: qrCfg.participant_mode,
+          participant_count: participantIds.length,
+          geofence_enabled: qrCfg.geofence_enabled,
+        },
       });
 
-      return c.json({ event }, 201);
+      return c.json(
+        {
+          event: {
+            ...event,
+            created_by: auth.assistant.id,
+            attendance_qr: {
+              session_id: createdSession.id,
+              has_qr: true,
+              qr_is_open: createdSession.qr_is_open,
+              qr_expires_at: createdSession.qr_expires_at.toISOString(),
+              geofence_enabled: createdSession.geofence_enabled,
+              location_name: createdSession.location_name,
+              is_creator: true,
+              can_manage_qr: true,
+            },
+          },
+          attendance_session: {
+            id: createdSession.id,
+            qr_token: createdSession.qr_token,
+            qr_is_open: createdSession.qr_is_open,
+            qr_expires_at: createdSession.qr_expires_at.toISOString(),
+            geofence_enabled: createdSession.geofence_enabled,
+            location_name: createdSession.location_name,
+            participant_count: participantIds.length,
+          },
+          draft_id: createdDraft.id,
+        },
+        201
+      );
     }
   );
 
@@ -447,12 +722,54 @@ export function createCalendarRoutes(
         );
       }
 
+      const [linkedSession] = await db
+        .select()
+        .from(meetingAttendanceSessions)
+        .where(eq(meetingAttendanceSessions.calendar_event_id, eventId));
+
+      if (
+        linkedSession &&
+        linkedSession.created_by !== auth.assistant.id &&
+        !isProtectedAdminJabatan(auth.jabatan)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Hanya pembuat rapat atau Admin yang dapat mengubah agenda ber-QR',
+          },
+          403
+        );
+      }
+
       const updated = await calendarService.updateEvent(eventId, parsed.data);
       if (!updated) {
         return c.json(
           { error: 'NOT_FOUND', message: 'Agenda tidak ditemukan' },
           404
         );
+      }
+
+      if (linkedSession) {
+        await db
+          .update(draftItems)
+          .set({
+            title: updated.title,
+            metadata_json: {
+              calendar_event_id: updated.id,
+              start_date: updated.start_date,
+              end_date: updated.end_date,
+              geofence_enabled: linkedSession.geofence_enabled,
+              location_name: linkedSession.location_name,
+            },
+            updated_at: new Date(),
+          })
+          .where(
+            and(
+              eq(draftItems.draft_type, 'MEETING_ATTENDANCE'),
+              eq(draftItems.reference_id, linkedSession.id)
+            )
+          );
       }
 
       await auditService.record({
@@ -475,12 +792,43 @@ export function createCalendarRoutes(
       const auth = c.get('auth');
       const eventId = c.req.param('eventId');
 
+      const [linkedSession] = await db
+        .select()
+        .from(meetingAttendanceSessions)
+        .where(eq(meetingAttendanceSessions.calendar_event_id, eventId));
+
+      if (
+        linkedSession &&
+        linkedSession.created_by !== auth.assistant.id &&
+        !isProtectedAdminJabatan(auth.jabatan)
+      ) {
+        return c.json(
+          {
+            error: 'FORBIDDEN',
+            message:
+              'Hanya pembuat rapat atau Admin yang dapat menghapus agenda ber-QR',
+          },
+          403
+        );
+      }
+
       const deleted = await calendarService.deleteEvent(eventId);
       if (!deleted) {
         return c.json(
           { error: 'NOT_FOUND', message: 'Agenda tidak ditemukan' },
           404
         );
+      }
+
+      if (linkedSession) {
+        await db
+          .delete(draftItems)
+          .where(
+            and(
+              eq(draftItems.draft_type, 'MEETING_ATTENDANCE'),
+              eq(draftItems.reference_id, linkedSession.id)
+            )
+          );
       }
 
       await auditService.record({

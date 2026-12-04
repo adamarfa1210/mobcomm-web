@@ -54,12 +54,18 @@ export const JABATAN_RULE_KEYS = [
   'kas.pengajuan',
   'kalender.lab',
   'kalender.kategori',
+  'kalender.qr',
+  'absensi.scan',
+  'absensi.lokasi',
+  'draft.access',
   'berita.kelola',
   'reset_pw.acc',
   'cms.manage',
   'settings.integrasi',
   'settings.access',
   'mcp.access',
+  'notifikasi.manage_self',
+  'notifikasi.settings',
 ] as const;
 
 export const JabatanRuleKeySchema = z.enum(JABATAN_RULE_KEYS);
@@ -71,10 +77,23 @@ export const JABATAN_ACCESS_LEVELS = [
   'HIDDEN',
   'ALLOWED',
   'DENIED',
+  'ALL',
+  'SCOPED',
 ] as const;
 
 export const JabatanAccessLevelSchema = z.enum(JABATAN_ACCESS_LEVELS);
 export type JabatanAccessLevel = z.infer<typeof JabatanAccessLevelSchema>;
+
+export const JABATAN_RULE_ALLOWED_LEVELS: Partial<
+  Record<JabatanRuleKey, readonly JabatanAccessLevel[]>
+> = {
+  'kalender.qr': ['ALLOWED', 'DENIED'],
+  'absensi.scan': ['ALLOWED', 'HIDDEN'],
+  'absensi.lokasi': ['ALLOWED', 'DENIED'],
+  'draft.access': ['ALL', 'SCOPED', 'HIDDEN'],
+  'notifikasi.manage_self': ['ALLOWED', 'DENIED'],
+  'notifikasi.settings': ['ALLOWED', 'DENIED'],
+};
 
 export const PROKER_ROLES = [
   'PENANGGUNG_JAWAB',
@@ -142,6 +161,38 @@ export const PROKER_RULE_ALLOWED_LEVELS: Record<
   'proker.calendar.visibility': ['ALL_DIVISIONS', 'OWN_DIVISION', 'HIDDEN'],
   'proker.calendar.manage': ['MANAGE', 'VIEW_ONLY'],
   'proker.settings': ['CRUD', 'VIEW_ONLY', 'HIDDEN'],
+};
+
+export const MEETING_ROLES = ['PEMBUAT_RAPAT', 'PESERTA_RAPAT'] as const;
+export const MeetingRoleSchema = z.enum(MEETING_ROLES);
+export type MeetingRole = z.infer<typeof MeetingRoleSchema>;
+
+export const MEETING_RULE_KEYS = [
+  'meeting.qr_control',
+  'meeting.draft_view',
+  'meeting.attendance_override',
+  'meeting.export',
+] as const;
+export const MeetingRuleKeySchema = z.enum(MEETING_RULE_KEYS);
+export type MeetingRuleKey = z.infer<typeof MeetingRuleKeySchema>;
+
+export const MEETING_ACCESS_LEVELS = [
+  'ALLOWED',
+  'DENIED',
+  'FULL',
+  'SELF_ONLY',
+] as const;
+export const MeetingAccessLevelSchema = z.enum(MEETING_ACCESS_LEVELS);
+export type MeetingAccessLevel = z.infer<typeof MeetingAccessLevelSchema>;
+
+export const MEETING_RULE_ALLOWED_LEVELS: Record<
+  MeetingRuleKey,
+  readonly MeetingAccessLevel[]
+> = {
+  'meeting.qr_control': ['ALLOWED', 'DENIED'],
+  'meeting.draft_view': ['FULL', 'SELF_ONLY', 'DENIED'],
+  'meeting.attendance_override': ['ALLOWED', 'DENIED'],
+  'meeting.export': ['ALLOWED', 'DENIED'],
 };
 
 export const JABATAN_CATEGORIES = [
@@ -264,6 +315,15 @@ export const UpdateProkerRolePermissionInputSchema = z.object({
 });
 export type UpdateProkerRolePermissionInput = z.infer<
   typeof UpdateProkerRolePermissionInputSchema
+>;
+
+export const UpdateMeetingRolePermissionInputSchema = z.object({
+  meeting_role: MeetingRoleSchema,
+  rule_key: MeetingRuleKeySchema,
+  access_level: MeetingAccessLevelSchema,
+});
+export type UpdateMeetingRolePermissionInput = z.infer<
+  typeof UpdateMeetingRolePermissionInputSchema
 >;
 
 // Safe URL / Upload Path Validator (rejects javascript:, data:, vbscript:, path traversal)
@@ -687,6 +747,152 @@ export type UpdateCalendarCategoryInput = z.infer<
   typeof UpdateCalendarCategoryInputSchema
 >;
 
+export const ATTENDANCE_PARTICIPANT_MODES = [
+  'ALL_ACTIVE',
+  'PROKER_MEMBERS',
+  'LAB_DIVISIONS',
+  'CUSTOM_LIST',
+] as const;
+export const AttendanceParticipantModeSchema = z.enum(ATTENDANCE_PARTICIPANT_MODES);
+export type AttendanceParticipantMode = z.infer<
+  typeof AttendanceParticipantModeSchema
+>;
+
+export const ATTENDANCE_STATUSES = ['HADIR', 'TELAT', 'TIDAK_HADIR'] as const;
+export const AttendanceStatusSchema = z.enum(ATTENDANCE_STATUSES);
+export type AttendanceStatus = z.infer<typeof AttendanceStatusSchema>;
+
+export const ATTENDANCE_TAGS = ['WAJIB', 'TAMBAHAN'] as const;
+export const AttendanceTagSchema = z.enum(ATTENDANCE_TAGS);
+export type AttendanceTag = z.infer<typeof AttendanceTagSchema>;
+
+export const DRAFT_TYPES = ['MEETING_ATTENDANCE'] as const;
+export const DraftTypeSchema = z.enum(DRAFT_TYPES);
+export type DraftType = z.infer<typeof DraftTypeSchema>;
+
+export const AttendanceLocationSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  latitude: z.number(),
+  longitude: z.number(),
+  radius_meters: z.number().int(),
+  is_active: z.boolean(),
+  sort_order: z.number().int(),
+});
+export type AttendanceLocationDto = z.infer<typeof AttendanceLocationSchema>;
+
+export const CreateAttendanceLocationInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nama lokasi minimal 2 karakter')
+    .max(80, 'Nama lokasi maksimal 80 karakter'),
+  latitude: z
+    .number()
+    .finite('Latitude harus berupa angka')
+    .min(-90, 'Latitude minimal -90')
+    .max(90, 'Latitude maksimal 90'),
+  longitude: z
+    .number()
+    .finite('Longitude harus berupa angka')
+    .min(-180, 'Longitude minimal -180')
+    .max(180, 'Longitude maksimal 180'),
+  radius_meters: z
+    .number()
+    .int('Radius harus bilangan bulat')
+    .min(10, 'Radius minimal 10 meter')
+    .max(10000, 'Radius maksimal 10.000 meter'),
+  is_active: z.boolean().optional().default(true),
+});
+export type CreateAttendanceLocationInput = z.infer<
+  typeof CreateAttendanceLocationInputSchema
+>;
+
+export const UpdateAttendanceLocationInputSchema =
+  CreateAttendanceLocationInputSchema.partial().refine(
+    (data) => Object.keys(data).length > 0,
+    { message: 'Minimal satu field lokasi harus diubah' }
+  );
+export type UpdateAttendanceLocationInput = z.infer<
+  typeof UpdateAttendanceLocationInputSchema
+>;
+
+const HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const CalendarQrAttendanceInputSchema = z.object({
+  enabled: z.boolean(),
+  close_time: z
+    .string()
+    .trim()
+    .regex(HHMM_REGEX, 'Format jam tutup QR harus HH:MM (00:00 - 23:59)')
+    .optional(),
+  qr_expires_at: z.string().trim().optional(),
+  geofence_enabled: z.boolean().default(false),
+  location_id: z.string().uuid().optional().nullable(),
+  participant_mode: AttendanceParticipantModeSchema.default('ALL_ACTIVE'),
+  proker_ids: z.array(z.string().uuid()).optional().default([]),
+  division_ids: z.array(z.string().uuid()).optional().default([]),
+  assistant_ids: z.array(z.string().uuid()).optional().default([]),
+});
+export type CalendarQrAttendanceInput = z.infer<
+  typeof CalendarQrAttendanceInputSchema
+>;
+
+export const CalendarEventQrMetaSchema = z.object({
+  session_id: z.string().uuid(),
+  has_qr: z.boolean(),
+  qr_is_open: z.boolean(),
+  qr_expires_at: z.string(),
+  geofence_enabled: z.boolean(),
+  location_name: z.string().nullable(),
+  can_manage_qr: z.boolean(),
+  is_creator: z.boolean(),
+});
+export type CalendarEventQrMetaDto = z.infer<typeof CalendarEventQrMetaSchema>;
+
+export const UpdateQrSessionStateInputSchema = z
+  .object({
+    qr_is_open: z.boolean().optional(),
+    close_time: z
+      .string()
+      .trim()
+      .regex(HHMM_REGEX, 'Format jam tutup QR harus HH:MM (00:00 - 23:59)')
+      .optional(),
+    qr_expires_at: z.string().trim().optional(),
+  })
+  .refine(
+    (d) =>
+      d.qr_is_open !== undefined ||
+      d.close_time !== undefined ||
+      d.qr_expires_at !== undefined,
+    { message: 'Minimal satu perubahan status atau jam tutup QR harus diisi' }
+  );
+export type UpdateQrSessionStateInput = z.infer<
+  typeof UpdateQrSessionStateInputSchema
+>;
+
+export const VerifyQrScanInputSchema = z.object({
+  qr_token: z.string().trim().min(8, 'Token QR tidak valid'),
+  lat: z.number().finite().min(-90).max(90).optional().nullable(),
+  lng: z.number().finite().min(-180).max(180).optional().nullable(),
+});
+export type VerifyQrScanInput = z.infer<typeof VerifyQrScanInputSchema>;
+
+export const CheckInAttendanceInputSchema = VerifyQrScanInputSchema.extend({
+  selfie_url: z.string().trim().min(1, 'Foto selfie wajib diunggah'),
+});
+export type CheckInAttendanceInput = z.infer<
+  typeof CheckInAttendanceInputSchema
+>;
+
+export const UpdateAttendanceRecordStatusInputSchema = z.object({
+  status: AttendanceStatusSchema,
+  note: z.string().trim().max(300, 'Catatan maksimal 300 karakter').optional().nullable(),
+});
+export type UpdateAttendanceRecordStatusInput = z.infer<
+  typeof UpdateAttendanceRecordStatusInputSchema
+>;
+
 export const CalendarEventSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -695,6 +901,8 @@ export const CalendarEventSchema = z.object({
   start_date: z.string().min(4),
   end_date: z.string().min(4),
   category: z.string().default('Agenda Lab'),
+  created_by: z.string().uuid().nullable().optional(),
+  attendance_qr: CalendarEventQrMetaSchema.nullable().optional(),
 });
 export type CalendarEventDto = z.infer<typeof CalendarEventSchema>;
 
@@ -705,6 +913,7 @@ export const UpsertCalendarEventInputSchema = z.object({
   start_date: z.string().trim().min(4, 'Waktu mulai wajib diisi'),
   end_date: z.string().trim().min(4, 'Waktu selesai wajib diisi'),
   category: z.string().trim().optional().default('Agenda Lab'),
+  qr_attendance: CalendarQrAttendanceInputSchema.optional().nullable(),
 });
 export type UpsertCalendarEventInput = z.infer<
   typeof UpsertCalendarEventInputSchema
@@ -939,5 +1148,333 @@ export const CreateMcpTokenResponseSchema = z.object({
   raw_token: z.string().min(16),
 });
 export type CreateMcpTokenResponse = z.infer<typeof CreateMcpTokenResponseSchema>;
+
+// ============================================================================
+// M17 — Multi-Channel Notifications, Role Policies & User Preferences
+// ============================================================================
+
+export const NOTIFICATION_MODULES = [
+  'proker',
+  'finance',
+  'reset_password',
+  'calendar',
+  'news',
+  'account',
+] as const;
+export const NotificationModuleSchema = z.enum(NOTIFICATION_MODULES);
+export type NotificationModule = z.infer<typeof NotificationModuleSchema>;
+
+export const NOTIFICATION_POLICY_SCOPES = ['JABATAN', 'PROKER_ROLE'] as const;
+export const NotificationPolicyScopeSchema = z.enum(NOTIFICATION_POLICY_SCOPES);
+export type NotificationPolicyScope = z.infer<typeof NotificationPolicyScopeSchema>;
+
+export const NOTIFICATION_EVENT_KEYS = [
+  'proker.lead_assigned',
+  'proker.member_assigned',
+  'proker.task_created',
+  'proker.progress_submitted',
+  'proker.progress_reviewed',
+  'proker.status_changed',
+  'proker.task_deadline_reminder',
+  'finance.request_created',
+  'finance.request_approved',
+  'finance.request_rejected',
+  'finance.dues_checked',
+  'reset_pw.request_created',
+  'calendar.event_changed',
+  'calendar.event_reminder',
+  'news.internal_published',
+  'account.jabatan_changed',
+  'account.mcp_token_revoked',
+] as const;
+export const NotificationEventKeySchema = z.enum(NOTIFICATION_EVENT_KEYS);
+export type NotificationEventKey = z.infer<typeof NotificationEventKeySchema>;
+
+export interface NotificationEventCatalogItem {
+  key: NotificationEventKey;
+  code: string;
+  module: NotificationModule;
+  scopeType: NotificationPolicyScope;
+  label: string;
+  description: string;
+  defaultInApp: boolean;
+  defaultPush: boolean;
+}
+
+export const NOTIFICATION_EVENT_CATALOG: readonly NotificationEventCatalogItem[] = [
+  {
+    key: 'proker.lead_assigned',
+    code: '1.1',
+    module: 'proker',
+    scopeType: 'JABATAN',
+    label: 'Ditunjuk Jadi Ketua Pelaksana',
+    description: 'Notifikasi saat ditunjuk Manager sebagai Ketua Pelaksana pada slot proker baru.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'proker.member_assigned',
+    code: '1.2',
+    module: 'proker',
+    scopeType: 'PROKER_ROLE',
+    label: 'Ditambahkan / Diatur di Panitia Proker',
+    description: 'Notifikasi saat masuk ke kepanitiaan proker atau role & divisi proker diatur.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'proker.task_created',
+    code: '1.3',
+    module: 'proker',
+    scopeType: 'PROKER_ROLE',
+    label: 'Task Kanban Baru Dibuat',
+    description: 'Notifikasi saat task Kanban baru ditambahkan pada divisi Anda atau Semua Divisi.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'proker.progress_submitted',
+    code: '1.4',
+    module: 'proker',
+    scopeType: 'PROKER_ROLE',
+    label: 'Pengajuan ACC Progres Task',
+    description: 'Notifikasi bagi role berizin ACC saat ada panitia mengajukan perubahan status task.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'proker.progress_reviewed',
+    code: '1.5',
+    module: 'proker',
+    scopeType: 'PROKER_ROLE',
+    label: 'Progres Task Di-ACC / Ditolak',
+    description: 'Notifikasi saat pengajuan progres task disetujui ke Done atau dikembalikan.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'proker.status_changed',
+    code: '1.6',
+    module: 'proker',
+    scopeType: 'PROKER_ROLE',
+    label: 'Status Proker Berubah',
+    description: 'Notifikasi saat status proker berubah (Berjalan, Paused, Selesai, atau Dibatalkan).',
+    defaultInApp: true,
+    defaultPush: false,
+  },
+  {
+    key: 'proker.task_deadline_reminder',
+    code: '1.7',
+    module: 'proker',
+    scopeType: 'PROKER_ROLE',
+    label: 'Pengingat Deadline Task (H-1)',
+    description: 'Pengingat otomatis H-1 untuk task Kanban yang belum berstatus Done.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'finance.request_created',
+    code: '2.1',
+    module: 'finance',
+    scopeType: 'JABATAN',
+    label: 'Pengajuan Kas Baru Masuk',
+    description: 'Notifikasi bagi pengelola kas saat ada pengajuan dana atau iuran kas baru (Pending).',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'finance.request_approved',
+    code: '2.2',
+    module: 'finance',
+    scopeType: 'JABATAN',
+    label: 'Pengajuan Kas Disetujui',
+    description: 'Notifikasi bagi pengaju saat pengajuan dana/kas disetujui.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'finance.request_rejected',
+    code: '2.3',
+    module: 'finance',
+    scopeType: 'JABATAN',
+    label: 'Pengajuan Kas Ditolak',
+    description: 'Notifikasi bagi pengaju saat pengajuan dana/kas ditolak beserta alasannya.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'finance.dues_checked',
+    code: '2.4',
+    module: 'finance',
+    scopeType: 'JABATAN',
+    label: 'Iuran Uang Kas Dicentang Lunas',
+    description: 'Notifikasi saat status pembayaran uang kas Anda dicentang lunas oleh Bendahara.',
+    defaultInApp: true,
+    defaultPush: false,
+  },
+  {
+    key: 'reset_pw.request_created',
+    code: '3.1',
+    module: 'reset_password',
+    scopeType: 'JABATAN',
+    label: 'Permintaan Reset Password Baru',
+    description: 'Notifikasi bagi approver saat ada asisten mengajukan reset password.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'calendar.event_changed',
+    code: '4.1',
+    module: 'calendar',
+    scopeType: 'JABATAN',
+    label: 'Agenda Kalender Lab Baru / Diubah',
+    description: 'Notifikasi saat agenda Kalender Lab baru ditambahkan atau jadwalnya diperbarui.',
+    defaultInApp: true,
+    defaultPush: false,
+  },
+  {
+    key: 'calendar.event_reminder',
+    code: '4.2',
+    module: 'calendar',
+    scopeType: 'JABATAN',
+    label: 'Pengingat Agenda Kalender Lab',
+    description: 'Pengingat otomatis menjelang agenda Kalender Lab (H-1).',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'news.internal_published',
+    code: '5.1',
+    module: 'news',
+    scopeType: 'JABATAN',
+    label: 'Berita Internal Dipublikasikan',
+    description: 'Notifikasi saat berita internal baru dipublikasikan (Web Push aktif untuk berita Featured).',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+  {
+    key: 'account.jabatan_changed',
+    code: '6.1',
+    module: 'account',
+    scopeType: 'JABATAN',
+    label: 'Perubahan Jabatan / Divisi Akun',
+    description: 'Notifikasi saat Jabatan atau Divisi kepengurusan akun Anda diubah oleh Admin.',
+    defaultInApp: true,
+    defaultPush: false,
+  },
+  {
+    key: 'account.mcp_token_revoked',
+    code: '6.2',
+    module: 'account',
+    scopeType: 'JABATAN',
+    label: 'Token MCP Dicabut Admin',
+    description: 'Notifikasi keamanan saat token MCP pribadi Anda dicabut paksa oleh Admin.',
+    defaultInApp: true,
+    defaultPush: true,
+  },
+] as const;
+
+export const NotificationItemSchema = z.object({
+  id: z.string().uuid(),
+  assistant_id: z.string().uuid(),
+  event_key: NotificationEventKeySchema,
+  module: NotificationModuleSchema,
+  title: z.string(),
+  body: z.string(),
+  action_url: z.string().nullable(),
+  entity_type: z.string().nullable(),
+  entity_id: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+  is_read: z.boolean(),
+  read_at: z.union([z.string(), z.date()]).nullable(),
+  created_at: z.union([z.string(), z.date()]),
+});
+export type NotificationItemDto = z.infer<typeof NotificationItemSchema>;
+
+export const NotificationListResponseSchema = z.object({
+  items: z.array(NotificationItemSchema),
+  unread_count: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type NotificationListResponseDto = z.infer<typeof NotificationListResponseSchema>;
+
+export const NotificationPreferenceItemSchema = z.object({
+  event_key: NotificationEventKeySchema,
+  code: z.string(),
+  module: NotificationModuleSchema,
+  scope_type: NotificationPolicyScopeSchema,
+  label: z.string(),
+  description: z.string(),
+  in_app_enabled: z.boolean(),
+  push_enabled: z.boolean(),
+  policy_in_app_allowed: z.boolean(),
+  policy_push_allowed: z.boolean(),
+});
+export type NotificationPreferenceItemDto = z.infer<
+  typeof NotificationPreferenceItemSchema
+>;
+
+export const UpdateNotificationPreferencesInputSchema = z.object({
+  preferences: z
+    .array(
+      z.object({
+        event_key: NotificationEventKeySchema,
+        in_app_enabled: z.boolean(),
+        push_enabled: z.boolean(),
+      })
+    )
+    .min(1, 'Minimal satu preferensi notifikasi harus dikirim'),
+});
+export type UpdateNotificationPreferencesInput = z.infer<
+  typeof UpdateNotificationPreferencesInputSchema
+>;
+
+export const NotificationRolePolicySchema = z.object({
+  id: z.string().uuid().optional(),
+  scope_type: NotificationPolicyScopeSchema,
+  scope_key: z.string().min(1),
+  event_key: NotificationEventKeySchema,
+  in_app_enabled: z.boolean(),
+  push_enabled: z.boolean(),
+});
+export type NotificationRolePolicyDto = z.infer<typeof NotificationRolePolicySchema>;
+
+export const UpdateNotificationRolePoliciesInputSchema = z.object({
+  policies: z
+    .array(
+      z.object({
+        scope_type: NotificationPolicyScopeSchema,
+        scope_key: z.string().trim().min(1, 'Scope key wajib diisi'),
+        event_key: NotificationEventKeySchema,
+        in_app_enabled: z.boolean(),
+        push_enabled: z.boolean(),
+      })
+    )
+    .min(1, 'Minimal satu policy notifikasi harus dikirim'),
+});
+export type UpdateNotificationRolePoliciesInput = z.infer<
+  typeof UpdateNotificationRolePoliciesInputSchema
+>;
+
+export const PushSubscriptionInputSchema = z.object({
+  endpoint: z
+    .string()
+    .trim()
+    .url('Endpoint push subscription harus berupa URL valid')
+    .refine((url) => url.startsWith('https://') || url.startsWith('http://'), {
+      message: 'Protokol endpoint push harus http atau https',
+    }),
+  keys: z.object({
+    p256dh: z.string().trim().min(8, 'Kunci p256dh tidak valid'),
+    auth: z.string().trim().min(4, 'Kunci auth tidak valid'),
+  }),
+  user_agent: z.string().trim().max(300).optional().nullable(),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInputSchema>;
+
+export const UnsubscribePushInputSchema = z.object({
+  endpoint: z.string().trim().url('Endpoint push tidak valid'),
+});
+export type UnsubscribePushInput = z.infer<typeof UnsubscribePushInputSchema>;
 
 export * from './xlsx-nim.js';

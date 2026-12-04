@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import { requireAuth, type AuthenticatedContext } from '../middleware/auth.js';
 import { SlidingWindowRateLimiter } from '../middleware/rate-limit.js';
+import { AuditLogService } from '../services/audit.service.js';
 import {
   ALLOWED_MEDIA_FOLDERS,
   MAX_MEDIA_UPLOAD_BYTES,
@@ -14,6 +15,7 @@ export function createMediaRoutes(
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const uploadRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
+  const auditService = new AuditLogService(db);
 
   router.post('/upload', requireAuth(db), async (c) => {
     const auth = c.get('auth');
@@ -120,6 +122,14 @@ export function createMediaRoutes(
         folder,
         aspectRatio16x9,
       });
+      if (folder === 'attendance-selfies') {
+        await auditService.record({
+          entity_type: 'attendance_selfie',
+          entity_id: stored.publicUrl,
+          action: 'UPLOAD_ATTENDANCE_SELFIE',
+          performed_by: auth.assistant.id,
+        });
+      }
       return c.json({ media: stored }, 201);
     } catch (err) {
       return c.json(

@@ -103,7 +103,8 @@ export interface GoogleCalendarAdapter {
   listEvents(config: GoogleCalendarConfig): Promise<CalendarEventDto[]>;
   createEvent(
     config: GoogleCalendarConfig,
-    input: UpsertCalendarEventInput
+    input: UpsertCalendarEventInput,
+    createdByAssistantId?: string | null
   ): Promise<CalendarEventDto>;
   updateEvent(
     config: GoogleCalendarConfig,
@@ -180,6 +181,7 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
         start_date: r.start_date,
         end_date: r.end_date,
         category: r.category,
+        created_by: r.created_by ?? null,
       }));
     }
     const events = this.seedCalendar(config.calendar_id);
@@ -188,7 +190,8 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
 
   async createEvent(
     config: GoogleCalendarConfig,
-    input: UpsertCalendarEventInput
+    input: UpsertCalendarEventInput,
+    createdByAssistantId?: string | null
   ): Promise<CalendarEventDto> {
     if (this.db) {
       const [created] = await this.db
@@ -202,6 +205,7 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
           start_date: input.start_date,
           end_date: input.end_date,
           category: input.category ?? 'Agenda Lab',
+          created_by: createdByAssistantId ?? null,
         })
         .returning();
       return {
@@ -212,6 +216,7 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
         start_date: created!.start_date,
         end_date: created!.end_date,
         category: created!.category,
+        created_by: created!.created_by ?? null,
       };
     }
     const events = this.seedCalendar(config.calendar_id);
@@ -223,6 +228,7 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
       start_date: input.start_date,
       end_date: input.end_date,
       category: input.category ?? 'Agenda Lab',
+      created_by: createdByAssistantId ?? null,
     };
     events.push(created);
     return created;
@@ -260,6 +266,7 @@ export class HybridGoogleCalendarAdapter implements GoogleCalendarAdapter {
         start_date: updated.start_date,
         end_date: updated.end_date,
         category: updated.category,
+        created_by: updated.created_by ?? null,
       };
     }
     const events = this.seedCalendar(config.calendar_id);
@@ -377,9 +384,12 @@ export class GoogleCalendarService {
     return { config, events };
   }
 
-  async createEvent(input: UpsertCalendarEventInput): Promise<CalendarEventDto> {
+  async createEvent(
+    input: UpsertCalendarEventInput,
+    createdByAssistantId?: string | null
+  ): Promise<CalendarEventDto> {
     const config = await this.getConfig();
-    return this.adapter.createEvent(config, input);
+    return this.adapter.createEvent(config, input, createdByAssistantId);
   }
 
   async updateEvent(

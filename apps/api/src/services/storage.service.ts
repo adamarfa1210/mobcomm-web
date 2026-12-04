@@ -12,6 +12,7 @@ export const ALLOWED_MEDIA_FOLDERS = new Set([
   'finance-proofs',
   'news-covers',
   'cms',
+  'attendance-selfies',
 ] as const);
 
 export const MAX_MEDIA_UPLOAD_BYTES = 5 * 1024 * 1024;

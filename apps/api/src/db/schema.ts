@@ -1,5 +1,6 @@
 import {
   boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -401,10 +402,142 @@ export const calendarEvents = pgTable('calendar_events', {
   start_date: text('start_date').notNull(),
   end_date: text('end_date').notNull(),
   category: text('category').default('Agenda Lab').notNull(),
+  created_by: uuid('created_by').references(() => assistants.id, {
+    onDelete: 'set null',
+  }),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export type CalendarEventRow = typeof calendarEvents.$inferSelect;
+
+export const attendanceLocations = pgTable('attendance_locations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull().unique(),
+  latitude: doublePrecision('latitude').notNull(),
+  longitude: doublePrecision('longitude').notNull(),
+  radius_meters: integer('radius_meters').default(100).notNull(),
+  is_active: boolean('is_active').default(true).notNull(),
+  sort_order: integer('sort_order').default(0).notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type AttendanceLocationRow = typeof attendanceLocations.$inferSelect;
+
+export const meetingRolePermissions = pgTable(
+  'meeting_role_permissions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    meeting_role: text('meeting_role').notNull(),
+    rule_key: text('rule_key').notNull(),
+    access_level: text('access_level').notNull(),
+  },
+  (table) => [
+    uniqueIndex('meeting_role_permissions_role_rule_idx').on(
+      table.meeting_role,
+      table.rule_key
+    ),
+  ]
+);
+
+export type MeetingRolePermissionRow = typeof meetingRolePermissions.$inferSelect;
+
+export const meetingAttendanceSessions = pgTable('meeting_attendance_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  calendar_event_id: text('calendar_event_id')
+    .notNull()
+    .unique()
+    .references(() => calendarEvents.id, { onDelete: 'cascade' }),
+  created_by: uuid('created_by').references(() => assistants.id, {
+    onDelete: 'set null',
+  }),
+  qr_token: text('qr_token').notNull().unique(),
+  qr_is_open: boolean('qr_is_open').default(true).notNull(),
+  qr_expires_at: timestamp('qr_expires_at', { withTimezone: true }).notNull(),
+  geofence_enabled: boolean('geofence_enabled').default(false).notNull(),
+  location_id: uuid('location_id').references(() => attendanceLocations.id, {
+    onDelete: 'set null',
+  }),
+  location_name: text('location_name'),
+  target_lat: doublePrecision('target_lat'),
+  target_lng: doublePrecision('target_lng'),
+  radius_meters: integer('radius_meters'),
+  participant_mode: text('participant_mode').notNull(),
+  participant_scope_ids: jsonb('participant_scope_ids')
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type MeetingAttendanceSessionRow =
+  typeof meetingAttendanceSessions.$inferSelect;
+
+export const meetingAttendanceRecords = pgTable(
+  'meeting_attendance_records',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    session_id: uuid('session_id')
+      .notNull()
+      .references(() => meetingAttendanceSessions.id, { onDelete: 'cascade' }),
+    assistant_id: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    participation_tag: text('participation_tag').notNull(),
+    status: text('status').default('TIDAK_HADIR').notNull(),
+    checked_in_at: timestamp('checked_in_at', { withTimezone: true }),
+    selfie_url: text('selfie_url'),
+    checkin_lat: doublePrecision('checkin_lat'),
+    checkin_lng: doublePrecision('checkin_lng'),
+    distance_meters: integer('distance_meters'),
+    is_manual_override: boolean('is_manual_override').default(false).notNull(),
+    override_by: uuid('override_by').references(() => assistants.id, {
+      onDelete: 'set null',
+    }),
+    override_note: text('override_note'),
+    created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('meeting_attendance_records_session_assistant_idx').on(
+      table.session_id,
+      table.assistant_id
+    ),
+  ]
+);
+
+export type MeetingAttendanceRecordRow =
+  typeof meetingAttendanceRecords.$inferSelect;
+
+export const draftItems = pgTable(
+  'draft_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    draft_type: text('draft_type').notNull(),
+    title: text('title').notNull(),
+    reference_id: text('reference_id').notNull(),
+    owner_assistant_id: uuid('owner_assistant_id').references(
+      () => assistants.id,
+      { onDelete: 'set null' }
+    ),
+    status: text('status').default('ACTIVE').notNull(),
+    metadata_json: jsonb('metadata_json')
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('draft_items_type_reference_idx').on(
+      table.draft_type,
+      table.reference_id
+    ),
+  ]
+);
+
+export type DraftItemRow = typeof draftItems.$inferSelect;
 
 export const agentTokens = pgTable('agent_tokens', {
   id: uuid('id').defaultRandom().primaryKey(),

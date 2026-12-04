@@ -1,12 +1,15 @@
 import {
   CreateDivisionInputSchema,
   CreateJabatanInputSchema,
+  JABATAN_RULE_ALLOWED_LEVELS,
   JABATAN_RULE_KEYS,
+  MEETING_RULE_ALLOWED_LEVELS,
   PROKER_RULE_ALLOWED_LEVELS,
   ReorderItemsInputSchema,
   UpdateDivisionInputSchema,
   UpdateJabatanInputSchema,
   UpdateJabatanPermissionInputSchema,
+  UpdateMeetingRolePermissionInputSchema,
   UpdateProkerRolePermissionInputSchema,
 } from '@mobcomm/shared';
 import { asc, eq } from 'drizzle-orm';
@@ -17,6 +20,7 @@ import {
   jabatanPermissions,
   jabatanPositions,
   labDivisions,
+  meetingRolePermissions,
   prokerRolePermissions,
 } from '../db/schema.js';
 import { isProtectedAdminJabatan } from '../lib/jabatan-security.js';
@@ -182,16 +186,20 @@ export function createSettingsRoutes(
 
       for (const ruleKey of JABATAN_RULE_KEYS) {
         const defaultAccess =
-          ruleKey === 'kas.pengajuan' || ruleKey === 'mcp.access'
+          ruleKey === 'kas.pengajuan' ||
+          ruleKey === 'mcp.access' ||
+          ruleKey === 'absensi.scan'
             ? 'ALLOWED'
-            : ruleKey === 'kalender.lab'
-              ? 'VIEW_ONLY'
-              : ruleKey === 'master.asisten' ||
-                  ruleKey === 'master.jabatan' ||
-                  ruleKey === 'kas.asisten' ||
-                  ruleKey === 'settings.access'
-                ? 'HIDDEN'
-                : 'DENIED';
+            : ruleKey === 'draft.access'
+              ? 'SCOPED'
+              : ruleKey === 'kalender.lab'
+                ? 'VIEW_ONLY'
+                : ruleKey === 'master.asisten' ||
+                    ruleKey === 'master.jabatan' ||
+                    ruleKey === 'kas.asisten' ||
+                    ruleKey === 'settings.access'
+                  ? 'HIDDEN'
+                  : 'DENIED';
 
         await db.insert(jabatanPermissions).values({
           jabatan_id: created.id,
@@ -739,6 +747,7 @@ export function createSettingsRoutes(
         .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at));
       const jabatanPerms = await db.select().from(jabatanPermissions);
       const prokerPerms = await db.select().from(prokerRolePermissions);
+      const meetingPerms = await db.select().from(meetingRolePermissions);
 
       const allAssistants = await db.select().from(assistants);
       const countMap = new Map<string, number>();
@@ -762,6 +771,7 @@ export function createSettingsRoutes(
           })),
           jabatan_permissions: jabatanPerms,
           proker_role_permissions: prokerPerms,
+          meeting_role_permissions: meetingPerms,
         },
         200
       );
@@ -783,6 +793,21 @@ export function createSettingsRoutes(
             message:
               parsed.error.issues[0]?.message ??
               'Input perubahan izin jabatan tidak valid',
+          },
+          400
+        );
+      }
+
+      const restrictedAllowedLevels =
+        JABATAN_RULE_ALLOWED_LEVELS[parsed.data.rule_key];
+      if (
+        restrictedAllowedLevels &&
+        !restrictedAllowedLevels.includes(parsed.data.access_level)
+      ) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message: `Level akses ${parsed.data.access_level} tidak valid untuk aturan ${parsed.data.rule_key}`,
           },
           400
         );
@@ -911,6 +936,77 @@ export function createSettingsRoutes(
         entity_type: 'proker_role_permission',
         entity_id: parsed.data.proker_role,
         action: 'UPDATE_PROKER_ROLE_PERMISSION',
+        performed_by: auth.assistant.nim,
+        details: {
+          rule_key: parsed.data.rule_key,
+          access_level: parsed.data.access_level,
+        },
+      });
+
+      return c.json({ permission: upserted }, 200);
+    }
+  );
+
+  router.get(
+    '/rbac/meeting-roles',
+    requireJabatanPermission('settings.access', ['ALLOWED']),
+    async (c) => {
+      const permissions = await db.select().from(meetingRolePermissions);
+      return c.json({ meeting_role_permissions: permissions }, 200);
+    }
+  );
+
+  router.put(
+    '/rbac/meeting-role',
+    requireJabatanPermission('master.jabatan', ['CRUD']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = UpdateMeetingRolePermissionInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ??
+              'Input perubahan izin peran rapat tidak valid',
+          },
+          400
+        );
+      }
+
+      const allowedLevels = MEETING_RULE_ALLOWED_LEVELS[parsed.data.rule_key];
+      if (!allowedLevels.includes(parsed.data.access_level)) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message: `Level akses ${parsed.data.access_level} tidak valid untuk aturan ${parsed.data.rule_key}`,
+          },
+          400
+        );
+      }
+
+      const [upserted] = await db
+        .insert(meetingRolePermissions)
+        .values({
+          meeting_role: parsed.data.meeting_role,
+          rule_key: parsed.data.rule_key,
+          access_level: parsed.data.access_level,
+        })
+        .onConflictDoUpdate({
+          target: [
+            meetingRolePermissions.meeting_role,
+            meetingRolePermissions.rule_key,
+          ],
+          set: { access_level: parsed.data.access_level },
+        })
+        .returning();
+
+      await auditService.record({
+        entity_type: 'meeting_role_permission',
+        entity_id: parsed.data.meeting_role,
+        action: 'UPDATE_MEETING_ROLE_PERMISSION',
         performed_by: auth.assistant.nim,
         details: {
           rule_key: parsed.data.rule_key,

@@ -1,11 +1,12 @@
 # Open Questions — ERP Mobcomm
 
-**Updated:** 2026-12-01
+**Updated:** 2026-12-04
 
 ## Open
-*(Belum ada pertanyaan terbuka; seluruh cakupan V1, `M6`–`M8`, `M9`, dan keputusan migrasi `M10` telah disepakati.)*
+*(Belum ada pertanyaan terbuka; seluruh cakupan V1, `M6`–`M8`, `M9`, `M10`–`M18`, dan spesifikasi desain `M19` telah disepakati.)*
 
 ## Resolved
+- [x] **OQ-029 (`M19` — Absensi QR Kalender, Geofencing Dinamis/Online, Kamera Scanner & Draft Fleksibel):** Konsep absensi dari `ejaaaa12/mobapps` diadopsi ke arsitektur *native* ERP (`@mobcomm/shared` + `@mobcomm/api` + `@mobcomm/erp` tanpa Supabase): checkbox `Generate QR` di modal `/kalender` dengan 4 opsi peserta (`Semua Asisten Aktif`, `Panitia Proker` multi-select, `Divisi` multi-select, `Isi Sendiri`; agenda tetap tampil untuk semua user, edit/hapus agenda ber-QR khusus Pembuat Rapat & `Admin`), Master Lokasi Geofencing dinamis di `/settings` (tidak dicentang = mode `Online`), jam/menit tutup QR + tombol Buka/Tutup QR manual (re-open setelah expired → `Telat`, status `Hadir | Telat | Tidak Hadir`, label `Wajib | Tambahan`, izin koreksi status manual), sidebar `Kamera` langsung membuka scanner (Scan QR → Geofencing → Selfie privat), sidebar `Draft` fleksibel dengan RBAC 2-lapisan (`Jabatan` + `PEMBUAT_RAPAT`/`PESERTA_RAPAT` berisolasi `SELF_ONLY`), serta penundaan implementasi UI ke fase pengembangan ke depan (`ADR-029`).
 - [x] **OQ-M10-1 (`M10` — `CADANGAN Rp634.350`):** `CADANGAN Rp634.350` ikut dimasukkan ke `finance_transactions` (`type = 'IN'`, `category = 'Pemasukan'`, `status = 'Approved'`) dengan keterangan baru **`Cadangan`** (`external_ref = 'sheet:master:2026-2027:cadangan'`), sehingga total saldo historis `MASTER` di ERP menjadi **`Rp2.169.436`** (`Rp1.535.086 + Rp634.350`).
 - [x] **OQ-M10-2 (`M10` — Relasi Centang `UANG KAS` ke Transaksi Kas):** Untuk impor awal `M10e`, 202 centang historis tetap diimpor ke `assistant_dues_payments` (`transaction_id = NULL`) agar tidak menggandakan saldo `MASTER`. Untuk penggunaan ke depan di UI tab `Iuran Uang Kas`, saat Bendahara mencentang lunas (`is_paid = true`), sistem otomatis mencatat transaksi **`IN`** (`category = 'Kas Asisten'`, `status = 'Approved'`) ke `finance_transactions` yang tertaut via `transaction_id` (dan bila di-uncheck lagi untuk entri yang punya `transaction_id`, transaksi tertaut ikut dibersihkan agar saldo tetap sinkron).
 - [x] **OQ-M10-3 (`M10` — Pre-fill Nama `Onboarding` & Bukti Nota):** `full_name` 17 akun `Onboarding` di-*pre-fill* dari `Daftar Asisten 26/27` dengan tetap menjaga `profile_completed = false`; 14 tautan Google Drive historis dicatat sebagai link eksternal pada `proof_url` (tombol buka tautan eksternal), sementara input & preview bukti nota berupa gambar (`.webp`) tetap dipertahankan untuk transaksi baru ke depannya.

@@ -48,6 +48,7 @@ Setiap milestone dieksekusi dengan pola **Contract-First & Vertikal per Fitur** 
 | `M16` | Pemisahan Alur Ganti Password Sementara Pasca-Reset (`must_change_password`) vs Onboarding Akun Baru | [m16-password-reset-flow-separation.md](./plan/m16-password-reset-flow-separation.md) | `done` | `yes` |
 | `M17` | Sistem Notifikasi Multi-Channel (In-App Realtime SSE + Web Push Gratis VAPID), Policy Per Jabatan & Role Proker, Preferensi Akun & RBAC Settings | [m17-notifications.md](./plan/m17-notifications.md) | `planned` | `no` |
 | `M18` | Pagination Panel Detail Agenda (6 Lab / 4 Proker), Sorting Mulai Hari Ini + Draft Lampau & Filter Minggu Ini (Senin–Minggu) | [m18-calendar-agenda-pagination-sorting.md](./plan/m18-calendar-agenda-pagination-sorting.md) | `done` | `yes` |
+| `M19` | Sistem Absensi QR Kalender, Geofencing Dinamis, Kamera Scanner & Draft Fleksibel *(Backend `M19a`–`M19e` Done; UI Deferred)* | [m19-calendar-qr-attendance-draft.md](./plan/m19-calendar-qr-attendance-draft.md) | `in-progress` | `no` |
 
 ## Engineering UI Parity Milestones (Figcraft 1:1 — `ADR-015`)
 | Slice | Title | Plan File | Status | Gate Passed |

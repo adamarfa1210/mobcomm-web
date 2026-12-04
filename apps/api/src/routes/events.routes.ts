@@ -31,7 +31,21 @@ function filterTopicsForUser(
         return (
           permissions['kalender.lab'] === 'CRUD' ||
           permissions['kalender.lab'] === 'VIEW_ONLY' ||
-          permissions['kalender.kategori'] === 'ALLOWED'
+          permissions['kalender.kategori'] === 'ALLOWED' ||
+          permissions['kalender.qr'] === 'ALLOWED'
+        );
+      case 'attendance':
+        return (
+          permissions['absensi.scan'] === 'ALLOWED' ||
+          permissions['kalender.qr'] === 'ALLOWED' ||
+          permissions['absensi.lokasi'] === 'ALLOWED' ||
+          permissions['draft.access'] === 'ALL' ||
+          permissions['draft.access'] === 'SCOPED'
+        );
+      case 'draft':
+        return (
+          permissions['draft.access'] === 'ALL' ||
+          permissions['draft.access'] === 'SCOPED'
         );
       default:
         return true;

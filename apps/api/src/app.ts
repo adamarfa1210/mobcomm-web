@@ -1,16 +1,25 @@
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { checkDatabaseConnection, getDb, type AppDatabase } from './db/index.js';
+import {
+  auditLogs,
+  meetingAttendanceRecords,
+  meetingAttendanceSessions,
+} from './db/schema.js';
+import { isProtectedAdminJabatan } from './lib/jabatan-security.js';
 import {
   extractSessionToken,
   resolveAuthenticatedUser,
 } from './middleware/auth.js';
 import { SlidingWindowRateLimiter } from './middleware/rate-limit.js';
 import { createAssistantsRoutes } from './routes/assistants.routes.js';
+import { createAttendanceRoutes } from './routes/attendance.routes.js';
 import { createAuthRoutes } from './routes/auth.routes.js';
 import { createCalendarRoutes } from './routes/calendar.routes.js';
 import { createCmsRoutes } from './routes/cms.routes.js';
 import { createDashboardRoutes } from './routes/dashboard.routes.js';
+import { createDraftRoutes } from './routes/draft.routes.js';
 import { createEventsRoutes } from './routes/events.routes.js';
 import { createFinanceRoutes } from './routes/finance.routes.js';
 import { createMcpRoutes } from './routes/mcp.routes.js';
@@ -46,6 +55,7 @@ const PRIVATE_MEDIA_FOLDERS = new Set([
   'finance-proofs',
   'proker-tasks',
   'general',
+  'attendance-selfies',
 ]);
 
 function buildAllowedCorsOrigins(): Set<string> {
@@ -241,6 +251,57 @@ export function createApp(options: CreateAppOptions = {}): Hono {
           403
         );
       }
+
+      if (folder === 'attendance-selfies') {
+        const hasGlobalView =
+          isProtectedAdminJabatan(auth.jabatan) ||
+          auth.permissions['draft.access'] === 'ALL';
+
+        if (!hasGlobalView) {
+          const uploadUrl = `/uploads/${relativePath}`;
+          const linkedRecords = await dbInstance
+            .select({
+              assistantId: meetingAttendanceRecords.assistant_id,
+              sessionCreatorId: meetingAttendanceSessions.created_by,
+            })
+            .from(meetingAttendanceRecords)
+            .innerJoin(
+              meetingAttendanceSessions,
+              eq(meetingAttendanceRecords.session_id, meetingAttendanceSessions.id)
+            )
+            .where(eq(meetingAttendanceRecords.selfie_url, uploadUrl));
+
+          const canViewLinked = linkedRecords.some(
+            (r) =>
+              r.assistantId === auth.assistant.id ||
+              r.sessionCreatorId === auth.assistant.id
+          );
+
+          if (!canViewLinked) {
+            const [uploadedBySelf] = await dbInstance
+              .select({ id: auditLogs.id })
+              .from(auditLogs)
+              .where(
+                and(
+                  eq(auditLogs.entity_type, 'attendance_selfie'),
+                  eq(auditLogs.entity_id, uploadUrl),
+                  eq(auditLogs.performed_by, auth.assistant.id)
+                )
+              )
+              .limit(1);
+
+            if (!uploadedBySelf) {
+              return c.json(
+                {
+                  error: 'FORBIDDEN',
+                  message: 'Tidak memiliki izin mengakses foto selfie ini',
+                },
+                403
+              );
+            }
+          }
+        }
+      }
     }
 
     const buffer = await mediaService.readStoredWebp(relativePath);
@@ -274,6 +335,8 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   app.route('/api/finance', createFinanceRoutes(dbInstance));
   app.route('/api/prokers', createProkersRoutes(dbInstance));
   app.route('/api/calendar', createCalendarRoutes(dbInstance, calendarService));
+  app.route('/api/attendance', createAttendanceRoutes(dbInstance, mediaService));
+  app.route('/api/drafts', createDraftRoutes(dbInstance));
   app.route('/api/news', createNewsRoutes(dbInstance));
   app.route('/api/cms', createCmsRoutes(dbInstance));
   app.route('/api/public', createPublicRoutes(dbInstance));

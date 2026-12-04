@@ -582,7 +582,94 @@ export async function applySchemaMigrations(
       start_date TEXT NOT NULL,
       end_date TEXT NOT NULL,
       category TEXT NOT NULL DEFAULT 'Agenda Lab',
+      created_by UUID REFERENCES assistants(id) ON DELETE SET NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    ALTER TABLE calendar_events
+    ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES assistants(id) ON DELETE SET NULL;
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS attendance_locations (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name TEXT NOT NULL UNIQUE,
+      latitude DOUBLE PRECISION NOT NULL,
+      longitude DOUBLE PRECISION NOT NULL,
+      radius_meters INTEGER NOT NULL DEFAULT 100,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS meeting_role_permissions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      meeting_role TEXT NOT NULL,
+      rule_key TEXT NOT NULL,
+      access_level TEXT NOT NULL,
+      CONSTRAINT meeting_role_permissions_role_rule_idx UNIQUE (meeting_role, rule_key)
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS meeting_attendance_sessions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      calendar_event_id TEXT NOT NULL UNIQUE REFERENCES calendar_events(id) ON DELETE CASCADE,
+      created_by UUID REFERENCES assistants(id) ON DELETE SET NULL,
+      qr_token TEXT NOT NULL UNIQUE,
+      qr_is_open BOOLEAN NOT NULL DEFAULT TRUE,
+      qr_expires_at TIMESTAMPTZ NOT NULL,
+      geofence_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      location_id UUID REFERENCES attendance_locations(id) ON DELETE SET NULL,
+      location_name TEXT,
+      target_lat DOUBLE PRECISION,
+      target_lng DOUBLE PRECISION,
+      radius_meters INTEGER,
+      participant_mode TEXT NOT NULL,
+      participant_scope_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS meeting_attendance_records (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      session_id UUID NOT NULL REFERENCES meeting_attendance_sessions(id) ON DELETE CASCADE,
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      participation_tag TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'TIDAK_HADIR',
+      checked_in_at TIMESTAMPTZ,
+      selfie_url TEXT,
+      checkin_lat DOUBLE PRECISION,
+      checkin_lng DOUBLE PRECISION,
+      distance_meters INTEGER,
+      is_manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+      override_by UUID REFERENCES assistants(id) ON DELETE SET NULL,
+      override_note TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT meeting_attendance_records_session_assistant_idx UNIQUE (session_id, assistant_id)
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS draft_items (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      draft_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      reference_id TEXT NOT NULL,
+      owner_assistant_id UUID REFERENCES assistants(id) ON DELETE SET NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT draft_items_type_reference_idx UNIQUE (draft_type, reference_id)
     );
   `);
 
@@ -692,7 +779,120 @@ export async function applySchemaMigrations(
         ],
       });
   }
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'kalender.qr',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab', 'Wakil Koordinator', 'Sekretaris Lab', 'Kepala Divisi') THEN 'ALLOWED'
+        ELSE 'DENIED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT id, 'absensi.scan', 'ALLOWED'
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'absensi.lokasi',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab') THEN 'ALLOWED'
+        ELSE 'DENIED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'draft.access',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab', 'Wakil Koordinator', 'Sekretaris Lab') THEN 'ALL'
+        ELSE 'SCOPED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
+  for (const meetingPerm of DEFAULT_MEETING_ROLE_PERMISSIONS) {
+    await dbInstance
+      .insert(schema.meetingRolePermissions)
+      .values(meetingPerm)
+      .onConflictDoNothing({
+        target: [
+          schema.meetingRolePermissions.meeting_role,
+          schema.meetingRolePermissions.rule_key,
+        ],
+      });
+  }
+
+  const existingLocations = await dbInstance
+    .select({ id: schema.attendanceLocations.id })
+    .from(schema.attendanceLocations)
+    .limit(1);
+  if (existingLocations.length === 0) {
+    await dbInstance
+      .insert(schema.attendanceLocations)
+      .values([...DEFAULT_ATTENDANCE_LOCATIONS_SEED])
+      .onConflictDoNothing({ target: schema.attendanceLocations.name });
+  }
 }
+
+export interface DefaultAttendanceLocationSeedItem {
+  name: string;
+  latitude: number;
+  longitude: number;
+  radius_meters: number;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export const DEFAULT_ATTENDANCE_LOCATIONS_SEED: readonly DefaultAttendanceLocationSeedItem[] =
+  [
+    {
+      name: 'Telkom University Landmark Tower (TULT)',
+      latitude: -6.969282,
+      longitude: 107.628157,
+      radius_meters: 100,
+      is_active: true,
+      sort_order: 1,
+    },
+    {
+      name: 'Universitas Telkom (Area Kampus)',
+      latitude: -6.9734163,
+      longitude: 107.630406,
+      radius_meters: 500,
+      is_active: true,
+      sort_order: 2,
+    },
+  ];
+
+export const DEFAULT_MEETING_ROLE_PERMISSIONS: ReadonlyArray<{
+  meeting_role: string;
+  rule_key: string;
+  access_level: string;
+}> = [
+  { meeting_role: 'PEMBUAT_RAPAT', rule_key: 'meeting.qr_control', access_level: 'ALLOWED' },
+  { meeting_role: 'PEMBUAT_RAPAT', rule_key: 'meeting.draft_view', access_level: 'FULL' },
+  { meeting_role: 'PEMBUAT_RAPAT', rule_key: 'meeting.attendance_override', access_level: 'ALLOWED' },
+  { meeting_role: 'PEMBUAT_RAPAT', rule_key: 'meeting.export', access_level: 'ALLOWED' },
+  { meeting_role: 'PESERTA_RAPAT', rule_key: 'meeting.qr_control', access_level: 'DENIED' },
+  { meeting_role: 'PESERTA_RAPAT', rule_key: 'meeting.draft_view', access_level: 'SELF_ONLY' },
+  { meeting_role: 'PESERTA_RAPAT', rule_key: 'meeting.attendance_override', access_level: 'DENIED' },
+  { meeting_role: 'PESERTA_RAPAT', rule_key: 'meeting.export', access_level: 'DENIED' },
+];
 
 export interface DefaultCalendarCategorySeedItem {
   name: string;
@@ -762,6 +962,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
       'kalender.kategori': 'ALLOWED',
+      'kalender.qr': 'ALLOWED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'ALLOWED',
+      'draft.access': 'ALL',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -786,6 +990,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
       'kalender.kategori': 'ALLOWED',
+      'kalender.qr': 'ALLOWED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'ALLOWED',
+      'draft.access': 'ALL',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -810,6 +1018,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
       'kalender.kategori': 'DENIED',
+      'kalender.qr': 'ALLOWED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'DENIED',
+      'draft.access': 'ALL',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -834,6 +1046,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'CRUD',
       'kalender.kategori': 'DENIED',
+      'kalender.qr': 'ALLOWED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'DENIED',
+      'draft.access': 'ALL',
       'berita.kelola': 'CRUD',
       'reset_pw.acc': 'ALLOWED',
       'cms.manage': 'CRUD',
@@ -858,6 +1074,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'VIEW_ONLY',
       'kalender.kategori': 'DENIED',
+      'kalender.qr': 'DENIED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'DENIED',
+      'draft.access': 'SCOPED',
       'berita.kelola': 'VIEW_ONLY',
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
@@ -882,6 +1102,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'VIEW_ONLY',
       'kalender.kategori': 'DENIED',
+      'kalender.qr': 'ALLOWED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'DENIED',
+      'draft.access': 'SCOPED',
       'berita.kelola': 'VIEW_ONLY',
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
@@ -906,6 +1130,10 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'kas.pengajuan': 'ALLOWED',
       'kalender.lab': 'VIEW_ONLY',
       'kalender.kategori': 'DENIED',
+      'kalender.qr': 'DENIED',
+      'absensi.scan': 'ALLOWED',
+      'absensi.lokasi': 'DENIED',
+      'draft.access': 'SCOPED',
       'berita.kelola': 'DENIED',
       'reset_pw.acc': 'DENIED',
       'cms.manage': 'DENIED',
@@ -1092,6 +1320,30 @@ export async function seedDefaultRbacAndUsers(
         ],
         set: { access_level: rolePerm.access_level },
       });
+  }
+
+  for (const meetingPerm of DEFAULT_MEETING_ROLE_PERMISSIONS) {
+    await dbInstance
+      .insert(schema.meetingRolePermissions)
+      .values(meetingPerm)
+      .onConflictDoUpdate({
+        target: [
+          schema.meetingRolePermissions.meeting_role,
+          schema.meetingRolePermissions.rule_key,
+        ],
+        set: { access_level: meetingPerm.access_level },
+      });
+  }
+
+  const existingLocations = await dbInstance
+    .select({ id: schema.attendanceLocations.id })
+    .from(schema.attendanceLocations)
+    .limit(1);
+  if (existingLocations.length === 0) {
+    await dbInstance
+      .insert(schema.attendanceLocations)
+      .values([...DEFAULT_ATTENDANCE_LOCATIONS_SEED])
+      .onConflictDoNothing({ target: schema.attendanceLocations.name });
   }
 
   const koorId = jabatanMap.get('Koordinator Lab');
