@@ -1,6 +1,11 @@
 'use client';
 
-import type { CalendarCategoryDto, CalendarEventDto } from '@mobcomm/shared';
+import type {
+  AttendanceLocationDto,
+  AttendanceParticipantMode,
+  CalendarCategoryDto,
+  CalendarEventDto,
+} from '@mobcomm/shared';
 import {
   CalendarPlus,
   CalendarRange,
@@ -9,9 +14,12 @@ import {
   MapPin,
   Pencil,
   Plus,
+  QrCode,
   Trash2,
+  Wifi,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { QrSessionModal } from '@/components/calendar/qr-session-modal';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
@@ -100,9 +108,23 @@ function getTodayParts() {
   return { year, month, dateKey };
 }
 
+interface ParticipantOptionsResponse {
+  prokers: Array<{ id: string; name: string; status: string }>;
+  divisions: Array<{ id: string; name: string }>;
+  assistants: Array<{
+    id: string;
+    nim: string;
+    full_name: string | null;
+    nickname: string | null;
+    jabatan_name: string;
+    division_name: string | null;
+  }>;
+}
+
 export default function KalenderLabPage() {
   const { permissions } = useAuth();
   const canCrud = permissions['kalender.lab'] === 'CRUD';
+  const canCreateQr = permissions['kalender.qr'] === 'ALLOWED';
   const initialToday = useMemo(() => getTodayParts(), []);
 
   const [viewYear, setViewYear] = useState(initialToday.year);
@@ -135,9 +157,62 @@ export default function KalenderLabPage() {
     null
   );
 
+  // Generate QR State (Modal 15U) & Tampilkan QR Modal
+  const [qrEnabled, setQrEnabled] = useState(false);
+  const [qrCloseTime, setQrCloseTime] = useState('23:59');
+  const [qrGeofenceEnabled, setQrGeofenceEnabled] = useState(false);
+  const [qrLocationId, setQrLocationId] = useState('');
+  const [qrParticipantMode, setQrParticipantMode] =
+    useState<AttendanceParticipantMode>('ALL_ACTIVE');
+  const [qrProkerIds, setQrProkerIds] = useState<string[]>([]);
+  const [qrDivisionIds, setQrDivisionIds] = useState<string[]>([]);
+  const [qrAssistantIds, setQrAssistantIds] = useState<string[]>([]);
+  const [qrAssistantSearch, setQrAssistantSearch] = useState('');
+  const [activeQrSessionId, setActiveQrSessionId] = useState<string | null>(
+    null
+  );
+
   // 15W Modal Konfirmasi Hapus Agenda
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const shouldLoadQrOptions = formModalOpen && !editingEvent && qrEnabled;
+
+  const { data: activeLocationsData } = useRealtimeQuery<{
+    locations: AttendanceLocationDto[];
+  }>(
+    shouldLoadQrOptions ? '/api/attendance/locations?activeOnly=true' : null,
+    {
+      topics: ['attendance', 'settings'],
+      staleTimeMs: 5000,
+    }
+  );
+
+  const { data: participantOptionsData } =
+    useRealtimeQuery<ParticipantOptionsResponse>(
+      shouldLoadQrOptions ? '/api/attendance/participant-options' : null,
+      {
+        topics: ['prokers', 'assistants', 'settings'],
+        staleTimeMs: 5000,
+      }
+    );
+
+  const activeLocations = useMemo(
+    () => activeLocationsData?.locations ?? [],
+    [activeLocationsData]
+  );
+  const prokerOptions = useMemo(
+    () => participantOptionsData?.prokers ?? [],
+    [participantOptionsData]
+  );
+  const divisionOptions = useMemo(
+    () => participantOptionsData?.divisions ?? [],
+    [participantOptionsData]
+  );
+  const assistantOptions = useMemo(
+    () => participantOptionsData?.assistants ?? [],
+    [participantOptionsData]
+  );
 
   const {
     data: calendarData,
@@ -224,6 +299,15 @@ export default function KalenderLabPage() {
     setEndDate(fallbackDate);
     setLocation('Lab Mobcomm TULT 0604');
     setDescription('');
+    setQrEnabled(false);
+    setQrCloseTime('23:59');
+    setQrGeofenceEnabled(false);
+    setQrLocationId('');
+    setQrParticipantMode('ALL_ACTIVE');
+    setQrProkerIds([]);
+    setQrDivisionIds([]);
+    setQrAssistantIds([]);
+    setQrAssistantSearch('');
     setFormModalOpen(true);
   }
 
@@ -248,6 +332,41 @@ export default function KalenderLabPage() {
       return;
     }
 
+    const useQr = !editingEvent && canCreateQr && qrEnabled;
+    if (useQr) {
+      if (qrGeofenceEnabled && !qrLocationId) {
+        setFeedback({
+          type: 'error',
+          text: 'Pilih lokasi geofencing atau matikan ceklis geofencing untuk rapat Online',
+        });
+        return;
+      }
+      if (qrParticipantMode === 'PROKER_MEMBERS' && qrProkerIds.length === 0) {
+        setFeedback({
+          type: 'error',
+          text: 'Pilih minimal satu program kerja untuk peserta rapat',
+        });
+        return;
+      }
+      if (
+        qrParticipantMode === 'LAB_DIVISIONS' &&
+        qrDivisionIds.length === 0
+      ) {
+        setFeedback({
+          type: 'error',
+          text: 'Pilih minimal satu divisi untuk peserta rapat',
+        });
+        return;
+      }
+      if (qrParticipantMode === 'CUSTOM_LIST' && qrAssistantIds.length === 0) {
+        setFeedback({
+          type: 'error',
+          text: 'Pilih minimal satu asisten untuk peserta rapat',
+        });
+        return;
+      }
+    }
+
     setSubmitting(true);
     setFeedback(null);
     try {
@@ -256,21 +375,39 @@ export default function KalenderLabPage() {
         : '/api/calendar';
       const method = editingEvent ? 'PATCH' : 'POST';
 
+      const payload: Record<string, unknown> = {
+        title: title.trim(),
+        category,
+        start_date: startDate,
+        end_date: endDate,
+        location: location.trim() || null,
+        description: description.trim() || null,
+      };
+
+      if (useQr) {
+        payload.qr_attendance = {
+          enabled: true,
+          close_time: qrCloseTime,
+          geofence_enabled: qrGeofenceEnabled,
+          location_id: qrGeofenceEnabled ? qrLocationId : null,
+          participant_mode: qrParticipantMode,
+          proker_ids: qrProkerIds,
+          division_ids: qrDivisionIds,
+          assistant_ids: qrAssistantIds,
+        };
+      }
+
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          title: title.trim(),
-          category,
-          start_date: startDate,
-          end_date: endDate,
-          location: location.trim() || null,
-          description: description.trim() || null,
-        }),
+        body: JSON.stringify(payload),
       });
 
-      const data = (await res.json()) as { message?: string };
+      const data = (await res.json()) as {
+        message?: string;
+        attendance_session?: { id: string };
+      };
       if (!res.ok) {
         setFeedback({
           type: 'error',
@@ -284,14 +421,37 @@ export default function KalenderLabPage() {
         type: 'success',
         text: editingEvent
           ? 'Agenda Google Calendar berhasil diperbarui.'
-          : 'Agenda baru berhasil ditambahkan ke Google Calendar Lab.',
+          : useQr
+            ? 'Agenda rapat dan QR absensi berhasil dibuat.'
+            : 'Agenda baru berhasil ditambahkan ke Google Calendar Lab.',
       });
-      invalidateTopics(['calendar', 'dashboard']);
+      invalidateTopics(['calendar', 'dashboard', 'attendance', 'draft']);
       await loadCalendar();
+      if (data.attendance_session?.id) {
+        setActiveQrSessionId(data.attendance_session.id);
+      }
     } finally {
       setSubmitting(false);
     }
   }
+
+  function toggleStringSelection(
+    current: string[],
+    id: string,
+    setter: (next: string[]) => void
+  ) {
+    if (current.includes(id)) {
+      setter(current.filter((item) => item !== id));
+    } else {
+      setter([...current, id]);
+    }
+  }
+
+  const canModifySelected = selectedEvent
+    ? selectedEvent.attendance_qr?.has_qr
+      ? selectedEvent.attendance_qr.can_manage_qr
+      : canCrud
+    : false;
 
   async function handleConfirmDelete() {
     if (!selectedEvent) return;
@@ -308,8 +468,17 @@ export default function KalenderLabPage() {
           type: 'success',
           text: 'Agenda telah dihapus dari Google Calendar Lab.',
         });
-        invalidateTopics(['calendar', 'dashboard']);
+        invalidateTopics(['calendar', 'dashboard', 'attendance', 'draft']);
         await loadCalendar();
+      } else {
+        const data = (await res.json().catch(() => null)) as {
+          message?: string;
+        } | null;
+        setDeleteConfirmOpen(false);
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal menghapus agenda',
+        });
       }
     } finally {
       setDeleting(false);
@@ -703,114 +872,388 @@ export default function KalenderLabPage() {
             />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="cal-desc"
-              className="text-[13px] font-medium text-[#111827]"
-            >
-              Deskripsi
-            </label>
-            <textarea
-              id="cal-desc"
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Catatan agenda..."
-              className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
-            />
-          </div>
-        </div>
-      </SoftModal>
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="cal-desc"
+                className="text-[13px] font-medium text-[#111827]"
+              >
+                Deskripsi
+              </label>
+              <textarea
+                id="cal-desc"
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Catatan agenda..."
+                className="w-full rounded-[10px] border border-[#D1D5DB] bg-white p-3 text-[13px] text-[#111827]"
+              />
+            </div>
 
-      {/* 15V Modal Detail Agenda */}
-      <SoftModal
-        open={Boolean(selectedEvent) && !deleteConfirmOpen}
-        title="Detail Agenda Lab"
-        subtitle={selectedEvent?.category}
-        icon={<CalendarRange className="h-4 w-4" strokeWidth={1.75} />}
-        iconTone="blue"
-        onClose={() => setSelectedEvent(null)}
-        leftFooter={
-          selectedEvent && canCrud ? (
-            <button
-              type="button"
-              onClick={() => setDeleteConfirmOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 text-[12px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
-            >
-              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>Hapus</span>
-            </button>
-          ) : undefined
-        }
-        footer={
-          selectedEvent && canCrud ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setSelectedEvent(null)}
-                className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                onClick={() => openEditModal(selectedEvent)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E242B] px-4 text-[13px] font-semibold text-white hover:bg-[#111827]"
-              >
-                <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Edit Agenda</span>
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSelectedEvent(null)}
-              className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
-            >
-              Tutup
-            </button>
-          )
-        }
-      >
-        {selectedEvent ? (
-          <div className="flex flex-col gap-3 text-[13px]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                  resolveCategoryStyleByName(selectedEvent.category, categories)
-                    .badgeClass
-                }`}
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{
-                    backgroundColor: resolveCategoryStyleByName(
-                      selectedEvent.category,
-                      categories
-                    ).dotColor,
-                  }}
-                />
-                <span>{selectedEvent.category}</span>
-              </span>
-            </div>
-            <div className="text-[16px] font-bold text-[#111827]">
-              {selectedEvent.title}
-            </div>
-            <div className="text-[12px] text-[#6B7280]">
-              {selectedEvent.start_date} s/d {selectedEvent.end_date}
-            </div>
-            {selectedEvent.location ? (
-              <div className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563]">
-                <MapPin className="h-3.5 w-3.5" />
-                <span>{selectedEvent.location}</span>
+            {!editingEvent && canCreateQr ? (
+              <div className="space-y-3 border-t border-[#EAECF0] pt-3">
+                <label className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-[#111827]">
+                  <input
+                    type="checkbox"
+                    checked={qrEnabled}
+                    onChange={(e) => setQrEnabled(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#D1D5DB] accent-[#1E242B]"
+                  />
+                  <span>Generate QR Absensi</span>
+                </label>
+
+                {qrEnabled ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+                    <div className="flex flex-col gap-1.5">
+                      <label
+                        htmlFor="cal-qr-close"
+                        className="text-[13px] font-medium text-[#111827]"
+                      >
+                        Jam &amp; Menit Tutup QR (WIB) *
+                      </label>
+                      <input
+                        id="cal-qr-close"
+                        type="time"
+                        value={qrCloseTime}
+                        onChange={(e) => setQrCloseTime(e.target.value)}
+                        className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3.5 text-[13px] text-[#111827]"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <label className="flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[#111827]">
+                        <input
+                          type="checkbox"
+                          checked={qrGeofenceEnabled}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setQrGeofenceEnabled(checked);
+                            if (checked && !qrLocationId && activeLocations[0]) {
+                              setQrLocationId(activeLocations[0].id);
+                            }
+                          }}
+                          className="h-4 w-4 rounded border-[#D1D5DB] accent-[#1E242B]"
+                        />
+                        <span>Gunakan Lokasi Geofencing</span>
+                      </label>
+
+                      {qrGeofenceEnabled ? (
+                        <select
+                          aria-label="Pilih lokasi geofencing"
+                          value={qrLocationId}
+                          onChange={(e) => setQrLocationId(e.target.value)}
+                          className="h-10 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[13px] text-[#111827]"
+                        >
+                          <option value="">-- Pilih Lokasi --</option>
+                          {activeLocations.map((loc) => (
+                            <option key={loc.id} value={loc.id}>
+                              {loc.name} ({loc.radius_meters} m)
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-[12px] text-[#6B7280]">
+                          Status lokasi rapat: Online (Tanpa Geofencing)
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <span className="text-[13px] font-medium text-[#111827]">
+                        Siapa yang mengikuti rapat *
+                      </span>
+                      <div className="flex flex-col gap-1.5">
+                        {(
+                          [
+                            {
+                              value: 'ALL_ACTIVE',
+                              label: 'Semua asisten aktif',
+                            },
+                            {
+                              value: 'PROKER_MEMBERS',
+                              label: 'Ambil panitia dari proker',
+                            },
+                            { value: 'LAB_DIVISIONS', label: 'Divisi' },
+                            { value: 'CUSTOM_LIST', label: 'Isi sendiri' },
+                          ] as const
+                        ).map((opt) => (
+                          <label
+                            key={opt.value}
+                            className="flex cursor-pointer items-center gap-2 text-[13px] text-[#111827]"
+                          >
+                            <input
+                              type="radio"
+                              name="qr-participant-mode"
+                              checked={qrParticipantMode === opt.value}
+                              onChange={() => setQrParticipantMode(opt.value)}
+                              className="h-4 w-4 accent-[#1E242B]"
+                            />
+                            <span>{opt.label}</span>
+                          </label>
+                        ))}
+                      </div>
+
+                      {qrParticipantMode === 'PROKER_MEMBERS' ? (
+                        <div className="max-h-[150px] space-y-1.5 overflow-y-auto rounded-[10px] border border-[#D1D5DB] bg-white p-2.5">
+                          {prokerOptions.length === 0 ? (
+                            <p className="text-[12px] text-[#6B7280]">
+                              Belum ada program kerja tersedia.
+                            </p>
+                          ) : (
+                            prokerOptions.map((pr) => (
+                              <label
+                                key={pr.id}
+                                className="flex cursor-pointer items-center gap-2 text-[12px] text-[#111827]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={qrProkerIds.includes(pr.id)}
+                                  onChange={() =>
+                                    toggleStringSelection(
+                                      qrProkerIds,
+                                      pr.id,
+                                      setQrProkerIds
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded accent-[#1E242B]"
+                                />
+                                <span className="truncate">{pr.name}</span>
+                              </label>
+                            ))
+                          )}
+                        </div>
+                      ) : null}
+
+                      {qrParticipantMode === 'LAB_DIVISIONS' ? (
+                        <div className="max-h-[150px] space-y-1.5 overflow-y-auto rounded-[10px] border border-[#D1D5DB] bg-white p-2.5">
+                          {divisionOptions.length === 0 ? (
+                            <p className="text-[12px] text-[#6B7280]">
+                              Belum ada divisi tersedia.
+                            </p>
+                          ) : (
+                            divisionOptions.map((div) => (
+                              <label
+                                key={div.id}
+                                className="flex cursor-pointer items-center gap-2 text-[12px] text-[#111827]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={qrDivisionIds.includes(div.id)}
+                                  onChange={() =>
+                                    toggleStringSelection(
+                                      qrDivisionIds,
+                                      div.id,
+                                      setQrDivisionIds
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded accent-[#1E242B]"
+                                />
+                                <span className="truncate">{div.name}</span>
+                              </label>
+                            ))
+                          )}
+                        </div>
+                      ) : null}
+
+                      {qrParticipantMode === 'CUSTOM_LIST' ? (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            value={qrAssistantSearch}
+                            onChange={(e) =>
+                              setQrAssistantSearch(e.target.value)
+                            }
+                            placeholder="Cari nama atau NIM asisten..."
+                            className="h-9 w-full rounded-[10px] border border-[#D1D5DB] bg-white px-3 text-[12px] text-[#111827]"
+                          />
+                          <div className="max-h-[150px] space-y-1.5 overflow-y-auto rounded-[10px] border border-[#D1D5DB] bg-white p-2.5">
+                            {assistantOptions
+                              .filter((a) => {
+                                const q = qrAssistantSearch
+                                  .trim()
+                                  .toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  a.nim.toLowerCase().includes(q) ||
+                                  (a.full_name ?? '')
+                                    .toLowerCase()
+                                    .includes(q) ||
+                                  (a.nickname ?? '').toLowerCase().includes(q)
+                                );
+                              })
+                              .map((a) => (
+                                <label
+                                  key={a.id}
+                                  className="flex cursor-pointer items-center gap-2 text-[12px] text-[#111827]"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={qrAssistantIds.includes(a.id)}
+                                    onChange={() =>
+                                      toggleStringSelection(
+                                        qrAssistantIds,
+                                        a.id,
+                                        setQrAssistantIds
+                                      )
+                                    }
+                                    className="h-3.5 w-3.5 rounded accent-[#1E242B]"
+                                  />
+                                  <span className="truncate">
+                                    {a.full_name ?? a.nim} ({a.nim})
+                                  </span>
+                                </label>
+                              ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
-            <p className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] p-3 text-[#4B5563]">
-              {selectedEvent.description ?? 'Tidak ada deskripsi tambahan.'}
-            </p>
           </div>
-        ) : null}
-      </SoftModal>
+        </SoftModal>
+
+        {/* 15V Modal Detail Agenda */}
+        <SoftModal
+          open={Boolean(selectedEvent) && !deleteConfirmOpen}
+          title="Detail Agenda Lab"
+          subtitle={selectedEvent?.category}
+          icon={<CalendarRange className="h-4 w-4" strokeWidth={1.75} />}
+          iconTone="blue"
+          onClose={() => setSelectedEvent(null)}
+          leftFooter={
+            selectedEvent && canModifySelected ? (
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 text-[12px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Hapus</span>
+              </button>
+            ) : undefined
+          }
+          footer={
+            selectedEvent ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEvent(null)}
+                  className="flex h-9 items-center justify-center rounded-lg border border-[#D1D5DB] bg-white px-4 text-[13px] font-semibold text-[#374151]"
+                >
+                  Tutup
+                </button>
+                {selectedEvent.attendance_qr?.can_manage_qr ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sid = selectedEvent.attendance_qr?.session_id;
+                      setSelectedEvent(null);
+                      if (sid) setActiveQrSessionId(sid);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3.5 text-[13px] font-semibold text-[#111827] hover:bg-[#F8F9FA]"
+                  >
+                    <QrCode className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Tampilkan QR</span>
+                  </button>
+                ) : null}
+                {canModifySelected ? (
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedEvent)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E242B] px-4 text-[13px] font-semibold text-white hover:bg-[#111827]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Edit Agenda</span>
+                  </button>
+                ) : null}
+              </>
+            ) : null
+          }
+        >
+          {selectedEvent ? (
+            <div className="flex flex-col gap-3 text-[13px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                    resolveCategoryStyleByName(
+                      selectedEvent.category,
+                      categories
+                    ).badgeClass
+                  }`}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      backgroundColor: resolveCategoryStyleByName(
+                        selectedEvent.category,
+                        categories
+                      ).dotColor,
+                    }}
+                  />
+                  <span>{selectedEvent.category}</span>
+                </span>
+
+                {selectedEvent.attendance_qr?.has_qr ? (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                      selectedEvent.attendance_qr.qr_is_open
+                        ? 'bg-[#ECFDF5] text-[#15803D]'
+                        : 'bg-[#FEF2F2] text-[#DC2626]'
+                    }`}
+                  >
+                    <QrCode className="h-3 w-3" strokeWidth={1.75} />
+                    <span>
+                      {selectedEvent.attendance_qr.qr_is_open
+                        ? 'QR Dibuka'
+                        : 'QR Ditutup'}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+              <div className="text-[16px] font-bold text-[#111827]">
+                {selectedEvent.title}
+              </div>
+              <div className="text-[12px] text-[#6B7280]">
+                {selectedEvent.start_date} s/d {selectedEvent.end_date}
+              </div>
+              {selectedEvent.location ? (
+                <div className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563]">
+                  <MapPin className="h-3.5 w-3.5" />
+                  <span>{selectedEvent.location}</span>
+                </div>
+              ) : null}
+              {selectedEvent.attendance_qr?.has_qr ? (
+                <div className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563]">
+                  {selectedEvent.attendance_qr.geofence_enabled ? (
+                    <>
+                      <MapPin className="h-3.5 w-3.5" />
+                      <span>
+                        Geofencing:{' '}
+                        {selectedEvent.attendance_qr.location_name ?? '-'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Wifi className="h-3.5 w-3.5" />
+                      <span>Absensi Online (Tanpa Geofencing)</span>
+                    </>
+                  )}
+                </div>
+              ) : null}
+              <p className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] p-3 text-[#4B5563]">
+                {selectedEvent.description ?? 'Tidak ada deskripsi tambahan.'}
+              </p>
+            </div>
+          ) : null}
+        </SoftModal>
+
+        <QrSessionModal
+          open={Boolean(activeQrSessionId)}
+          sessionId={activeQrSessionId}
+          onClose={() => setActiveQrSessionId(null)}
+          onUpdated={() => void loadCalendar()}
+        />
 
       {/* 15W Modal Konfirmasi Hapus Agenda */}
       <SoftModal

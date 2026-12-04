@@ -28,6 +28,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import {
+  AttendanceSettingsSection,
+  type AttendanceSettingsMeetingPerm,
+} from '@/components/settings/attendance-settings-section';
 import { SoftModal } from '@/components/ui/soft-modal';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import {
@@ -89,6 +93,7 @@ type SettingsSectionId =
   | 'proker-role'
   | 'kas-asisten'
   | 'kalender-lab'
+  | 'absensi-draft'
   | 'berita-internal'
   | 'reset-pw-cms'
   | 'settings-access'
@@ -325,6 +330,8 @@ export default function SettingsRbacPage() {
   const canManageJabatan = permissions['master.jabatan'] === 'CRUD';
   const canManageCalendarCategories =
     permissions['kalender.kategori'] === 'ALLOWED';
+  const canManageAttendanceLocations =
+    permissions['absensi.lokasi'] === 'ALLOWED';
   const canManageNotifSettings =
     permissions['notifikasi.settings'] === 'ALLOWED';
   const [activeSection, setActiveSection] =
@@ -443,6 +450,7 @@ export default function SettingsRbacPage() {
     lab_divisions: LabDivision[];
     jabatan_permissions: JabatanPermissionItem[];
     proker_role_permissions: ProkerRolePermissionItem[];
+    meeting_role_permissions?: AttendanceSettingsMeetingPerm[];
   }>(canAccessSettings ? '/api/settings/rbac' : null, {
     topics: ['settings'],
     staleTimeMs: 4000,
@@ -695,6 +703,10 @@ export default function SettingsRbacPage() {
   );
   const prokerPermissions = useMemo(
     () => rbacData?.proker_role_permissions ?? [],
+    [rbacData]
+  );
+  const meetingRolePermissions = useMemo(
+    () => rbacData?.meeting_role_permissions ?? [],
     [rbacData]
   );
   const calendarConfig = calConfigData?.config ?? {
@@ -1347,6 +1359,11 @@ export default function SettingsRbacPage() {
                 'kalender-lab',
                 'Kalender Lab',
                 'kalender.lab'
+              )}
+              {renderSidebarLink(
+                'absensi-draft',
+                'Absensi & Draft',
+                'kalender.qr'
               )}
               {renderSidebarLink(
                 'berita-internal',
@@ -2066,6 +2083,20 @@ export default function SettingsRbacPage() {
                 defaultFallback: 'DENIED',
               })}
             </div>
+          ) : null}
+
+          {/* 07-E2B: Absensi QR, Geofencing & Draft */}
+          {!loading && activeSection === 'absensi-draft' ? (
+            <AttendanceSettingsSection
+              jabatanPositions={jabatanPositions}
+              jabatanPermissions={jabatanPermissions}
+              meetingRolePermissions={meetingRolePermissions}
+              canManageJabatan={canManageJabatan}
+              canManageLocations={canManageAttendanceLocations}
+              onUpdateJabatanPermission={handleUpdateJabatanPermission}
+              onRefreshRbac={loadRbac}
+              onFeedback={setFeedback}
+            />
           ) : null}
 
           {/* 07-E3: Berita Internal */}

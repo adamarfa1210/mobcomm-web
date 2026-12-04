@@ -6,14 +6,18 @@ import {
   UpdateQrSessionStateInputSchema,
   VerifyQrScanInputSchema,
 } from '@mobcomm/shared';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import {
+  assistants,
   attendanceLocations,
   calendarEvents,
+  jabatanPositions,
+  labDivisions,
   meetingAttendanceRecords,
   meetingAttendanceSessions,
+  prokers,
 } from '../db/schema.js';
 import {
   calculateHaversineDistanceMeters,
@@ -209,6 +213,61 @@ export function createAttendanceRoutes(
   const auditService = new AuditLogService(db);
 
   router.use('*', requireAuth(db));
+
+  router.get(
+    '/participant-options',
+    requireJabatanPermission('kalender.qr', ['ALLOWED']),
+    async (c) => {
+      const [prokerRows, divisionRows, assistantRows] = await Promise.all([
+        db
+          .select({
+            id: prokers.id,
+            name: prokers.name,
+            status: prokers.status,
+          })
+          .from(prokers)
+          .orderBy(desc(prokers.created_at)),
+        db
+          .select({
+            id: labDivisions.id,
+            name: labDivisions.name,
+          })
+          .from(labDivisions)
+          .orderBy(asc(labDivisions.sort_order), asc(labDivisions.created_at)),
+        db
+          .select({
+            id: assistants.id,
+            nim: assistants.nim,
+            full_name: assistants.full_name,
+            nickname: assistants.nickname,
+            jabatan_name: jabatanPositions.name,
+            division_name: labDivisions.name,
+          })
+          .from(assistants)
+          .innerJoin(
+            jabatanPositions,
+            eq(assistants.jabatan_id, jabatanPositions.id)
+          )
+          .leftJoin(labDivisions, eq(assistants.division_id, labDivisions.id))
+          .where(
+            and(
+              eq(assistants.status, 'Aktif'),
+              eq(assistants.profile_completed, true)
+            )
+          )
+          .orderBy(asc(assistants.nim)),
+      ]);
+
+      return c.json(
+        {
+          prokers: prokerRows,
+          divisions: divisionRows,
+          assistants: assistantRows,
+        },
+        200
+      );
+    }
+  );
 
   // Master Lokasi Geofencing
   router.get('/locations', async (c) => {

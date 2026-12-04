@@ -8,10 +8,12 @@ import {
 import {
   AlignLeft,
   Calendar,
+  Camera,
   ChevronDown,
   ChevronsUpDown,
   FileEdit,
   FileText,
+  FolderArchive,
   FolderKanban,
   GitBranch,
   HelpCircle,
@@ -77,6 +79,10 @@ function renderNavIcon(id: string) {
       return <FileText {...iconProps} />;
     case 'kalender':
       return <Calendar {...iconProps} />;
+    case 'kamera':
+      return <Camera {...iconProps} />;
+    case 'draft':
+      return <FolderArchive {...iconProps} />;
     case 'berita':
       return <Newspaper {...iconProps} />;
     case 'berita-kelola':
@@ -185,6 +191,16 @@ export function AppShell({
   const isSidebarItemVisible = useCallback(
     (item: ErpNavItem): boolean => {
       if (item.ruleKey && hiddenMenus.includes(item.ruleKey)) {
+        return false;
+      }
+      if (item.id === 'kamera' && permissions['absensi.scan'] !== 'ALLOWED') {
+        return false;
+      }
+      if (
+        item.id === 'draft' &&
+        permissions['draft.access'] !== 'ALL' &&
+        permissions['draft.access'] !== 'SCOPED'
+      ) {
         return false;
       }
       if (item.id === 'settings' && permissions['settings.access'] !== 'ALLOWED') {

@@ -1049,6 +1049,22 @@ export const ERP_SIDEBAR_ITEMS: readonly ErpNavItem[] = [
     deferred: false,
   },
   {
+    id: 'kamera',
+    label: 'Kamera',
+    href: '/kamera',
+    group: 'Periode',
+    ruleKey: 'absensi.scan',
+    deferred: false,
+  },
+  {
+    id: 'draft',
+    label: 'Draft',
+    href: '/draft',
+    group: 'Periode',
+    ruleKey: 'draft.access',
+    deferred: false,
+  },
+  {
     id: 'berita',
     label: 'Berita Internal',
     href: '/berita',

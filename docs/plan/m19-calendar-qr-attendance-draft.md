@@ -1,7 +1,7 @@
 # m19-calendar-qr-attendance-draft — Sistem Absensi QR Kalender, Geofencing Dinamis, Kamera Scanner & Draft Fleksibel
 
 **Spec Reference:** `docs/decisions.md` (`ADR-005`, `ADR-009`, `ADR-013`, `ADR-016`, `ADR-018`, `ADR-022`, `ADR-024`, `ADR-025`, `ADR-029`), `docs/plan/m4-calendar-berita-cms.md`, `docs/plan/m14-calendar-categories-settings-rbac.md`  
-**Status:** `in-progress` *(Backend `M19a`–`M19e` selesai & teruji real-DB; UI `M19f`–`M19g` ditunda ke fase pengembangan ke depan atas arahan user)*
+**Status:** `in-progress` *(Backend `M19a`–`M19e` & Frontend UI `M19f` selesai; `M19g` Browser QA & Deploy VM `112` menunggu konfirmasi)*
 
 ---
 
@@ -89,8 +89,8 @@
 | `M19c` | **Integrasi Calendar Event ↔ Generate QR, Resolver 4 Opsi Peserta, Guard Edit/Hapus Creator+Admin & Kontrol Buka/Tutup QR** | `done` |
 | `M19d` | **Backend Scan QR (`verify` & `check-in` Haversine + Selfie), Status `Hadir`/`Telat`/`Tidak Hadir`, API `Draft` Fleksibel, Manual Override & SSE Topics** | `done` |
 | `M19e` | **Unit Tests (Haversine & Status Boundary), Real-DB E2E Suite (`m19`) & Quality Gate Backend** | `done` |
-| `M19f` | **[Deferred — Pengembangan Ke Depan] Frontend UI (`/settings`, `/kalender`, Sidebar `Kamera` & `Draft`, `/kamera`, `/draft`)** | `deferred` |
-| `M19g` | **[Deferred — Pengembangan Ke Depan] Browser Visual QA Desktop/Mobile, Sync Handoff MCP & Deploy VM `112`** | `deferred` |
+| `M19f` | **Frontend UI (`/settings`, `/kalender`, Sidebar `Kamera` & `Draft`, `/kamera`, `/draft`)** | `done` |
+| `M19g` | **Browser Visual QA Desktop/Mobile, Sync Handoff MCP & Deploy VM `112`** | `planned` |
 
 ---
 
@@ -164,17 +164,17 @@
 - [x] **`M19e.3`** Jalankan gate kode: `npm run lint`, `npm run typecheck`, `npm run build` (4 workspace), unit test, dan full `npm run test:e2e` (`m0`–`m19`).
 - [x] **`M19e.4`** Perbarui status slice `M19a`–`M19e` di dokumen ini setelah backend & E2E lulus.
 
-### Slice `M19f` — `[Deferred — Pengembangan Ke Depan]` Frontend UI
-- [ ] **`M19f.1`** Tambahkan metadata menu sidebar **`Kamera`** (`/kamera`, rule `'absensi.scan'`) dan **`Draft`** (`/draft`, rule `'draft.access'`) di `packages/shared` & komponen navigasi `apps/erp` (ikon Lucide sesuai UI Kit V2 `ADR-009`).
-- [ ] **`M19f.2`** Tambahkan dependensi UI QR (`html5-qrcode` dan `qrcode.react`) di `apps/erp/package.json`.
-- [ ] **`M19f.3`** Perbarui `apps/erp/src/app/(portal)/settings/page.tsx`:
-  - Section **Absensi & Geofencing**: card **Master Lokasi Geofencing** (Tambah/Edit nama, lat, lng, radius, tombol *"Gunakan Lokasi Saat Ini"*, aktif/nonaktif, drag-and-drop `sort_order`, hapus).
+### Slice `M19f` — Frontend UI
+- [x] **`M19f.1`** Tambahkan metadata menu sidebar **`Kamera`** (`/kamera`, rule `'absensi.scan'`) dan **`Draft`** (`/draft`, rule `'draft.access'`) di `packages/shared` & komponen navigasi `apps/erp` (ikon Lucide sesuai UI Kit V2 `ADR-009`).
+- [x] **`M19f.2`** Tambahkan dependensi UI QR (`html5-qrcode` dan `qrcode.react`) di `apps/erp/package.json` serta perbarui `Permissions-Policy` di `nginx/default.conf` dan endpoint lookup `/api/attendance/participant-options`.
+- [x] **`M19f.3`** Perbarui `apps/erp/src/app/(portal)/settings/page.tsx`:
+  - Section **Absensi & Draft**: card **Master Lokasi Geofencing** (Tambah/Edit nama, lat, lng, radius, tombol *"Gunakan Lokasi Saat Ini"*, aktif/nonaktif, drag-and-drop `sort_order`, hapus).
   - Accordion RBAC Jabatan (`kalender.qr`, `absensi.scan`, `absensi.lokasi`, `draft.access`) dan section **Peran Rapat** (`Pembuat Rapat` & `Peserta Rapat`).
-- [ ] **`M19f.4`** Perbarui `apps/erp/src/app/(portal)/kalender/page.tsx`:
-  - Modal Tambah Agenda (`15U`): checkbox `Generate QR`, input jam & menit tutup QR, checkbox aktifkan lokasi + dropdown Master Lokasi (tidak dicentang = `Online`), dan selector 4 opsi peserta (`Semua Asisten Aktif`, `Panitia Proker` multi-select, `Divisi` multi-select, `Isi Sendiri`).
+- [x] **`M19f.4`** Perbarui `apps/erp/src/app/(portal)/kalender/page.tsx`:
+  - Modal Tambah Agenda (`15U`): checkbox `Generate QR Absensi`, input jam & menit tutup QR, checkbox aktifkan lokasi + dropdown Master Lokasi (tidak dicentang = `Online`), dan selector 4 opsi peserta (`Semua Asisten Aktif`, `Panitia Proker` multi-select, `Divisi` multi-select, `Isi Sendiri`).
   - Modal Detail Agenda (`15V`): tetap tampil untuk semua asisten sebagai informasi; khusus Pembuat Rapat & `Admin` tampilkan QR Code (`qrcode.react`), tombol **Buka / Tutup QR**, atur jam tutup, serta sembunyikan tombol Edit/Hapus bagi non-creator non-Admin bila agenda ber-QR.
-- [ ] **`M19f.5`** Buat halaman `apps/erp/src/app/(portal)/kamera/page.tsx`: langsung membuka kamera scanner (`html5-qrcode`) → ambil GPS browser → validasi `POST /api/attendance/scan/verify` → buka kamera depan ambil foto selfie → upload ke `/api/media/upload` (`folder: 'attendance-selfies'`) → submit `POST /api/attendance/check-in` dengan indikator status `Hadir` / `Telat`.
-- [ ] **`M19f.6`** Buat halaman `apps/erp/src/app/(portal)/draft/page.tsx`: kerangka hub fleksibel dengan tab kategori tipe draft (tahap awal `Kehadiran Rapat`), tampilan rekap penuh + modal preview selfie + modal koreksi status manual + export CSV untuk Pembuat Rapat/`ALL`, dan tampilan ringkas `SELF_ONLY` untuk Peserta Rapat.
+- [x] **`M19f.5`** Buat halaman `apps/erp/src/app/(portal)/kamera/page.tsx`: langsung membuka kamera scanner (`html5-qrcode`) → ambil GPS browser → validasi `POST /api/attendance/scan/verify` → buka kamera depan ambil foto selfie → upload ke `/api/media/upload` (`folder: 'attendance-selfies'`) → submit `POST /api/attendance/check-in` dengan indikator status `Hadir` / `Telat`.
+- [x] **`M19f.6`** Buat halaman `apps/erp/src/app/(portal)/draft/page.tsx`: kerangka hub fleksibel dengan tab kategori tipe draft (tahap awal `Kehadiran Rapat`), tampilan rekap penuh + modal preview selfie + modal koreksi status manual + export CSV untuk Pembuat Rapat/`ALL`, dan tampilan ringkas `SELF_ONLY` untuk Peserta Rapat.
 
 ### Slice `M19g` — `[Deferred — Pengembangan Ke Depan]` Browser QA, Handoff MCP & Deploy
 - [ ] **`M19g.1`** Jalankan Browser Visual & Interactive QA lokal (`1280x800` & `390x844`) pada `/settings`, `/kalender`, `/kamera`, dan `/draft`, memastikan `0` console errors dan `0 [OPEN]` di `docs/screens/problems.txt`.
