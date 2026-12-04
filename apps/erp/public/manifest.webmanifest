@@ -1,0 +1,18 @@
+{
+  "name": "ERP Mobcomm — Mobile Communication Laboratory",
+  "short_name": "ERP Mobcomm",
+  "description": "Portal ERP Internal Mobile Communication Laboratory Telkom University",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F4F5F6",
+  "theme_color": "#1E242B",
+  "icons": [
+    {
+      "src": "/assets/logo-mobcomm.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

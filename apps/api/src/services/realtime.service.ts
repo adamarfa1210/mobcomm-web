@@ -12,13 +12,15 @@ export type RealtimeTopic =
   | 'news'
   | 'reset-password'
   | 'settings'
-  | 'profile';
+  | 'profile'
+  | 'notifications';
 
 export interface RealtimeEventPayload {
   topics: RealtimeTopic[];
   path: string;
   method: string;
   ts: number;
+  targetAssistantIds?: string[];
 }
 
 const INVALIDATION_EVENT = 'invalidate';
@@ -80,6 +82,9 @@ export function resolveTopicsForPath(path: string): RealtimeTopic[] {
   }
   if (path.startsWith('/api/settings/mcp-tokens')) {
     return ['settings', 'profile', 'auth', 'assistants'];
+  }
+  if (path.startsWith('/api/settings/notifications')) {
+    return ['settings', 'notifications'];
   }
   if (path.startsWith('/api/settings')) {
     return ['settings', 'auth', 'assistants', 'dashboard'];

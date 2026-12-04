@@ -4,23 +4,31 @@ import {
   JABATAN_RULE_ALLOWED_LEVELS,
   JABATAN_RULE_KEYS,
   MEETING_RULE_ALLOWED_LEVELS,
+  NOTIFICATION_EVENT_CATALOG,
+  PROKER_ROLES,
   PROKER_RULE_ALLOWED_LEVELS,
   ReorderItemsInputSchema,
   UpdateDivisionInputSchema,
   UpdateJabatanInputSchema,
   UpdateJabatanPermissionInputSchema,
   UpdateMeetingRolePermissionInputSchema,
+  UpdateNotificationRolePoliciesInputSchema,
   UpdateProkerRolePermissionInputSchema,
 } from '@mobcomm/shared';
 import { asc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppDatabase } from '../db/index.js';
 import {
+  seedDefaultNotificationPoliciesForJabatan,
+  type AppDatabase,
+} from '../db/index.js';
+import {
+  agentTokens,
   assistants,
   jabatanPermissions,
   jabatanPositions,
   labDivisions,
   meetingRolePermissions,
+  notificationRolePolicies,
   prokerRolePermissions,
 } from '../db/schema.js';
 import { isProtectedAdminJabatan } from '../lib/jabatan-security.js';
@@ -32,6 +40,7 @@ import {
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
 import { McpTokenService } from '../services/mcp-token.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 
 function resolveFullOrderedIds(
   requestedIds: readonly string[],
@@ -57,7 +66,8 @@ function resolveFullOrderedIds(
 }
 
 export function createSettingsRoutes(
-  db: AppDatabase
+  db: AppDatabase,
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -188,7 +198,8 @@ export function createSettingsRoutes(
         const defaultAccess =
           ruleKey === 'kas.pengajuan' ||
           ruleKey === 'mcp.access' ||
-          ruleKey === 'absensi.scan'
+          ruleKey === 'absensi.scan' ||
+          ruleKey === 'notifikasi.manage_self'
             ? 'ALLOWED'
             : ruleKey === 'draft.access'
               ? 'SCOPED'
@@ -207,6 +218,8 @@ export function createSettingsRoutes(
           access_level: defaultAccess,
         });
       }
+
+      await seedDefaultNotificationPoliciesForJabatan(db, created.id);
 
       await auditService.record({
         entity_type: 'jabatan_position',
@@ -842,6 +855,8 @@ export function createSettingsRoutes(
         isProtectedAdminJabatan(targetJabatan) &&
         ((parsed.data.rule_key === 'settings.access' &&
           parsed.data.access_level !== 'ALLOWED') ||
+          (parsed.data.rule_key === 'notifikasi.settings' &&
+            parsed.data.access_level !== 'ALLOWED') ||
           (parsed.data.rule_key === 'master.jabatan' &&
             parsed.data.access_level !== 'CRUD'))
       ) {
@@ -1019,6 +1034,136 @@ export function createSettingsRoutes(
   );
 
   router.get(
+    '/notifications/policies',
+    requireJabatanPermission('notifikasi.settings', ['ALLOWED']),
+    async (c) => {
+      const [positions, policies] = await Promise.all([
+        db
+          .select()
+          .from(jabatanPositions)
+          .orderBy(asc(jabatanPositions.sort_order), asc(jabatanPositions.created_at)),
+        db.select().from(notificationRolePolicies),
+      ]);
+
+      return c.json(
+        {
+          catalog: NOTIFICATION_EVENT_CATALOG,
+          jabatan_positions: positions,
+          proker_roles: PROKER_ROLES,
+          policies,
+        },
+        200
+      );
+    }
+  );
+
+  router.put(
+    '/notifications/policies',
+    requireJabatanPermission('notifikasi.settings', ['ALLOWED']),
+    async (c) => {
+      const auth = c.get('auth');
+      const body = await c.req.json().catch(() => null);
+      const parsed = UpdateNotificationRolePoliciesInputSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: 'VALIDATION_ERROR',
+            message:
+              parsed.error.issues[0]?.message ??
+              'Input perubahan policy notifikasi tidak valid',
+          },
+          400
+        );
+      }
+
+      const catalogMap = new Map(
+        NOTIFICATION_EVENT_CATALOG.map((item) => [item.key, item])
+      );
+      const positions = await db.select().from(jabatanPositions);
+      const jabatanIds = new Set(positions.map((p) => p.id));
+      const prokerRoleSet = new Set<string>(PROKER_ROLES);
+
+      for (const item of parsed.data.policies) {
+        const meta = catalogMap.get(item.event_key);
+        if (!meta || meta.scopeType !== item.scope_type) {
+          return c.json(
+            {
+              error: 'VALIDATION_ERROR',
+              message: `Event ${item.event_key} tidak sesuai dengan scope ${item.scope_type}`,
+            },
+            400
+          );
+        }
+        if (item.scope_type === 'JABATAN' && !jabatanIds.has(item.scope_key)) {
+          return c.json(
+            {
+              error: 'NOT_FOUND',
+              message: `Jabatan dengan ID ${item.scope_key} tidak ditemukan`,
+            },
+            404
+          );
+        }
+        if (
+          item.scope_type === 'PROKER_ROLE' &&
+          !prokerRoleSet.has(item.scope_key)
+        ) {
+          return c.json(
+            {
+              error: 'VALIDATION_ERROR',
+              message: `Role proker ${item.scope_key} tidak valid`,
+            },
+            400
+          );
+        }
+      }
+
+      const updatedRows = await db.transaction(async (tx) => {
+        const rows = [];
+        for (const item of parsed.data.policies) {
+          const [upserted] = await tx
+            .insert(notificationRolePolicies)
+            .values({
+              scope_type: item.scope_type,
+              scope_key: item.scope_key,
+              event_key: item.event_key,
+              in_app_enabled: item.in_app_enabled,
+              push_enabled: item.push_enabled,
+              updated_at: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: [
+                notificationRolePolicies.scope_type,
+                notificationRolePolicies.scope_key,
+                notificationRolePolicies.event_key,
+              ],
+              set: {
+                in_app_enabled: item.in_app_enabled,
+                push_enabled: item.push_enabled,
+                updated_at: new Date(),
+              },
+            })
+            .returning();
+          if (upserted) {
+            rows.push(upserted);
+          }
+        }
+        return rows;
+      });
+
+      await auditService.record({
+        entity_type: 'notification_role_policy',
+        entity_id: 'bulk',
+        action: 'UPDATE_NOTIFICATION_POLICIES',
+        performed_by: auth.assistant.nim,
+        details: { count: updatedRows.length },
+      });
+
+      return c.json({ policies: updatedRows }, 200);
+    }
+  );
+
+  router.get(
     '/mcp-tokens',
     requireJabatanPermission('settings.integrasi', ['ALLOWED']),
     async (c) => {
@@ -1034,6 +1179,14 @@ export function createSettingsRoutes(
     async (c) => {
       const auth = c.get('auth');
       const tokenId = c.req.param('id');
+      const [targetToken] = await db
+        .select({
+          assistant_id: agentTokens.assistant_id,
+          name: agentTokens.name,
+        })
+        .from(agentTokens)
+        .where(eq(agentTokens.id, tokenId));
+
       const outcome = await mcpTokenService.revokeByAdmin(
         tokenId,
         auth.assistant.nim
@@ -1050,6 +1203,19 @@ export function createSettingsRoutes(
           { error: 'ALREADY_REVOKED', message: 'Token MCP sudah dicabut' },
           409
         );
+      }
+
+      if (notificationService && targetToken) {
+        await notificationService.dispatchToAssistantIds({
+          eventKey: 'account.mcp_token_revoked',
+          assistantIds: [targetToken.assistant_id],
+          title: 'Token MCP Dicabut Admin',
+          body: `Token MCP "${targetToken.name}" telah dicabut oleh Admin.`,
+          actionUrl: '/profil?tab=mcp',
+          entityType: 'agent_token',
+          entityId: tokenId,
+          actorAssistantId: auth.assistant.id,
+        });
       }
 
       return c.json({ status: 'revoked' }, 200);

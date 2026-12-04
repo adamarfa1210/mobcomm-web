@@ -14,6 +14,7 @@ import {
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 
 function slugifyTitle(title: string): string {
   const base = title
@@ -24,7 +25,8 @@ function slugifyTitle(title: string): string {
 }
 
 export function createNewsRoutes(
-  db: AppDatabase
+  db: AppDatabase,
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -125,6 +127,27 @@ export function createNewsRoutes(
         },
       });
 
+      if (
+        notificationService &&
+        created &&
+        created.is_published &&
+        (created.target_audience === 'INTERNAL' ||
+          created.target_audience === 'BOTH')
+      ) {
+        await notificationService.dispatchToAllActiveAssistants({
+          eventKey: 'news.internal_published',
+          title: created.is_featured
+            ? 'Berita Prioritas Baru'
+            : 'Berita Internal Baru',
+          body: created.title,
+          actionUrl: '/berita',
+          entityType: 'news_article',
+          entityId: created.id,
+          actorAssistantId: auth.assistant.id,
+          forcePushOff: !created.is_featured,
+        });
+      }
+
       return c.json({ article: created }, 201);
     }
   );
@@ -187,6 +210,28 @@ export function createNewsRoutes(
         performed_by: auth.assistant.nim,
         details: { title: updated?.title ?? parsed.data.title },
       });
+
+      if (
+        notificationService &&
+        updated &&
+        !existing[0].is_published &&
+        updated.is_published &&
+        (updated.target_audience === 'INTERNAL' ||
+          updated.target_audience === 'BOTH')
+      ) {
+        await notificationService.dispatchToAllActiveAssistants({
+          eventKey: 'news.internal_published',
+          title: updated.is_featured
+            ? 'Berita Prioritas Baru'
+            : 'Berita Internal Baru',
+          body: updated.title,
+          actionUrl: '/berita',
+          entityType: 'news_article',
+          entityId: updated.id,
+          actorAssistantId: auth.assistant.id,
+          forcePushOff: !updated.is_featured,
+        });
+      }
 
       return c.json({ article: updated }, 200);
     }

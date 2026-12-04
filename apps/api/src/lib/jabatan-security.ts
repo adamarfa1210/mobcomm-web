@@ -12,6 +12,7 @@ const PRIVILEGED_RULE_LEVELS: Record<string, string[]> = {
   'settings.access': ['ALLOWED'],
   'master.asisten_admin': ['ALLOWED'],
   'master.jabatan': ['CRUD'],
+  'notifikasi.settings': ['ALLOWED'],
 };
 
 /**

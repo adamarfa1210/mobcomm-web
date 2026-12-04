@@ -7,11 +7,14 @@ import type {
   JabatanAccessLevel,
   JabatanCategory,
   JabatanRuleKey,
+  NotificationEventCatalogItem,
+  NotificationRolePolicyDto,
   ProkerAccessLevel,
   ProkerRole,
   ProkerRuleKey,
 } from '@mobcomm/shared';
 import {
+  Bell,
   Briefcase,
   Calendar,
   ChevronDown,
@@ -26,6 +29,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { SoftModal } from '@/components/ui/soft-modal';
+import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import {
   CALENDAR_CATEGORY_COLOR_OPTIONS,
   getCalendarCategoryColorStyle,
@@ -88,6 +92,7 @@ type SettingsSectionId =
   | 'berita-internal'
   | 'reset-pw-cms'
   | 'settings-access'
+  | 'notifikasi'
   | 'google-calendar-mcp';
 
 interface RuleDefinition {
@@ -320,6 +325,8 @@ export default function SettingsRbacPage() {
   const canManageJabatan = permissions['master.jabatan'] === 'CRUD';
   const canManageCalendarCategories =
     permissions['kalender.kategori'] === 'ALLOWED';
+  const canManageNotifSettings =
+    permissions['notifikasi.settings'] === 'ALLOWED';
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>('master-asisten');
   const [expandedRule, setExpandedRule] = useState<string>('master.asisten');
@@ -415,6 +422,18 @@ export default function SettingsRbacPage() {
   const [duesAmountInput, setDuesAmountInput] = useState('15000');
   const [duesPeriodSaving, setDuesPeriodSaving] = useState(false);
 
+  // Notifikasi & Policy Matrix (M17)
+  const [notifPolicyTab, setNotifPolicyTab] = useState<'jabatan' | 'proker'>(
+    'jabatan'
+  );
+  const [selectedPolicyJabatanId, setSelectedPolicyJabatanId] =
+    useState<string>('');
+  const [selectedPolicyProkerRole, setSelectedPolicyProkerRole] =
+    useState<ProkerRole>('PENANGGUNG_JAWAB');
+  const [savingNotifPolicyKey, setSavingNotifPolicyKey] = useState<string | null>(
+    null
+  );
+
   const {
     data: rbacData,
     isLoading: rbacLoading,
@@ -465,6 +484,27 @@ export default function SettingsRbacPage() {
     canAccessSettings ? '/api/calendar/categories' : null,
     {
       topics: ['calendar', 'settings'],
+      staleTimeMs: 4000,
+    }
+  );
+
+  const {
+    data: notifPoliciesData,
+    isLoading: notifPoliciesLoading,
+    refresh: refreshNotifPolicies,
+  } = useRealtimeQuery<{
+    catalog: NotificationEventCatalogItem[];
+    jabatan_positions: JabatanPosition[];
+    proker_roles: ProkerRole[];
+    policies: NotificationRolePolicyDto[];
+  }>(
+    canAccessSettings &&
+      canManageNotifSettings &&
+      activeSection === 'notifikasi'
+      ? '/api/settings/notifications/policies'
+      : null,
+    {
+      topics: ['settings', 'notifications'],
       staleTimeMs: 4000,
     }
   );
@@ -1330,6 +1370,11 @@ export default function SettingsRbacPage() {
                 'settings-access',
                 'Akses Settings Sidebar',
                 'settings.access'
+              )}
+              {renderSidebarLink(
+                'notifikasi',
+                'Notifikasi & Policy',
+                'notifikasi.manage_self'
               )}
               {renderSidebarLink(
                 'google-calendar-mcp',
@@ -2210,6 +2255,288 @@ export default function SettingsRbacPage() {
                         ) : null}
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/* M17: Notifikasi, Hak Ubah Sendiri & Policy Matrix Per Jabatan / Role Proker */}
+          {!loading && activeSection === 'notifikasi' ? (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-[#2563EB]" strokeWidth={1.75} />
+                <h2 className="text-[15px] font-bold text-[#111827]">
+                  Notifikasi — RBAC &amp; Policy Per Jabatan / Role Proker
+                </h2>
+              </div>
+
+              {renderJabatanRuleAccordion({
+                ruleKey: 'notifikasi.manage_self',
+                title:
+                  'Hak Mengubah Status / Preferensi Notifikasi Akun Sendiri (/profil)',
+                options: ALLOW_DENY_OPTIONS,
+                defaultFallback: 'ALLOWED',
+              })}
+
+              {renderJabatanRuleAccordion({
+                ruleKey: 'notifikasi.settings',
+                title:
+                  'Hak Mengelola Matriks Policy Notifikasi di Settings (/settings)',
+                options: ALLOW_DENY_OPTIONS,
+                defaultFallback: 'DENIED',
+              })}
+
+              <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-bold text-[#111827]">
+                      Matriks Policy Notifikasi Per Role
+                    </div>
+                    <p className="mt-0.5 text-[12px] text-[#6B7280]">
+                      Atur event notifikasi mana saja yang diterima per Jabatan
+                      kepengurusan dan per Role Kepanitiaan Proker.
+                    </p>
+                  </div>
+                </div>
+
+                {!canManageNotifSettings ? (
+                  <p className="mt-3 text-[12px] text-[#6B7280]">
+                    Jabatan Anda memerlukan izin{' '}
+                    <code>notifikasi.settings = ALLOWED</code> untuk mengatur
+                    matriks policy notifikasi.
+                  </p>
+                ) : notifPoliciesLoading && !notifPoliciesData ? (
+                  <div className="py-8 text-center text-[12px] text-[#6B7280]">
+                    Memuat matriks policy notifikasi...
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-4">
+                    <UnderlineTabs
+                      tabs={[
+                        { id: 'jabatan', label: 'Policy Per Jabatan' },
+                        { id: 'proker', label: 'Policy Per Role Proker' },
+                      ]}
+                      activeTab={notifPolicyTab}
+                      onTabChange={(tab) =>
+                        setNotifPolicyTab(tab as 'jabatan' | 'proker')
+                      }
+                    />
+
+                    {(() => {
+                      const catalog = notifPoliciesData?.catalog ?? [];
+                      const allPolicies = notifPoliciesData?.policies ?? [];
+                      const positions =
+                        notifPoliciesData?.jabatan_positions ?? [];
+                      const activeJabatanId =
+                        selectedPolicyJabatanId || positions[0]?.id || '';
+                      const scopeType =
+                        notifPolicyTab === 'jabatan'
+                          ? 'JABATAN'
+                          : 'PROKER_ROLE';
+                      const scopeKey =
+                        notifPolicyTab === 'jabatan'
+                          ? activeJabatanId
+                          : selectedPolicyProkerRole;
+                      const filteredEvents = catalog.filter(
+                        (ev) => ev.scopeType === scopeType
+                      );
+
+                      async function handleTogglePolicy(
+                        ev: NotificationEventCatalogItem,
+                        field: 'in_app_enabled' | 'push_enabled',
+                        nextValue: boolean
+                      ) {
+                        if (!scopeKey) return;
+                        const existing = allPolicies.find(
+                          (p) =>
+                            p.scope_type === scopeType &&
+                            p.scope_key === scopeKey &&
+                            p.event_key === ev.key
+                        );
+                        const curInApp =
+                          existing?.in_app_enabled ?? ev.defaultInApp;
+                        const curPush = existing?.push_enabled ?? ev.defaultPush;
+
+                        setSavingNotifPolicyKey(`${scopeKey}:${ev.key}:${field}`);
+                        setFeedback(null);
+                        try {
+                          const res = await fetch(
+                            '/api/settings/notifications/policies',
+                            {
+                              method: 'PUT',
+                              credentials: 'include',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                policies: [
+                                  {
+                                    scope_type: scopeType,
+                                    scope_key: scopeKey,
+                                    event_key: ev.key,
+                                    in_app_enabled:
+                                      field === 'in_app_enabled'
+                                        ? nextValue
+                                        : curInApp,
+                                    push_enabled:
+                                      field === 'push_enabled'
+                                        ? nextValue
+                                        : curPush,
+                                  },
+                                ],
+                              }),
+                            }
+                          );
+                          const data = (await res.json().catch(() => null)) as {
+                            message?: string;
+                          } | null;
+                          if (!res.ok) {
+                            setFeedback({
+                              type: 'error',
+                              text:
+                                data?.message ??
+                                'Gagal memperbarui policy notifikasi',
+                            });
+                            return;
+                          }
+                          await refreshNotifPolicies();
+                        } finally {
+                          setSavingNotifPolicyKey(null);
+                        }
+                      }
+
+                      return (
+                        <div className="space-y-3">
+                          {notifPolicyTab === 'jabatan' ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label
+                                htmlFor="notif-policy-jabatan-select"
+                                className="text-[12px] font-semibold text-[#374151]"
+                              >
+                                Pilih Jabatan:
+                              </label>
+                              <select
+                                id="notif-policy-jabatan-select"
+                                value={activeJabatanId}
+                                onChange={(e) =>
+                                  setSelectedPolicyJabatanId(e.target.value)
+                                }
+                                className="h-9 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-medium text-[#111827]"
+                              >
+                                {positions.map((pos) => (
+                                  <option key={pos.id} value={pos.id}>
+                                    {pos.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label
+                                htmlFor="notif-policy-proker-select"
+                                className="text-[12px] font-semibold text-[#374151]"
+                              >
+                                Pilih Role Proker:
+                              </label>
+                              <select
+                                id="notif-policy-proker-select"
+                                value={selectedPolicyProkerRole}
+                                onChange={(e) =>
+                                  setSelectedPolicyProkerRole(
+                                    e.target.value as ProkerRole
+                                  )
+                                }
+                                className="h-9 rounded-lg border border-[#D1D5DB] bg-white px-3 text-[12px] font-medium text-[#111827]"
+                              >
+                                {(
+                                  Object.keys(PROKER_ROLE_LABELS) as ProkerRole[]
+                                ).map((roleKey) => (
+                                  <option key={roleKey} value={roleKey}>
+                                    {PROKER_ROLE_LABELS[roleKey]}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div className="divide-y divide-[#EAECF0] rounded-lg border border-[#EAECF0]">
+                            {filteredEvents.map((ev) => {
+                              const existing = allPolicies.find(
+                                (p) =>
+                                  p.scope_type === scopeType &&
+                                  p.scope_key === scopeKey &&
+                                  p.event_key === ev.key
+                              );
+                              const inAppChecked =
+                                existing?.in_app_enabled ?? ev.defaultInApp;
+                              const pushChecked =
+                                existing?.push_enabled ?? ev.defaultPush;
+
+                              return (
+                                <div
+                                  key={ev.key}
+                                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                      <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                                        {ev.code}
+                                      </span>
+                                      <span className="text-[13px] font-semibold text-[#111827]">
+                                        {ev.label}
+                                      </span>
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                                      {ev.description}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex shrink-0 items-center gap-4">
+                                    <label className="flex items-center gap-1.5 text-[12px] font-medium text-[#374151]">
+                                      <input
+                                        type="checkbox"
+                                        checked={inAppChecked}
+                                        disabled={
+                                          savingNotifPolicyKey ===
+                                          `${scopeKey}:${ev.key}:in_app_enabled`
+                                        }
+                                        onChange={(e) =>
+                                          void handleTogglePolicy(
+                                            ev,
+                                            'in_app_enabled',
+                                            e.target.checked
+                                          )
+                                        }
+                                        className="h-4 w-4 rounded border-[#D1D5DB] text-[#2563EB]"
+                                      />
+                                      <span>In-App</span>
+                                    </label>
+                                    <label className="flex items-center gap-1.5 text-[12px] font-medium text-[#374151]">
+                                      <input
+                                        type="checkbox"
+                                        checked={pushChecked}
+                                        disabled={
+                                          savingNotifPolicyKey ===
+                                          `${scopeKey}:${ev.key}:push_enabled`
+                                        }
+                                        onChange={(e) =>
+                                          void handleTogglePolicy(
+                                            ev,
+                                            'push_enabled',
+                                            e.target.checked
+                                          )
+                                        }
+                                        className="h-4 w-4 rounded border-[#D1D5DB] text-[#2563EB]"
+                                      />
+                                      <span>Web Push</span>
+                                    </label>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>

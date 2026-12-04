@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { AppDatabase } from '../db/index.js';
 import type { SlidingWindowRateLimiter } from '../middleware/rate-limit.js';
 import type { GoogleCalendarService } from '../services/calendar.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 import type { RealtimeEventBus } from '../services/realtime.service.js';
 import { resolveMcpActor } from '../mcp/context.js';
 import { createMcpServerForActor } from '../mcp/server.js';
@@ -12,6 +13,7 @@ export interface CreateMcpRoutesOptions {
   calendarService: GoogleCalendarService;
   realtimeBus: RealtimeEventBus;
   rateLimiter: SlidingWindowRateLimiter;
+  notificationService?: NotificationService;
 }
 
 function extractBearerToken(authHeader: string | undefined): string | null {
@@ -83,6 +85,7 @@ export function createMcpRoutes(
       db,
       calendarService: options.calendarService,
       realtimeBus: options.realtimeBus,
+      notificationService: options.notificationService,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

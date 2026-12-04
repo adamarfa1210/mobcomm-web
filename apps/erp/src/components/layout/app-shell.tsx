@@ -40,6 +40,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { NotificationBell } from '@/components/layout/notification-bell';
 import {
   prefetchRouteData,
   scheduleIdleWarmup,
@@ -486,6 +487,8 @@ export function AppShell({
             </span>
             <span>All OK</span>
           </div>
+
+          <NotificationBell />
 
           <button
             type="button"

@@ -35,6 +35,7 @@ import {
 } from '../services/attendance-participants.service.js';
 import { AuditLogService } from '../services/audit.service.js';
 import { GoogleCalendarService } from '../services/calendar.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 
 function normalizeCategoryColor(raw: string): CalendarCategoryColor {
   return (CALENDAR_CATEGORY_COLORS as readonly string[]).includes(raw)
@@ -91,7 +92,8 @@ function resolveFullOrderedIds(
 
 export function createCalendarRoutes(
   db: AppDatabase,
-  calendarService: GoogleCalendarService = new GoogleCalendarService(db)
+  calendarService: GoogleCalendarService = new GoogleCalendarService(db),
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -579,6 +581,18 @@ export function createCalendarRoutes(
           performed_by: auth.assistant.nim,
           details: { title: event.title, start_date: event.start_date },
         });
+        if (notificationService) {
+          await notificationService.dispatchToAllActiveAssistants({
+            eventKey: 'calendar.event_changed',
+            excludeHiddenRuleKey: 'kalender.lab',
+            title: 'Agenda Kalender Lab Baru',
+            body: `${event.title} (${event.start_date})`,
+            actionUrl: '/kalender',
+            entityType: 'calendar_event',
+            entityId: event.id,
+            actorAssistantId: auth.assistant.id,
+          });
+        }
         return c.json(
           {
             event: {
@@ -668,6 +682,19 @@ export function createCalendarRoutes(
           geofence_enabled: qrCfg.geofence_enabled,
         },
       });
+
+      if (notificationService) {
+        await notificationService.dispatchToAllActiveAssistants({
+          eventKey: 'calendar.event_changed',
+          excludeHiddenRuleKey: 'kalender.lab',
+          title: 'Agenda Kalender Lab Baru',
+          body: `${event.title} (${event.start_date})`,
+          actionUrl: '/kalender',
+          entityType: 'calendar_event',
+          entityId: event.id,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
 
       return c.json(
         {
@@ -779,6 +806,19 @@ export function createCalendarRoutes(
         performed_by: auth.assistant.nim,
         details: { title: updated.title },
       });
+
+      if (notificationService) {
+        await notificationService.dispatchToAllActiveAssistants({
+          eventKey: 'calendar.event_changed',
+          excludeHiddenRuleKey: 'kalender.lab',
+          title: 'Agenda Kalender Lab Diperbarui',
+          body: `${updated.title} (${updated.start_date})`,
+          actionUrl: '/kalender',
+          entityType: 'calendar_event',
+          entityId: updated.id,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
 
       return c.json({ event: updated }, 200);
     }

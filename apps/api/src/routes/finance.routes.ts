@@ -32,9 +32,11 @@ import {
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 
 export function createFinanceRoutes(
-  db: AppDatabase
+  db: AppDatabase,
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -371,6 +373,22 @@ export function createFinanceRoutes(
         },
       });
 
+      if (notificationService && created) {
+        const requesterName =
+          auth.assistant.nickname ?? auth.assistant.full_name ?? auth.assistant.nim;
+        await notificationService.dispatchByJabatanRule({
+          eventKey: 'finance.request_created',
+          ruleKey: 'kas.asisten',
+          allowedLevels: ['CRUD'],
+          title: 'Pengajuan Keuangan Baru',
+          body: `${requesterName} mengajukan ${created.category} sebesar Rp${created.amount.toLocaleString('id-ID')}.`,
+          actionUrl: '/keuangan',
+          entityType: 'finance_transaction',
+          entityId: created.id,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
+
       return c.json({ transaction: created }, 201);
     }
   );
@@ -485,6 +503,22 @@ export function createFinanceRoutes(
         performed_by: auth.assistant.nim,
       });
 
+      if (notificationService && updated) {
+        const requesterName =
+          auth.assistant.nickname ?? auth.assistant.full_name ?? auth.assistant.nim;
+        await notificationService.dispatchByJabatanRule({
+          eventKey: 'finance.request_created',
+          ruleKey: 'kas.asisten',
+          allowedLevels: ['CRUD'],
+          title: 'Pengajuan Ulang Keuangan',
+          body: `${requesterName} mengajukan ulang ${updated.category} sebesar Rp${updated.amount.toLocaleString('id-ID')}.`,
+          actionUrl: '/keuangan',
+          entityType: 'finance_transaction',
+          entityId: updated.id,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
+
       return c.json({ transaction: updated }, 200);
     }
   );
@@ -592,6 +626,19 @@ export function createFinanceRoutes(
         },
       });
 
+      if (notificationService && updated) {
+        await notificationService.dispatchToAssistantIds({
+          eventKey: 'finance.request_approved',
+          assistantIds: [found.requested_by],
+          title: 'Pengajuan Kas Disetujui',
+          body: `Pengajuan ${found.category} sebesar Rp${found.amount.toLocaleString('id-ID')} telah disetujui.`,
+          actionUrl: '/keuangan/pengajuan',
+          entityType: 'finance_transaction',
+          entityId: txId,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
+
       return c.json(
         { transaction: updated, marked_dues_months: markedDuesMonths },
         200
@@ -688,6 +735,19 @@ export function createFinanceRoutes(
         details: { rejection_note: parsed.data.rejection_note },
       });
 
+      if (notificationService && updated) {
+        await notificationService.dispatchToAssistantIds({
+          eventKey: 'finance.request_rejected',
+          assistantIds: [found.requested_by],
+          title: 'Pengajuan Kas Ditolak',
+          body: `Pengajuan ${found.category} sebesar Rp${found.amount.toLocaleString('id-ID')} ditolak: ${parsed.data.rejection_note}`,
+          actionUrl: '/keuangan/pengajuan',
+          entityType: 'finance_transaction',
+          entityId: txId,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
+
       return c.json({ transaction: updated }, 200);
     }
   );
@@ -768,6 +828,19 @@ export function createFinanceRoutes(
           },
         });
 
+        if (notificationService && parsed.data.is_paid) {
+          await notificationService.dispatchToAssistantIds({
+            eventKey: 'finance.dues_checked',
+            assistantIds: [parsed.data.assistant_id],
+            title: 'Iuran Uang Kas Dicentang Lunas',
+            body: `Pembayaran uang kas bulan ${parsed.data.month_key} telah ditandai lunas.`,
+            actionUrl: '/keuangan/pengajuan',
+            entityType: 'assistant_dues',
+            entityId: `${parsed.data.assistant_id}:${parsed.data.month_key}`,
+            actorAssistantId: auth.assistant.id,
+          });
+        }
+
         return c.json(result, 200);
       } catch (err) {
         if (err instanceof DuesDomainError) {
@@ -819,6 +892,28 @@ export function createFinanceRoutes(
             reversed_transactions: result.reversed_transactions,
           },
         });
+
+        if (notificationService) {
+          const paidAssistantIds = Array.from(
+            new Set(
+              parsed.data.updates
+                .filter((u) => u.is_paid)
+                .map((u) => u.assistant_id)
+            )
+          );
+          if (paidAssistantIds.length > 0) {
+            await notificationService.dispatchToAssistantIds({
+              eventKey: 'finance.dues_checked',
+              assistantIds: paidAssistantIds,
+              title: 'Iuran Uang Kas Dicentang Lunas',
+              body: `Status pembayaran uang kas Anda pada periode ${result.period_key} telah diperbarui menjadi lunas.`,
+              actionUrl: '/keuangan/pengajuan',
+              entityType: 'assistant_dues',
+              entityId: result.period_key,
+              actorAssistantId: auth.assistant.id,
+            });
+          }
+        }
 
         return c.json(result, 200);
       } catch (err) {

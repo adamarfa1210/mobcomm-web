@@ -28,6 +28,7 @@ import {
   SlidingWindowRateLimiter,
 } from '../middleware/rate-limit.js';
 import { AuditLogService } from '../services/audit.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 
 // Precomputed dummy bcrypt hash to keep login timing uniform on unknown/inactive NIMs.
 const DUMMY_PASSWORD_HASH =
@@ -47,7 +48,8 @@ export function shouldUseSecureCookie(c: Context): boolean {
 
 export function createAuthRoutes(
   db: AppDatabase,
-  rateLimiter: SlidingWindowRateLimiter
+  rateLimiter: SlidingWindowRateLimiter,
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -574,6 +576,20 @@ export function createAuthRoutes(
       performed_by: assistant.nim,
       details: { reason: parsed.data.reason },
     });
+
+    if (notificationService && created) {
+      await notificationService.dispatchByJabatanRule({
+        eventKey: 'reset_pw.request_created',
+        ruleKey: 'reset_pw.acc',
+        allowedLevels: ['ALLOWED'],
+        title: 'Permintaan Reset Password Baru',
+        body: `${assistant.full_name ?? assistant.nim} (${assistant.nim}) mengajukan reset password.`,
+        actionUrl: '/reset-password',
+        entityType: 'password_reset_request',
+        entityId: created.id,
+        actorAssistantId: assistant.id,
+      });
+    }
 
     return c.json({ request: created }, 201);
   });

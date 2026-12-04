@@ -1,6 +1,7 @@
 import {
   boolean,
   doublePrecision,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -589,3 +590,108 @@ export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
 });
 
 export type OAuthAuthorizationCodeRow = typeof oauthAuthorizationCodes.$inferSelect;
+
+// ============================================================================
+// M17 — Multi-Channel Notifications, Role Policies, User Preferences & Web Push
+// ============================================================================
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    assistant_id: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    event_key: text('event_key').notNull(),
+    module: text('module').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    action_url: text('action_url'),
+    entity_type: text('entity_type'),
+    entity_id: text('entity_id'),
+    metadata: jsonb('metadata')
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    dedupe_key: text('dedupe_key').unique(),
+    is_read: boolean('is_read').default(false).notNull(),
+    read_at: timestamp('read_at', { withTimezone: true }),
+    created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_notifications_assistant_read_created').on(
+      table.assistant_id,
+      table.is_read,
+      table.created_at
+    ),
+  ]
+);
+
+export type NotificationRow = typeof notifications.$inferSelect;
+export type NewNotificationRow = typeof notifications.$inferInsert;
+
+export const notificationRolePolicies = pgTable(
+  'notification_role_policies',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    scope_type: text('scope_type').notNull(),
+    scope_key: text('scope_key').notNull(),
+    event_key: text('event_key').notNull(),
+    in_app_enabled: boolean('in_app_enabled').default(true).notNull(),
+    push_enabled: boolean('push_enabled').default(true).notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('notification_role_policies_scope_event_idx').on(
+      table.scope_type,
+      table.scope_key,
+      table.event_key
+    ),
+  ]
+);
+
+export type NotificationRolePolicyRow = typeof notificationRolePolicies.$inferSelect;
+
+export const notificationUserPreferences = pgTable(
+  'notification_user_preferences',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    assistant_id: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    event_key: text('event_key').notNull(),
+    in_app_enabled: boolean('in_app_enabled').default(true).notNull(),
+    push_enabled: boolean('push_enabled').default(true).notNull(),
+    updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('notification_user_preferences_assistant_event_idx').on(
+      table.assistant_id,
+      table.event_key
+    ),
+  ]
+);
+
+export type NotificationUserPreferenceRow =
+  typeof notificationUserPreferences.$inferSelect;
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    assistant_id: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull().unique(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    user_agent: text('user_agent'),
+    last_used_at: timestamp('last_used_at', { withTimezone: true }),
+    created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_push_subscriptions_assistant').on(table.assistant_id),
+  ]
+);
+
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;

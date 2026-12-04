@@ -1,8 +1,13 @@
 'use client';
 
-import type { McpTokenDto } from '@mobcomm/shared';
+import type {
+  McpTokenDto,
+  NotificationPreferenceItemDto,
+  ProkerRole,
+} from '@mobcomm/shared';
 import {
   AtSign,
+  Bell,
   Bot,
   Briefcase,
   Calendar,
@@ -13,8 +18,10 @@ import {
   GraduationCap,
   Hash,
   KeyRound,
+  Lock,
   Phone,
   Plus,
+  Send,
   ShieldCheck,
   Tag,
   Trash2,
@@ -30,11 +37,28 @@ import {
   type UnderlineTabItem,
 } from '@/components/ui/underline-tabs';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
+import {
+  getBrowserPushSupportStatus,
+  getCurrentBrowserPushSubscription,
+  subscribeBrowserWebPush,
+  unsubscribeBrowserWebPush,
+  type BrowserPushSupportStatus,
+} from '@/lib/web-push-client';
 
 const BASE_PROFILE_TABS: readonly UnderlineTabItem[] = [
   { id: 'biodata', label: 'Biodata Asisten' },
   { id: 'keamanan', label: 'Keamanan & Password' },
+  { id: 'notifikasi', label: 'Notifikasi' },
 ];
+
+const MODULE_LABELS: Record<string, string> = {
+  proker: 'Program Kerja & Kanban',
+  finance: 'Keuangan & Kas Asisten',
+  reset_password: 'Reset Password',
+  calendar: 'Kalender Lab',
+  news: 'Berita Internal',
+  account: 'Akun & Keamanan',
+};
 
 function formatDateTime(value: string | Date | null): string {
   if (!value) return 'Belum pernah dipakai';
@@ -106,11 +130,45 @@ export default function ProfilSayaPage() {
   );
   const mcpTokens = mcpTokensData?.tokens ?? [];
 
+  // Notifikasi & Web Push state
+  const [pushSupport, setPushSupport] =
+    useState<BrowserPushSupportStatus>('unsupported');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushActionBusy, setPushActionBusy] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [savingPrefKey, setSavingPrefKey] = useState<string | null>(null);
+
+  const {
+    data: notifPrefsData,
+    isLoading: notifPrefsLoading,
+    refresh: refreshNotifPrefs,
+  } = useRealtimeQuery<{
+    can_manage_self: boolean;
+    proker_roles: ProkerRole[];
+    items: NotificationPreferenceItemDto[];
+  }>(activeTab === 'notifikasi' ? '/api/notifications/preferences' : null, {
+    topics: ['notifications', 'settings'],
+    staleTimeMs: 4000,
+  });
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       setMcpEndpointUrl(`${window.location.origin}/mcp`);
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (
+        tabParam === 'notifikasi' ||
+        tabParam === 'keamanan' ||
+        tabParam === 'biodata' ||
+        (tabParam === 'mcp' && canUseMcp)
+      ) {
+        setActiveTab(tabParam);
+      }
+      setPushSupport(getBrowserPushSupportStatus());
+      void getCurrentBrowserPushSubscription().then((sub) => {
+        setPushSubscribed(Boolean(sub));
+      });
     }
-  }, []);
+  }, [canUseMcp]);
 
   useEffect(() => {
     if (activeTab === 'mcp' && !canUseMcp) {
@@ -353,6 +411,108 @@ export default function ProfilSayaPage() {
       await refreshMcpTokens();
     } finally {
       setRevokingMcpSubmitting(false);
+    }
+  }
+
+  async function handleToggleBrowserPush() {
+    setPushActionBusy(true);
+    setFeedback(null);
+    try {
+      if (pushSubscribed) {
+        await unsubscribeBrowserWebPush();
+        setPushSubscribed(false);
+        setFeedback({
+          type: 'success',
+          text: 'Web Push pada perangkat ini berhasil dinonaktifkan.',
+        });
+      } else {
+        await subscribeBrowserWebPush();
+        setPushSubscribed(true);
+        setFeedback({
+          type: 'success',
+          text: 'Web Push berhasil diaktifkan untuk perangkat ini.',
+        });
+      }
+      await refreshNotifPrefs();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengubah status Web Push browser',
+      });
+    } finally {
+      setPushActionBusy(false);
+    }
+  }
+
+  async function handleSendTestPush() {
+    setTestingPush(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/notifications/push/test', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = (await res.json().catch(() => null)) as {
+        sent?: number;
+        failed?: number;
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal mengirim tes Web Push',
+        });
+        return;
+      }
+      setFeedback({
+        type: 'success',
+        text: `Tes Web Push terkirim ke ${data?.sent ?? 0} perangkat aktif.`,
+      });
+    } finally {
+      setTestingPush(false);
+    }
+  }
+
+  async function handleUpdatePreference(
+    item: NotificationPreferenceItemDto,
+    field: 'in_app_enabled' | 'push_enabled',
+    nextValue: boolean
+  ) {
+    setSavingPrefKey(`${item.event_key}:${field}`);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/notifications/preferences', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preferences: [
+            {
+              event_key: item.event_key,
+              in_app_enabled:
+                field === 'in_app_enabled' ? nextValue : item.in_app_enabled,
+              push_enabled:
+                field === 'push_enabled' ? nextValue : item.push_enabled,
+            },
+          ],
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: data?.message ?? 'Gagal menyimpan preferensi notifikasi',
+        });
+        return;
+      }
+      await refreshNotifPrefs();
+    } finally {
+      setSavingPrefKey(null);
     }
   }
 
@@ -927,6 +1087,205 @@ export default function ProfilSayaPage() {
                         Dicabut {formatDateTime(tok.revoked_at)}
                       </span>
                     )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Tab 4: Notifikasi & Web Push */}
+      {activeTab === 'notifikasi' ? (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-xl">
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-[#2563EB]" strokeWidth={1.75} />
+                  <h2 className="text-[15px] font-bold text-[#111827]">
+                    Web Push Notification (Perangkat Ini)
+                  </h2>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      pushSubscribed
+                        ? 'bg-[#ECFDF5] text-[#15803D]'
+                        : 'bg-[#F3F4F6] text-[#4B5563]'
+                    }`}
+                  >
+                    {pushSubscribed ? 'Aktif' : 'Belum Aktif'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[12px] leading-relaxed text-[#6B7280]">
+                  Terima notifikasi langsung di perangkat Desktop atau Android
+                  meskipun tab ERP Mobcomm sedang ditutup (100% gratis via
+                  standar Web Push VAPID).
+                </p>
+                {pushSupport === 'ios-needs-pwa' ? (
+                  <p className="mt-2 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[12px] text-[#92400E]">
+                    Pengguna iPhone/iPad (iOS): klik tombol Bagikan lalu pilih{' '}
+                    <strong>Add to Home Screen</strong> dan buka aplikasi dari
+                    Home Screen agar Web Push aktif.
+                  </p>
+                ) : null}
+                {pushSupport === 'unsupported' ? (
+                  <p className="mt-2 text-[12px] text-[#B45309]">
+                    Browser ini tidak mendukung Web Push API atau membutuhkan
+                    koneksi HTTPS / localhost.
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    pushActionBusy || pushSupport !== 'supported'
+                  }
+                  onClick={() => void handleToggleBrowserPush()}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold transition-colors disabled:opacity-50 ${
+                    pushSubscribed
+                      ? 'border border-[#D1D5DB] bg-white text-[#374151] hover:bg-[#F8F9FA]'
+                      : 'bg-[#1E242B] text-white hover:bg-[#111827]'
+                  }`}
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  <span>
+                    {pushActionBusy
+                      ? 'Memproses...'
+                      : pushSubscribed
+                        ? 'Nonaktifkan di Perangkat Ini'
+                        : 'Aktifkan Web Push'}
+                  </span>
+                </button>
+                {pushSubscribed ? (
+                  <button
+                    type="button"
+                    disabled={testingPush}
+                    onClick={() => void handleSendTestPush()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 text-[13px] font-semibold text-[#2563EB] hover:bg-[#DBEAFE] disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{testingPush ? 'Mengirim...' : 'Kirim Tes Push'}</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-bold text-[#111827]">
+                  Filter Notifikasi Per Event
+                </h2>
+                <p className="mt-0.5 text-[12px] text-[#6B7280]">
+                  Menampilkan jenis notifikasi yang relevan dengan Jabatan dan
+                  kepanitiaan Proker Anda.
+                </p>
+              </div>
+              {notifPrefsData && !notifPrefsData.can_manage_self ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-1.5 text-[12px] font-medium text-[#92400E]">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Pengaturan notifikasi dikunci oleh Admin</span>
+                </span>
+              ) : null}
+            </div>
+
+            {notifPrefsLoading && !notifPrefsData ? (
+              <div className="py-10 text-center text-[13px] text-[#6B7280]">
+                Memuat preferensi notifikasi...
+              </div>
+            ) : (
+              <div className="mt-4 space-y-5">
+                {Object.entries(
+                  (notifPrefsData?.items ?? []).reduce<
+                    Record<string, NotificationPreferenceItemDto[]>
+                  >((acc, item) => {
+                    const list = acc[item.module] ?? [];
+                    list.push(item);
+                    acc[item.module] = list;
+                    return acc;
+                  }, {})
+                ).map(([moduleKey, modItems]) => (
+                  <div
+                    key={moduleKey}
+                    className="overflow-hidden rounded-xl border border-[#EAECF0]"
+                  >
+                    <div className="border-b border-[#EAECF0] bg-[#F8F9FA] px-4 py-2.5 text-[12px] font-bold text-[#111827]">
+                      {MODULE_LABELS[moduleKey] ?? moduleKey}
+                    </div>
+                    <div className="divide-y divide-[#EAECF0]">
+                      {modItems.map((item) => {
+                        const lockedByRbac = !(notifPrefsData?.can_manage_self ?? false);
+                        const inAppDisabled =
+                          lockedByRbac ||
+                          !item.policy_in_app_allowed ||
+                          savingPrefKey === `${item.event_key}:in_app_enabled`;
+                        const pushDisabled =
+                          lockedByRbac ||
+                          !item.policy_push_allowed ||
+                          savingPrefKey === `${item.event_key}:push_enabled`;
+
+                        return (
+                          <div
+                            key={item.event_key}
+                            className="flex flex-wrap items-center justify-between gap-4 px-4 py-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[13px] font-semibold text-[#111827]">
+                                  {item.label}
+                                </span>
+                                <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[10px] font-medium text-[#6B7280]">
+                                  {item.scope_type === 'PROKER_ROLE'
+                                    ? 'Kepanitiaan Proker'
+                                    : 'Kepengurusan'}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[12px] text-[#6B7280]">
+                                {item.description}
+                              </p>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-5">
+                              <label className="flex items-center gap-2 text-[12px] font-medium text-[#374151]">
+                                <input
+                                  type="checkbox"
+                                  checked={item.in_app_enabled}
+                                  disabled={inAppDisabled}
+                                  onChange={(e) =>
+                                    void handleUpdatePreference(
+                                      item,
+                                      'in_app_enabled',
+                                      e.target.checked
+                                    )
+                                  }
+                                  className="h-4 w-4 rounded border-[#D1D5DB] text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50"
+                                />
+                                <span>In-App</span>
+                              </label>
+                              <label className="flex items-center gap-2 text-[12px] font-medium text-[#374151]">
+                                <input
+                                  type="checkbox"
+                                  checked={item.push_enabled}
+                                  disabled={pushDisabled}
+                                  onChange={(e) =>
+                                    void handleUpdatePreference(
+                                      item,
+                                      'push_enabled',
+                                      e.target.checked
+                                    )
+                                  }
+                                  className="h-4 w-4 rounded border-[#D1D5DB] text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50"
+                                />
+                                <span>Web Push</span>
+                              </label>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 ))}
               </div>

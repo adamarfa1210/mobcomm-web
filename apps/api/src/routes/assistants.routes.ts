@@ -24,10 +24,12 @@ import {
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { sortAssistantsByHierarchy } from '../services/assistant-sort.js';
 import { AuditLogService } from '../services/audit.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 import { omitAssistantSensitiveFields } from './profile.routes.js';
 
 export function createAssistantsRoutes(
-  db: AppDatabase
+  db: AppDatabase,
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -429,6 +431,25 @@ export function createAssistantsRoutes(
           status: parsed.data.status,
         },
       });
+
+      if (
+        notificationService &&
+        updated &&
+        updated.status === 'Aktif' &&
+        (existing[0].jabatan_id !== parsed.data.jabatan_id ||
+          existing[0].division_id !== resolvedDivisionId)
+      ) {
+        await notificationService.dispatchToAssistantIds({
+          eventKey: 'account.jabatan_changed',
+          assistantIds: [targetId],
+          title: 'Perubahan Jabatan / Divisi Akun',
+          body: `Kepengurusan akun Anda diperbarui menjadi ${targetJabatan.name}.`,
+          actionUrl: '/profil',
+          entityType: 'assistant',
+          entityId: targetId,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
 
       return c.json(
         { assistant: updated ? omitAssistantSensitiveFields(updated) : null },

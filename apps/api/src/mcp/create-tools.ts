@@ -51,7 +51,7 @@ export function registerMcpCreateTools(
   actor: McpActorContext,
   deps: McpServerDeps
 ): void {
-  const { db, calendarService, realtimeBus } = deps;
+  const { db, calendarService, realtimeBus, notificationService } = deps;
 
   server.registerTool(
     'create_proker_task',
@@ -182,6 +182,22 @@ export function registerMcpCreateTools(
           target_division_id,
         },
       });
+
+      if (notificationService && created) {
+        await notificationService.dispatchForProker({
+          eventKey: 'proker.task_created',
+          prokerId: proker_id,
+          targetDivisionId: division.id,
+          isAllDivisions: false,
+          requireKanbanVisible: true,
+          title: `Task Baru · ${proker.name}`,
+          body: `Tugas "${created.title}" ditambahkan.`,
+          actionUrl: `/proker/${proker_id}`,
+          entityType: 'proker_task',
+          entityId: created.id,
+          actorAssistantId: actor.assistant.id,
+        });
+      }
 
       return mcpToolSuccess({ task: created });
     }
@@ -317,6 +333,22 @@ export function registerMcpCreateTools(
         },
       });
 
+      if (notificationService && createdReq) {
+        await notificationService.dispatchForProker({
+          eventKey: 'proker.progress_submitted',
+          prokerId: proker_id,
+          targetDivisionId: task.target_division_id,
+          isAllDivisions: task.is_all_divisions,
+          requireApproveProgressPermission: true,
+          title: `Pengajuan ACC Progres · ${proker.name}`,
+          body: `Task "${task.title}" diajukan ke status ${parsed.data.target_status}.`,
+          actionUrl: `/proker/${proker_id}`,
+          entityType: 'task_status_request',
+          entityId: createdReq.id,
+          actorAssistantId: actor.assistant.id,
+        });
+      }
+
       return mcpToolSuccess({ progress_request: createdReq });
     }
   );
@@ -427,6 +459,24 @@ export function registerMcpCreateTools(
         },
       });
 
+      if (notificationService && created) {
+        const requesterName =
+          actor.assistant.nickname ??
+          actor.assistant.full_name ??
+          actor.assistant.nim;
+        await notificationService.dispatchByJabatanRule({
+          eventKey: 'finance.request_created',
+          ruleKey: 'kas.asisten',
+          allowedLevels: ['CRUD'],
+          title: 'Pengajuan Keuangan Baru',
+          body: `${requesterName} mengajukan ${created.category} sebesar Rp${created.amount.toLocaleString('id-ID')}.`,
+          actionUrl: '/keuangan',
+          entityType: 'finance_transaction',
+          entityId: created.id,
+          actorAssistantId: actor.assistant.id,
+        });
+      }
+
       return mcpToolSuccess({ transaction: created });
     }
   );
@@ -479,6 +529,19 @@ export function registerMcpCreateTools(
         topics: ['calendar', 'dashboard'],
         details: { title: event.title, start_date: event.start_date },
       });
+
+      if (notificationService) {
+        await notificationService.dispatchToAllActiveAssistants({
+          eventKey: 'calendar.event_changed',
+          excludeHiddenRuleKey: 'kalender.lab',
+          title: 'Agenda Kalender Lab Baru',
+          body: `${event.title} (${event.start_date})`,
+          actionUrl: '/kalender',
+          entityType: 'calendar_event',
+          entityId: event.id,
+          actorAssistantId: actor.assistant.id,
+        });
+      }
 
       return mcpToolSuccess({ event });
     }
@@ -1067,6 +1130,20 @@ export function registerMcpCreateTools(
               proker_division_id: resolvedOps[0]!.proker_division_id,
             },
       });
+
+      if (notificationService && upsertedRows.length > 0) {
+        await notificationService.dispatchForProker({
+          eventKey: 'proker.member_assigned',
+          prokerId: proker_id,
+          targetAssistantIdsOnly: upsertedRows.map((r) => r.assistant_id),
+          title: `Kepanitiaan Proker · ${proker.name}`,
+          body: `Data kepanitiaan Anda pada proker "${proker.name}" telah diperbarui.`,
+          actionUrl: `/proker/${proker_id}/panitia`,
+          entityType: 'proker_member',
+          entityId: proker_id,
+          actorAssistantId: actor.assistant.id,
+        });
+      }
 
       return mcpToolSuccess(
         isBatch

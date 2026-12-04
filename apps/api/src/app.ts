@@ -25,6 +25,7 @@ import { createFinanceRoutes } from './routes/finance.routes.js';
 import { createMcpRoutes } from './routes/mcp.routes.js';
 import { createMediaRoutes } from './routes/media.routes.js';
 import { createNewsRoutes } from './routes/news.routes.js';
+import { createNotificationsRoutes } from './routes/notifications.routes.js';
 import {
   createOAuthRoutes,
   createWellKnownOAuthRoutes,
@@ -35,11 +36,14 @@ import { createPublicRoutes } from './routes/public.routes.js';
 import { createResetPasswordRoutes } from './routes/reset-password.routes.js';
 import { createSettingsRoutes } from './routes/settings.routes.js';
 import { GoogleCalendarService } from './services/calendar.service.js';
+import { NotificationSchedulerService } from './services/notification-scheduler.service.js';
+import { NotificationService } from './services/notification.service.js';
 import {
   RealtimeEventBus,
   resolveTopicsForPath,
 } from './services/realtime.service.js';
 import { MediaStorageService } from './services/storage.service.js';
+import { WebPushService } from './services/web-push.service.js';
 
 export interface CreateAppOptions {
   db?: AppDatabase;
@@ -48,6 +52,9 @@ export interface CreateAppOptions {
   mediaService?: MediaStorageService;
   calendarService?: GoogleCalendarService;
   realtimeBus?: RealtimeEventBus;
+  webPushService?: WebPushService;
+  notificationService?: NotificationService;
+  startNotificationScheduler?: boolean;
 }
 
 const MUTATION_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
@@ -110,6 +117,18 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   const calendarService =
     options.calendarService ?? new GoogleCalendarService(dbInstance);
   const realtimeBus = options.realtimeBus ?? new RealtimeEventBus();
+  const webPushService =
+    options.webPushService ?? new WebPushService(dbInstance);
+  const notificationService =
+    options.notificationService ??
+    new NotificationService(dbInstance, realtimeBus, webPushService);
+  if (options.startNotificationScheduler) {
+    const scheduler = new NotificationSchedulerService(
+      dbInstance,
+      notificationService
+    );
+    scheduler.start();
+  }
   const allowedOrigins = buildAllowedCorsOrigins();
 
   app.onError((err, c) => {
@@ -325,19 +344,40 @@ export function createApp(options: CreateAppOptions = {}): Hono {
     return c.json({ status: 'ok', db: 'connected' }, 200);
   });
 
-  app.route('/api/auth', createAuthRoutes(dbInstance, rateLimiter));
+  app.route(
+    '/api/auth',
+    createAuthRoutes(dbInstance, rateLimiter, notificationService)
+  );
   app.route('/api/events', createEventsRoutes(dbInstance, realtimeBus));
   app.route('/api/media', createMediaRoutes(dbInstance, mediaService));
-  app.route('/api/assistants', createAssistantsRoutes(dbInstance));
+  app.route(
+    '/api/assistants',
+    createAssistantsRoutes(dbInstance, notificationService)
+  );
   app.route('/api/reset-password', createResetPasswordRoutes(dbInstance));
   app.route('/api/profile', createProfileRoutes(dbInstance));
-  app.route('/api/settings', createSettingsRoutes(dbInstance));
-  app.route('/api/finance', createFinanceRoutes(dbInstance));
-  app.route('/api/prokers', createProkersRoutes(dbInstance));
-  app.route('/api/calendar', createCalendarRoutes(dbInstance, calendarService));
+  app.route(
+    '/api/settings',
+    createSettingsRoutes(dbInstance, notificationService)
+  );
+  app.route(
+    '/api/notifications',
+    createNotificationsRoutes(
+      dbInstance,
+      notificationService,
+      webPushService,
+      realtimeBus
+    )
+  );
+  app.route('/api/finance', createFinanceRoutes(dbInstance, notificationService));
+  app.route('/api/prokers', createProkersRoutes(dbInstance, notificationService));
+  app.route(
+    '/api/calendar',
+    createCalendarRoutes(dbInstance, calendarService, notificationService)
+  );
   app.route('/api/attendance', createAttendanceRoutes(dbInstance, mediaService));
   app.route('/api/drafts', createDraftRoutes(dbInstance));
-  app.route('/api/news', createNewsRoutes(dbInstance));
+  app.route('/api/news', createNewsRoutes(dbInstance, notificationService));
   app.route('/api/cms', createCmsRoutes(dbInstance));
   app.route('/api/public', createPublicRoutes(dbInstance));
   app.route('/api/dashboard', createDashboardRoutes(dbInstance, calendarService));
@@ -349,6 +389,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
       calendarService,
       realtimeBus,
       rateLimiter: mcpRateLimiter,
+      notificationService,
     })
   );
 

@@ -112,7 +112,18 @@ export function createEventsRoutes(
 
         unsubscribe = realtimeBus.subscribe((payload) => {
           if (closed) return;
-          const allowedTopics = filterTopicsForUser(payload.topics, auth.permissions);
+          let candidateTopics = payload.topics;
+          if (payload.targetAssistantIds) {
+            if (!payload.targetAssistantIds.includes(auth.assistant.id)) {
+              candidateTopics = candidateTopics.filter(
+                (topic) => topic !== 'notifications'
+              );
+            }
+          }
+          const allowedTopics = filterTopicsForUser(
+            candidateTopics,
+            auth.permissions
+          );
           if (allowedTopics.length === 0) return;
           void stream
             .writeSSE({

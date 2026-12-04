@@ -36,9 +36,11 @@ import {
 } from '../middleware/auth.js';
 import { requireUuidParam } from '../middleware/validate-uuid.js';
 import { AuditLogService } from '../services/audit.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 
 export function createProkersRoutes(
-  db: AppDatabase
+  db: AppDatabase,
+  notificationService?: NotificationService
 ): Hono<{ Variables: { auth: AuthenticatedContext } }> {
   const router = new Hono<{ Variables: { auth: AuthenticatedContext } }>();
   const auditService = new AuditLogService(db);
@@ -231,6 +233,19 @@ export function createProkersRoutes(
         },
       });
 
+      if (notificationService) {
+        await notificationService.dispatchToAssistantIds({
+          eventKey: 'proker.lead_assigned',
+          assistantIds: [created.lead_assistant_id],
+          title: 'Ditunjuk Sebagai Ketua Pelaksana',
+          body: `Anda ditunjuk sebagai Ketua Pelaksana untuk proker "${created.name}". Silakan lengkapi detail dan panitia.`,
+          actionUrl: '/proker',
+          entityType: 'proker',
+          entityId: created.id,
+          actorAssistantId: auth.assistant.id,
+        });
+      }
+
       return c.json({ proker: created }, 201);
     }
   );
@@ -373,6 +388,20 @@ export function createProkersRoutes(
         members_count: parsed.data.member_assistant_ids.length + 1,
       },
     });
+
+    if (notificationService && parsed.data.member_assistant_ids.length > 0) {
+      await notificationService.dispatchForProker({
+        eventKey: 'proker.member_assigned',
+        prokerId,
+        targetAssistantIdsOnly: parsed.data.member_assistant_ids,
+        title: `Ditambahkan ke Panitia · ${updatedProker?.name ?? proker.name}`,
+        body: `Anda terdaftar sebagai panitia pada proker "${updatedProker?.name ?? proker.name}".`,
+        actionUrl: `/proker/${prokerId}/panitia`,
+        entityType: 'proker',
+        entityId: prokerId,
+        actorAssistantId: auth.assistant.id,
+      });
+    }
 
     return c.json(
       {
@@ -969,6 +998,22 @@ export function createProkersRoutes(
       },
     });
 
+    if (notificationService) {
+      await notificationService.dispatchForProker({
+        eventKey: 'proker.member_assigned',
+        prokerId,
+        targetAssistantIdsOnly: [parsed.data.assistant_id],
+        title: `Kepanitiaan Proker · ${proker.name}`,
+        body: parsed.data.proker_role
+          ? `Role Anda di "${proker.name}" diatur menjadi ${parsed.data.proker_role}.`
+          : `Anda ditambahkan ke kepanitiaan "${proker.name}".`,
+        actionUrl: `/proker/${prokerId}/panitia`,
+        entityType: 'proker_member',
+        entityId: upserted?.id ?? prokerId,
+        actorAssistantId: auth.assistant.id,
+      });
+    }
+
     return c.json({ member: upserted }, 200);
   });
 
@@ -1193,6 +1238,22 @@ export function createProkersRoutes(
         target_division_id: resolvedTargetDivisionId,
       },
     });
+
+    if (notificationService && created) {
+      await notificationService.dispatchForProker({
+        eventKey: 'proker.task_created',
+        prokerId,
+        targetDivisionId: resolvedTargetDivisionId,
+        isAllDivisions,
+        requireKanbanVisible: true,
+        title: `Task Baru · ${proker.name}`,
+        body: `Tugas "${created.title}" ditambahkan.`,
+        actionUrl: `/proker/${prokerId}`,
+        entityType: 'proker_task',
+        entityId: created.id,
+        actorAssistantId: auth.assistant.id,
+      });
+    }
 
     return c.json({ task: created }, 201);
   });
@@ -1437,6 +1498,22 @@ export function createProkersRoutes(
       },
     });
 
+    if (notificationService && createdReq) {
+      await notificationService.dispatchForProker({
+        eventKey: 'proker.progress_submitted',
+        prokerId,
+        targetDivisionId: task.target_division_id,
+        isAllDivisions: task.is_all_divisions,
+        requireApproveProgressPermission: true,
+        title: `Pengajuan ACC Progres · ${proker.name}`,
+        body: `Task "${task.title}" diajukan ke status ${parsed.data.target_status}.`,
+        actionUrl: `/proker/${prokerId}`,
+        entityType: 'task_status_request',
+        entityId: createdReq.id,
+        actorAssistantId: auth.assistant.id,
+      });
+    }
+
     return c.json({ status_request: createdReq }, 201);
   });
 
@@ -1595,6 +1672,22 @@ export function createProkersRoutes(
         new_status: statusReq.target_status,
       },
     });
+
+    if (notificationService && updatedTask) {
+      await notificationService.dispatchForProker({
+        eventKey: 'proker.progress_reviewed',
+        prokerId,
+        targetDivisionId: foundTask.target_division_id,
+        isAllDivisions: foundTask.is_all_divisions,
+        requireKanbanVisible: true,
+        title: `Progres Task Di-ACC · ${proker.name}`,
+        body: `Task "${foundTask.title}" disetujui menjadi ${statusReq.target_status}.`,
+        actionUrl: `/proker/${prokerId}`,
+        entityType: 'task_status_request',
+        entityId: requestId,
+        actorAssistantId: auth.assistant.id,
+      });
+    }
 
     return c.json(
       {
@@ -2023,6 +2116,19 @@ export function createProkersRoutes(
       performed_by: auth.assistant.nim,
       details: { status: parsed.data.status },
     });
+
+    if (notificationService && updated) {
+      await notificationService.dispatchForProker({
+        eventKey: 'proker.status_changed',
+        prokerId,
+        title: `Status Proker Berubah · ${updated.name}`,
+        body: `Status proker "${updated.name}" diubah menjadi ${parsed.data.status}.`,
+        actionUrl: `/proker/${prokerId}`,
+        entityType: 'proker',
+        entityId: prokerId,
+        actorAssistantId: auth.assistant.id,
+      });
+    }
 
     return c.json({ proker: updated }, 200);
   });

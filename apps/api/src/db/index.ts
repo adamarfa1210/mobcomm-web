@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { NOTIFICATION_EVENT_CATALOG, PROKER_ROLES } from '@mobcomm/shared';
 import dotenv from 'dotenv';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -848,6 +849,155 @@ export async function applySchemaMigrations(
       .values([...DEFAULT_ATTENDANCE_LOCATIONS_SEED])
       .onConflictDoNothing({ target: schema.attendanceLocations.name });
   }
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      event_key TEXT NOT NULL,
+      module TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      action_url TEXT,
+      entity_type TEXT,
+      entity_id TEXT,
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      dedupe_key TEXT UNIQUE,
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      read_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_notifications_assistant_read_created
+    ON notifications (assistant_id, is_read, created_at DESC);
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS notification_role_policies (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      scope_type TEXT NOT NULL,
+      scope_key TEXT NOT NULL,
+      event_key TEXT NOT NULL,
+      in_app_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      push_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT notification_role_policies_scope_event_idx UNIQUE (scope_type, scope_key, event_key)
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS notification_user_preferences (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      event_key TEXT NOT NULL,
+      in_app_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      push_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT notification_user_preferences_assistant_event_idx UNIQUE (assistant_id, event_key)
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      assistant_id UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      user_agent TEXT,
+      last_used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await dbInstance.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_push_subscriptions_assistant
+    ON push_subscriptions (assistant_id);
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT id, 'notifikasi.manage_self', 'ALLOWED'
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
+  await dbInstance.execute(sql`
+    INSERT INTO jabatan_permissions (jabatan_id, rule_key, access_level)
+    SELECT
+      id,
+      'notifikasi.settings',
+      CASE
+        WHEN exclude_from_count = TRUE OR name IN ('Admin', 'Koordinator Lab') THEN 'ALLOWED'
+        ELSE 'DENIED'
+      END
+    FROM jabatan_positions
+    ON CONFLICT (jabatan_id, rule_key) DO NOTHING;
+  `);
+
+  await seedDefaultNotificationPolicies(dbInstance);
+}
+
+export async function seedDefaultNotificationPoliciesForJabatan(
+  dbInstance: AppDatabase,
+  jabatanId: string
+): Promise<void> {
+  const jabatanEvents = NOTIFICATION_EVENT_CATALOG.filter(
+    (item) => item.scopeType === 'JABATAN'
+  );
+  for (const ev of jabatanEvents) {
+    await dbInstance
+      .insert(schema.notificationRolePolicies)
+      .values({
+        scope_type: 'JABATAN',
+        scope_key: jabatanId,
+        event_key: ev.key,
+        in_app_enabled: ev.defaultInApp,
+        push_enabled: ev.defaultPush,
+      })
+      .onConflictDoNothing({
+        target: [
+          schema.notificationRolePolicies.scope_type,
+          schema.notificationRolePolicies.scope_key,
+          schema.notificationRolePolicies.event_key,
+        ],
+      });
+  }
+}
+
+export async function seedDefaultNotificationPolicies(
+  dbInstance: AppDatabase = getDb()
+): Promise<void> {
+  const allPositions = await dbInstance.select().from(schema.jabatanPositions);
+  for (const pos of allPositions) {
+    await seedDefaultNotificationPoliciesForJabatan(dbInstance, pos.id);
+  }
+
+  const prokerEvents = NOTIFICATION_EVENT_CATALOG.filter(
+    (item) => item.scopeType === 'PROKER_ROLE'
+  );
+  for (const role of PROKER_ROLES) {
+    for (const ev of prokerEvents) {
+      await dbInstance
+        .insert(schema.notificationRolePolicies)
+        .values({
+          scope_type: 'PROKER_ROLE',
+          scope_key: role,
+          event_key: ev.key,
+          in_app_enabled: ev.defaultInApp,
+          push_enabled: ev.defaultPush,
+        })
+        .onConflictDoNothing({
+          target: [
+            schema.notificationRolePolicies.scope_type,
+            schema.notificationRolePolicies.scope_key,
+            schema.notificationRolePolicies.event_key,
+          ],
+        });
+    }
+  }
 }
 
 export interface DefaultAttendanceLocationSeedItem {
@@ -972,6 +1122,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'ALLOWED',
       'settings.access': 'ALLOWED',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'ALLOWED',
     },
   },
   {
@@ -1000,6 +1152,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'ALLOWED',
       'settings.access': 'ALLOWED',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'ALLOWED',
     },
   },
   {
@@ -1028,6 +1182,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'ALLOWED',
       'settings.access': 'HIDDEN',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'DENIED',
     },
   },
   {
@@ -1056,6 +1212,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'DENIED',
     },
   },
   {
@@ -1084,6 +1242,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'DENIED',
     },
   },
   {
@@ -1112,6 +1272,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'DENIED',
     },
   },
   {
@@ -1140,6 +1302,8 @@ export const DEFAULT_JABATAN_SEED: readonly DefaultJabatanSeedItem[] = [
       'settings.integrasi': 'DENIED',
       'settings.access': 'HIDDEN',
       'mcp.access': 'ALLOWED',
+      'notifikasi.manage_self': 'ALLOWED',
+      'notifikasi.settings': 'DENIED',
     },
   },
 ];

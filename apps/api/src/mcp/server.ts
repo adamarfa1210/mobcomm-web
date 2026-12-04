@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AppDatabase } from '../db/index.js';
 import type { GoogleCalendarService } from '../services/calendar.service.js';
+import type { NotificationService } from '../services/notification.service.js';
 import type { RealtimeEventBus } from '../services/realtime.service.js';
 import { mcpToolSuccess, type McpActorContext } from './context.js';
 import { registerMcpCreateTools } from './create-tools.js';
@@ -10,6 +11,7 @@ export interface McpServerDeps {
   db: AppDatabase;
   calendarService: GoogleCalendarService;
   realtimeBus: RealtimeEventBus;
+  notificationService?: NotificationService;
 }
 
 export function createMcpServerForActor(
