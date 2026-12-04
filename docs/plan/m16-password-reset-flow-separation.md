@@ -48,7 +48,7 @@
 - [x] `unit` (`tests/unit/finance-grouping.spec.ts`)
 - [x] `e2e` (`tests/e2e/m16-password-reset-flow-separation.e2e-spec.ts` + seluruh non-regresi `m0`–`m15` pada PostgreSQL nyata: `17` files / `80` tests)
 - [x] Browser Visual & Interactive QA lokal (`1280x800` & `390x844`) pada `/lengkapi-akun` (mode ganti password & mode onboarding 3 tab) dan `/reset-password` (`0` JS console errors & `0` `[OPEN]` di `docs/screens/problems.txt`)
-- [ ] Deploy VM `112` (`proxmox-access-rules.md`) & verifikasi live non-destruktif login `101012530037` (`Perbarui Password Akun`)
+- [x] Deploy VM `112` (`proxmox-access-rules.md`) & verifikasi live non-destruktif login `101012530037` (`Perbarui Password Akun`)
 
 ---
 
