@@ -7,7 +7,13 @@ import {
   ProkerSubnav,
   type ProkerSubnavAccessFlags,
 } from '@/components/proker/proker-subnav';
+import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
+import {
+  getLocalTodayDateKey,
+  paginateItems,
+  sortProkerTasksFromToday,
+} from '@/lib/calendar-agenda';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
 interface ProkerDivision {
@@ -94,6 +100,7 @@ export default function DetailProkerCalendarPage() {
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [taskPage, setTaskPage] = useState(1);
   const [selectedTask, setSelectedTask] =
     useState<ProkerTaskCalendarItem | null>(null);
   const [dueDateDraft, setDueDateDraft] = useState('');
@@ -209,6 +216,18 @@ export default function DetailProkerCalendarPage() {
     return inMonth.length > 0 ? inMonth : filteredTasks;
   }, [filteredTasks, selectedDateKey, viewYear, viewMonth]);
 
+  const todayDateKey = getLocalTodayDateKey();
+
+  const sortedPanelTasks = useMemo(
+    () => sortProkerTasksFromToday(panelTasks, todayDateKey),
+    [panelTasks, todayDateKey]
+  );
+
+  const paginatedTasks = useMemo(
+    () => paginateItems(sortedPanelTasks, taskPage, 4),
+    [sortedPanelTasks, taskPage]
+  );
+
   function handlePrevMonth() {
     if (viewMonth === 0) {
       setViewYear((y) => y - 1);
@@ -217,6 +236,7 @@ export default function DetailProkerCalendarPage() {
       setViewMonth((m) => m - 1);
     }
     setSelectedDateKey(null);
+    setTaskPage(1);
   }
 
   function handleNextMonth() {
@@ -227,6 +247,7 @@ export default function DetailProkerCalendarPage() {
       setViewMonth((m) => m + 1);
     }
     setSelectedDateKey(null);
+    setTaskPage(1);
   }
 
   return (
@@ -289,7 +310,10 @@ export default function DetailProkerCalendarPage() {
                 <select
                   aria-label="Filter Divisi Kalender"
                   value={divisionFilter}
-                  onChange={(e) => setDivisionFilter(e.target.value)}
+                  onChange={(e) => {
+                    setDivisionFilter(e.target.value);
+                    setTaskPage(1);
+                  }}
                   className="h-8 rounded-lg border border-[#D1D5DB] bg-white px-2.5 text-[12px] font-medium text-[#111827]"
                 >
                   <option value="ALL">Semua Divisi (Filter)</option>
@@ -324,17 +348,19 @@ export default function DetailProkerCalendarPage() {
                         key={cell.dateKey}
                         role="button"
                         tabIndex={0}
-                        onClick={() =>
+                        onClick={() => {
                           setSelectedDateKey((prev) =>
                             prev === cell.dateKey ? null : cell.dateKey
-                          )
-                        }
+                          );
+                          setTaskPage(1);
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
                             setSelectedDateKey((prev) =>
                               prev === cell.dateKey ? null : cell.dateKey
                             );
+                            setTaskPage(1);
                           }
                         }}
                         className={`min-h-[84px] cursor-pointer p-1.5 transition-colors ${
@@ -382,7 +408,7 @@ export default function DetailProkerCalendarPage() {
           </div>
 
           {/* Right Panel: Detail Agenda Task Proker (10E) */}
-          <aside className="rounded-xl border border-[#E5E7EB] bg-white p-4 lg:col-span-4">
+          <aside className="flex flex-col rounded-xl border border-[#E5E7EB] bg-white p-4 lg:col-span-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-[14px] font-bold text-[#111827]">
@@ -397,7 +423,10 @@ export default function DetailProkerCalendarPage() {
               {selectedDateKey ? (
                 <button
                   type="button"
-                  onClick={() => setSelectedDateKey(null)}
+                  onClick={() => {
+                    setSelectedDateKey(null);
+                    setTaskPage(1);
+                  }}
                   className="text-[11px] font-semibold text-[#2563EB] hover:underline"
                 >
                   Semua
@@ -405,16 +434,22 @@ export default function DetailProkerCalendarPage() {
               ) : null}
             </div>
 
-            <div className="mt-3.5 space-y-2.5">
-              {panelTasks.length === 0 ? (
+            <div className="mt-3.5 flex-1 space-y-2.5">
+              {paginatedTasks.totalItems === 0 ? (
                 <div className="rounded-lg border border-dashed border-[#E5E7EB] py-8 text-center text-[12px] text-[#9CA3AF]">
-                  Tidak ada tenggat task pada tanggal ini.
+                  {selectedDateKey
+                    ? 'Tidak ada tenggat task pada tanggal ini.'
+                    : 'Belum ada task dengan tenggat waktu.'}
                 </div>
               ) : (
-                panelTasks.map((t) => (
+                paginatedTasks.items.map(({ item: t, isPast }) => (
                   <div
                     key={t.id}
-                    className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FA]/60 p-3"
+                    className={`rounded-xl border border-[#E5E7EB] p-3 transition-opacity ${
+                      isPast
+                        ? 'bg-[#F8F9FA]/40 opacity-80 hover:opacity-100'
+                        : 'bg-[#F8F9FA]/60'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       {t.division ? (
@@ -427,23 +462,40 @@ export default function DetailProkerCalendarPage() {
                         >
                           {t.division.name}
                         </span>
+                      ) : t.is_all_divisions ? (
+                        <span className="rounded bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-semibold text-[#2563EB]">
+                          Semua Divisi
+                        </span>
                       ) : (
                         <span />
                       )}
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          t.status === 'Done'
-                            ? 'bg-[#ECFDF5] text-[#15803D]'
-                            : t.status === 'On Progress'
-                              ? 'bg-[#FEF3C7] text-[#B45309]'
-                              : 'bg-[#F3F4F6] text-[#4B5563]'
-                        }`}
-                      >
-                        {t.status}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {isPast ? (
+                          <span className="rounded-full border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6B7280]">
+                            Draft
+                          </span>
+                        ) : null}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            t.status === 'Done'
+                              ? 'bg-[#ECFDF5] text-[#15803D]'
+                              : t.status === 'On Progress'
+                                ? 'bg-[#FEF3C7] text-[#B45309]'
+                                : 'bg-[#F3F4F6] text-[#4B5563]'
+                          }`}
+                        >
+                          {t.status}
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="mt-2 text-[13px] font-bold text-[#111827]">
+                    <div
+                      className={`mt-2 text-[13px] ${
+                        isPast
+                          ? 'font-semibold text-[#4B5563]'
+                          : 'font-bold text-[#111827]'
+                      }`}
+                    >
                       {t.title}
                     </div>
 
@@ -464,6 +516,18 @@ export default function DetailProkerCalendarPage() {
                 ))
               )}
             </div>
+
+            {paginatedTasks.totalPages > 1 ? (
+              <div className="mt-4 border-t border-[#F3F4F6] pt-3">
+                <Pagination
+                  compact
+                  showPageLabel
+                  currentPage={paginatedTasks.currentPage}
+                  totalPages={paginatedTasks.totalPages}
+                  onPageChange={setTaskPage}
+                />
+              </div>
+            ) : null}
           </aside>
         </div>
       )}

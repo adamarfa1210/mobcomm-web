@@ -1,6 +1,7 @@
 # Design & UX Revision Playbook — ERP Mobcomm
 
 **Created:** 2026-11-29  
+**Updated:** 2026-12-04  
 **Purpose:** Panduan wajib agar seluruh desain wireframe di Figcraft dan implementasi frontend selanjutnya (mulai Kolom `05`–`13` serta `02`) langsung memenuhi standar preferensi UX proyek tanpa mengulang revisi yang sama.
 
 ---
@@ -52,3 +53,9 @@
 - **Page → Pop-Ups Berpasangan:** Setiap frame halaman langsung diikuti di bawahnya oleh frame pop-up modal yang dipanggil dari halaman tersebut. Jangan menumpuk seluruh halaman di atas lalu seluruh pop-up di paling bawah.
 - **Hindari Modal Duplikat:** Jika suatu pengelolaan sudah memiliki halaman penuh (`10C` & `10F`), jangan membuat pop-up duplikatnya (`15B` kiri dihapus).
 - **Lengkapi Pop-Up Aksi & Konfirmasi Hapus:** Setiap tombol tambah/edit/hapus wajib memiliki desain pop-up dan dialog konfirmasi destruktif (*"Yakin hapus ...?"*).
+
+### F. Pengecualian Terdaftar — Panel Samping Kalender Lab & Calendar Proker (`M18` / `ADR-028`)
+Terkhusus panel samping **`Agenda Lab`** (`/kalender`) dan **`Detail Agenda Task Proker`** (`/proker/[id]/calendar`), elemen berikut **diperbolehkan** berdasarkan keputusan UX `M18`:
+- **Filter Segmented `Semua | Minggu Ini` & Rentang `Sen–Min`:** Pada header panel `Agenda Lab`, kontrol toggle berkotak ringkas (`Semua` vs `Minggu Ini`) dan sub-label rentang tanggal `Sen–Min: ...` (saat `Minggu Ini` aktif) diizinkan agar rentang filter Senin–Minggu terlihat jelas.
+- **Badge `Draft` pada Agenda/Task Lampau:** Item yang sudah lewat (`< hari ini`) tetap ditampilkan di bawah item hari ini/mendatang dengan gaya muted dan badge `Draft`.
+- **Footer `<Pagination compact showPageLabel />` Kondisional:** Kontrol pagination panel samping (6 item/halaman di `/kalender`, 4 item/halaman di `/proker/[id]/calendar`) diizinkan memakai `showPageLabel` (`Halaman X / Y`) dan hanya dirender ketika `totalPages > 1`.

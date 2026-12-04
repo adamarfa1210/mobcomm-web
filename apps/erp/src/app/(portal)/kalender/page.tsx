@@ -13,7 +13,15 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { Pagination } from '@/components/ui/pagination';
 import { SoftModal } from '@/components/ui/soft-modal';
+import {
+  getLocalTodayDateKey,
+  getMondayToSundayRange,
+  isEventInDateRange,
+  paginateItems,
+  sortCalendarEventsFromToday,
+} from '@/lib/calendar-agenda';
 import { resolveCategoryStyleByName } from '@/lib/calendar-categories';
 import { invalidateTopics, useRealtimeQuery } from '@/lib/realtime-cache';
 
@@ -102,6 +110,8 @@ export default function KalenderLabPage() {
   const [selectedDateKey, setSelectedDateKey] = useState<string>(
     initialToday.dateKey
   );
+  const [agendaScope, setAgendaScope] = useState<'ALL' | 'THIS_WEEK'>('ALL');
+  const [agendaPage, setAgendaPage] = useState(1);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -150,6 +160,34 @@ export default function KalenderLabPage() {
   const gridCells = useMemo(
     () => buildCalendarGrid(viewYear, viewMonth),
     [viewYear, viewMonth]
+  );
+
+  const todayDateKey = getLocalTodayDateKey();
+  const weekRange = getMondayToSundayRange();
+
+  const sortedPanelEvents = useMemo(() => {
+    const scoped =
+      agendaScope === 'THIS_WEEK'
+        ? events.filter((ev) =>
+            isEventInDateRange(
+              ev,
+              weekRange.startDateKey,
+              weekRange.endDateKey
+            )
+          )
+        : events;
+    return sortCalendarEventsFromToday(scoped, todayDateKey);
+  }, [
+    events,
+    agendaScope,
+    weekRange.startDateKey,
+    weekRange.endDateKey,
+    todayDateKey,
+  ]);
+
+  const paginatedAgenda = useMemo(
+    () => paginateItems(sortedPanelEvents, agendaPage, 6),
+    [sortedPanelEvents, agendaPage]
   );
 
   function handlePrevMonth() {
@@ -424,36 +462,116 @@ export default function KalenderLabPage() {
             </div>
           </section>
 
-          {/* Right Panel: Agenda Minggu Ini */}
-          <aside className="rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-5 lg:col-span-4">
-            <h2 className="text-[14px] font-bold text-[#111827]">
-              Agenda Minggu Ini
-            </h2>
+          {/* Right Panel: Agenda Lab */}
+          <aside className="flex flex-col rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-5 lg:col-span-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-[14px] font-bold text-[#111827]">
+                  Agenda Lab
+                </h2>
+                {agendaScope === 'THIS_WEEK' ? (
+                  <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                    Sen–Min: {formatReadableDate(weekRange.startDateKey)} –{' '}
+                    {formatReadableDate(weekRange.endDateKey)}
+                  </p>
+                ) : null}
+              </div>
 
-            <div className="mt-4 space-y-2.5">
-              {events.length === 0 ? (
+              <div
+                role="group"
+                aria-label="Filter rentang agenda lab"
+                className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgendaScope('ALL');
+                    setAgendaPage(1);
+                  }}
+                  aria-pressed={agendaScope === 'ALL'}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    agendaScope === 'ALL'
+                      ? 'bg-[#1E242B] text-white'
+                      : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgendaScope('THIS_WEEK');
+                    setAgendaPage(1);
+                  }}
+                  aria-pressed={agendaScope === 'THIS_WEEK'}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    agendaScope === 'THIS_WEEK'
+                      ? 'bg-[#1E242B] text-white'
+                      : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
+                >
+                  Minggu Ini
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 flex-1 space-y-2.5">
+              {paginatedAgenda.totalItems === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#E5E7EB] py-10 text-center text-[12px] text-[#6B7280]">
-                  Belum ada agenda terjadwal.
+                  {agendaScope === 'THIS_WEEK'
+                    ? 'Tidak ada agenda pada minggu ini (Senin–Minggu).'
+                    : 'Belum ada agenda terjadwal.'}
                 </div>
               ) : (
-                events.slice(0, 6).map((ev) => (
+                paginatedAgenda.items.map(({ item: ev, isPast }) => (
                   <button
                     key={ev.id}
                     type="button"
                     onClick={() => setSelectedEvent(ev)}
-                    className="block w-full rounded-xl border border-[#EAECF0] bg-[#F8F9FA]/80 p-3.5 text-left transition-colors hover:bg-[#F3F4F6]"
+                    className={`block w-full rounded-xl border p-3.5 text-left transition-colors ${
+                      isPast
+                        ? 'border-[#EAECF0] bg-[#F8F9FA]/40 opacity-75 hover:bg-[#F3F4F6]/80 hover:opacity-100'
+                        : 'border-[#EAECF0] bg-[#F8F9FA]/80 hover:bg-[#F3F4F6]'
+                    }`}
                   >
-                    <div className="text-[13px] font-bold text-[#111827]">
-                      {ev.title}
+                    <div className="flex items-start justify-between gap-2">
+                      <div
+                        className={`text-[13px] ${
+                          isPast
+                            ? 'font-semibold text-[#4B5563]'
+                            : 'font-bold text-[#111827]'
+                        }`}
+                      >
+                        {ev.title}
+                      </div>
+                      {isPast ? (
+                        <span className="shrink-0 rounded-full border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#6B7280]">
+                          Draft
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-1 text-[12px] text-[#6B7280]">
-                      {formatReadableDate(ev.start_date)}
+                      {ev.end_date && ev.end_date !== ev.start_date
+                        ? `${formatReadableDate(ev.start_date)} – ${formatReadableDate(ev.end_date)}`
+                        : formatReadableDate(ev.start_date)}
                       {ev.location ? ` · ${ev.location}` : ''}
                     </div>
                   </button>
                 ))
               )}
             </div>
+
+            {paginatedAgenda.totalPages > 1 ? (
+              <div className="mt-4 border-t border-[#F3F4F6] pt-3">
+                <Pagination
+                  compact
+                  showPageLabel
+                  currentPage={paginatedAgenda.currentPage}
+                  totalPages={paginatedAgenda.totalPages}
+                  onPageChange={setAgendaPage}
+                />
+              </div>
+            ) : null}
           </aside>
         </div>
       )}
