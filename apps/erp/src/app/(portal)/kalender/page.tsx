@@ -464,55 +464,56 @@ export default function KalenderLabPage() {
 
           {/* Right Panel: Agenda Lab */}
           <aside className="flex flex-col rounded-xl border border-[#E5E7EB] bg-white p-4 sm:p-5 lg:col-span-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[14px] font-bold text-[#111827]">
                   Agenda Lab
                 </h2>
-                {agendaScope === 'THIS_WEEK' ? (
-                  <p className="mt-0.5 text-[11px] text-[#6B7280]">
-                    Sen–Min: {formatReadableDate(weekRange.startDateKey)} –{' '}
-                    {formatReadableDate(weekRange.endDateKey)}
-                  </p>
-                ) : null}
+
+                <div
+                  role="group"
+                  aria-label="Filter rentang agenda lab"
+                  className="inline-flex shrink-0 rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgendaScope('ALL');
+                      setAgendaPage(1);
+                    }}
+                    aria-pressed={agendaScope === 'ALL'}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      agendaScope === 'ALL'
+                        ? 'bg-[#1E242B] text-white'
+                        : 'text-[#4B5563] hover:text-[#111827]'
+                    }`}
+                  >
+                    Semua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgendaScope('THIS_WEEK');
+                      setAgendaPage(1);
+                    }}
+                    aria-pressed={agendaScope === 'THIS_WEEK'}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      agendaScope === 'THIS_WEEK'
+                        ? 'bg-[#1E242B] text-white'
+                        : 'text-[#4B5563] hover:text-[#111827]'
+                    }`}
+                  >
+                    Minggu Ini
+                  </button>
+                </div>
               </div>
 
-              <div
-                role="group"
-                aria-label="Filter rentang agenda lab"
-                className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAgendaScope('ALL');
-                    setAgendaPage(1);
-                  }}
-                  aria-pressed={agendaScope === 'ALL'}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    agendaScope === 'ALL'
-                      ? 'bg-[#1E242B] text-white'
-                      : 'text-[#4B5563] hover:text-[#111827]'
-                  }`}
-                >
-                  Semua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAgendaScope('THIS_WEEK');
-                    setAgendaPage(1);
-                  }}
-                  aria-pressed={agendaScope === 'THIS_WEEK'}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    agendaScope === 'THIS_WEEK'
-                      ? 'bg-[#1E242B] text-white'
-                      : 'text-[#4B5563] hover:text-[#111827]'
-                  }`}
-                >
-                  Minggu Ini
-                </button>
-              </div>
+              {agendaScope === 'THIS_WEEK' ? (
+                <p className="text-[11px] text-[#6B7280]">
+                  Sen–Min: {formatReadableDate(weekRange.startDateKey)} –{' '}
+                  {formatReadableDate(weekRange.endDateKey)}
+                </p>
+              ) : null}
             </div>
 
             <div className="mt-4 flex-1 space-y-2.5">
