@@ -9,6 +9,25 @@ import {
   MediaStorageService,
 } from '../services/storage.service.js';
 
+const STORAGE_IO_ERROR_CODES = new Set([
+  'EACCES',
+  'EPERM',
+  'EROFS',
+  'ENOSPC',
+  'EMFILE',
+  'ENFILE',
+  'ENOENT',
+  'EIO',
+]);
+
+export function isStorageIoError(err: unknown): boolean {
+  if (!err || typeof err !== 'object' || !('code' in err)) {
+    return false;
+  }
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' && STORAGE_IO_ERROR_CODES.has(code);
+}
+
 export function createMediaRoutes(
   db: AppDatabase,
   mediaService: MediaStorageService = new MediaStorageService()
@@ -117,21 +136,24 @@ export function createMediaRoutes(
       );
     }
 
+    let stored;
     try {
-      const stored = await mediaService.storeAsWebp(buffer, {
+      stored = await mediaService.storeAsWebp(buffer, {
         folder,
         aspectRatio16x9,
       });
-      if (folder === 'attendance-selfies') {
-        await auditService.record({
-          entity_type: 'attendance_selfie',
-          entity_id: stored.publicUrl,
-          action: 'UPLOAD_ATTENDANCE_SELFIE',
-          performed_by: auth.assistant.id,
-        });
-      }
-      return c.json({ media: stored }, 201);
     } catch (err) {
+      if (isStorageIoError(err)) {
+        console.error('[media/upload] Storage I/O failure:', err);
+        return c.json(
+          {
+            error: 'STORAGE_ERROR',
+            message:
+              'Gagal menyimpan berkas media di server. Silakan hubungi admin.',
+          },
+          500
+        );
+      }
       return c.json(
         {
           error: 'INVALID_IMAGE',
@@ -141,6 +163,16 @@ export function createMediaRoutes(
         400
       );
     }
+
+    if (folder === 'attendance-selfies') {
+      await auditService.record({
+        entity_type: 'attendance_selfie',
+        entity_id: stored.publicUrl,
+        action: 'UPLOAD_ATTENDANCE_SELFIE',
+        performed_by: auth.assistant.id,
+      });
+    }
+    return c.json({ media: stored }, 201);
   });
 
   return router;
